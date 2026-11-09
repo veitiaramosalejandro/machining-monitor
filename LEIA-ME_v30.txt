@@ -1,0 +1,20 @@
+MachiningMonitor v30 — pacote completo baseado na v29 completa
+
+Cada nova simulação cria um contexto inicial novo, com dados simulados variados
+de peça, operador, material, ferramenta, estratégia, dimensões e parâmetros.
+Mantém o nome do programa indicado pelo utilizador na janela.
+
+O contexto não é alterado a meio da gravação. Uma repetição de um pedido por
+falha de comunicação reutiliza exatamente o contexto e as identidades originais;
+não é tratada como uma nova simulação.
+
+Cada peça simulada recebe uma identificação própria. Os valores de rotações e
+avanços ajustados são coerentes com os valores programados e os overrides.
+O contexto continua identificado como simulado nas notas.
+
+Compilação sem avisos nem erros. Testados contextos diferentes entre execuções,
+preservação do programa, validade de 30 exemplos e repetição sem duplicação.
+Não foram acrescentadas alterações periódicas de contexto ou novos botões.
+
+Parar o serviço e o simulador, sobrepor a solução completa, compilar e reiniciar.
+Preservar C:\ProgramData\MachiningMonitor.

@@ -1,0 +1,11 @@
+{
+  "service_version": 12,
+  "complete_base": {
+    "file": "MachiningMonitor_Servico_v11_Idioma_Alinhamento_Web_Completo.zip",
+    "sha256": "46afebc1332908933aaa71c05ec17ad7dafed02bba3298aafab840692dd1ab5f"
+  },
+  "powershell_reference_version": 319,
+  "previous_manifest": "BASES_V11.json",
+  "user_secrets_id_preserved": "MachiningMonitor-Service-Development",
+  "data_protection_purpose_preserved": "MachiningMonitor.Recording.v10"
+}

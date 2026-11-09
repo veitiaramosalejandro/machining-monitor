@@ -1,0 +1,19 @@
+MachiningMonitor v33 — pacote completo baseado na v32 completa
+
+Na coluna Informação, uma execução concluída sem outra mensagem passa a mostrar:
+Gravação concluída com sucesso.
+
+Avisos ou erros comunicados pelo serviço continuam a ter prioridade.
+A mensagem de sucesso não é apresentada em execuções falhadas ou em curso.
+Esta melhoria de apresentação também abrange entradas antigas concluídas sem informação.
+
+As colunas Estado, Início no Driver e Gravação ficam mais compactas,
+disponibilizando mais largura para Informação. O texto pode quebrar linha sem
+sobrepor as colunas. Em janelas estreitas, a tabela permite deslocamento horizontal.
+
+Compilação sem avisos nem erros e sintaxe JavaScript validada.
+No navegador, verificados casos de sucesso, conclusão com aviso e falha,
+confirmando que apenas o primeiro apresenta a mensagem de sucesso.
+
+Parar o serviço e o simulador, sobrepor a solução completa, compilar e reiniciar.
+Preservar C:\ProgramData\MachiningMonitor.

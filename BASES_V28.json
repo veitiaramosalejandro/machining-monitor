@@ -1,0 +1,7 @@
+{
+  "Version": 28,
+  "FullBase": "MachiningMonitor_Servico_v27_Lista_Gravacoes_Completo.zip",
+  "BaseSha256": "564a9f5259f810ca49c8931c028d0efae757347276556de85d503aec941b656e",
+  "PowerShellReference": 319,
+  "SimulatorContext": "Complete synthetic snapshot with selected program name"
+}

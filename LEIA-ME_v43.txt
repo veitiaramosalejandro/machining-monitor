@@ -1,0 +1,44 @@
+MachiningMonitor v43 — pacote completo baseado na v42 completa
+
+VERIFICAÇÃO DA DISPONIBILIDADE
+Cada câmara e o dispositivo de áudio têm uma janela independente de até 15 segundos
+para fornecer dados válidos. Os limites anteriores eram 4 segundos para câmaras
+e 5 segundos para áudio, com 3 segundos nas operações de rede.
+A janela atual inclui novas tentativas quando uma ligação falha rapidamente,
+permitindo reconhecer uma fonte que só comece a responder alguns segundos depois.
+As operações de rede podem aguardar até 10 segundos dentro da janela do dispositivo.
+
+Uma fonte indisponível não cancela as outras. Cada resultado é calculado a partir
+dos dados recebidos dessa fonte. Dados válidos já recebidos não são descartados
+apenas porque o processo de verificação demorou a fechar.
+O áudio pode ser apresentado disponível mesmo que uma ou mais câmaras falhem,
+e uma câmara disponível mantém o seu resultado se a outra falhar.
+Na janela aparece a indicação do tempo de espera por dispositivo.
+
+A verificação continua a não guardar a configuração nem a criar gravações.
+As fontes são verificadas em grupos de até quatro; com muitas fontes sem resposta,
+o tempo total pode ultrapassar 15 segundos, pois o limite é por dispositivo.
+Cancelar o pedido interrompe os processos de verificação que ainda estejam ativos.
+A ausência do componente de gravação ou uma plataforma não suportada é um erro
+imediato, distinguido da espera pela resposta de um dispositivo.
+
+Os mesmos testes de fonte são usados na verificação de arranque e nas falhas de
+captura. O reconhecimento de uma indisponibilidade pode por isso demorar mais,
+para evitar falsos alarmes. Na interrupção por ausência de todas as fontes,
+o diagnóstico final reutiliza os resultados que acabaram de ser obtidos,
+sem repetir desnecessariamente a mesma janela de espera.
+
+ATUALIZAR
+Parar o serviço e o simulador, sobrepor a solução completa, compilar e reiniciar.
+Preservar C:\ProgramData\MachiningMonitor.
+
+VALIDAÇÃO
+Compilação sem avisos nem erros e sintaxe JavaScript validada.
+Passaram 146 verificações de gravação com RTSP/FFmpeg sintético, incluindo:
+- primeira câmara indisponível com segunda câmara e áudio disponíveis;
+- segunda câmara indisponível com primeira câmara e áudio disponíveis;
+- áudio que só começa a ser publicado após 6 segundos, com uma câmara indisponível;
+- espera limitada antes de concluir que a fonte não responde;
+- continuação e interrupção de gravações, com o novo tempo de verificação.
+Passaram também 97 verificações de administração, 66 do simulador, 19 de execuções
+recentes, 7 de evento inicial e 217 gerais. Integração SQL externa não executada.

@@ -1,0 +1,13 @@
+MachiningMonitor v31 — pacote completo baseado na v30 completa
+
+O contexto do DriverSimulator passa a usar referências simples:
+- Peça: formato 800-2 (três algarismos entre 800 e 999 e variante de 1 a 9).
+- Operador: Operador 1, Operador 2, Operador 3 ou Operador 4.
+
+Os valores continuam a variar entre simulações. A referência da peça não é um
+identificador único da execução e pode repetir-se, como uma referência real.
+Os IDs técnicos das execuções e contextos mantêm-se separados destes nomes.
+As notas continuam a identificar os dados como simulados.
+
+Parar o serviço e o simulador, sobrepor a solução completa, compilar e reiniciar.
+Preservar C:\ProgramData\MachiningMonitor.

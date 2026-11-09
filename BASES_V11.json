@@ -1,0 +1,11 @@
+{
+  "service_version": 11,
+  "full_base": {
+    "file": "MachiningMonitor_Servico_v10_Gravacao_Driver_Web_Completo.zip",
+    "sha256": "7732e27b9c7b62339d58b6bf0d3835e3c12bb0a8149b8f02fb2ba185101c4e34"
+  },
+  "powershell_version": 319,
+  "previous_manifest": "BASES_V10.json",
+  "user_secrets_id_preserved": "MachiningMonitor-Service-Development",
+  "data_protection_purpose_preserved": "MachiningMonitor.Recording.v10"
+}

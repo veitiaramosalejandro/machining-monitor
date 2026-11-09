@@ -1,0 +1,8 @@
+{
+  "Version": 13,
+  "FullBase": "MachiningMonitor_Servico_v12_Configuracao_Audio_Cameras_Completo.zip",
+  "BaseSha256": "6ca92a078935f2c28d2367c74317e8377ff8dc52cd362393a28b218400c9343d",
+  "PowerShellReference": 319,
+  "UserSecretsId": "MachiningMonitor-Service-Development",
+  "DataProtectionPurpose": "MachiningMonitor.Recording.v10"
+}

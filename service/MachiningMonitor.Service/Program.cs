@@ -1,0 +1,180 @@
+// Module: Program.cs
+// Bootstraps configuration, service hosting, SQL initialization, authentication, ingestion endpoints, and diagnostics.
+
+using System.Text.Json.Serialization;
+using MachiningMonitor.Contracts;
+using MachiningMonitor.Service;
+using MachiningMonitor.Service.Persistence;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.DataProtection;
+using MachiningMonitor.Service.Recording;
+
+var initializeDatabase = args.Contains("--initialize-database", StringComparer.Ordinal);
+var writeSqlScript = args.Contains("--write-sql-script", StringComparer.Ordinal);
+var hostArgs = args.Where(x => x is not ("--initialize-database" or "--write-sql-script")).ToArray();
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = hostArgs, ContentRootPath = AppContext.BaseDirectory });
+
+// A service may have a different working directory from the executable directory.
+builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.Local.json"), optional: true)
+    .AddEnvironmentVariables();
+if (!writeSqlScript) PersistentSettings.Configure(builder.Configuration);
+builder.Services.AddWindowsService(options => options.ServiceName = "MachiningMonitor");
+builder.Services.AddSystemd();
+builder.Logging.ClearProviders();
+builder.Logging.AddProvider(new RollingFileLoggerProvider(Path.Combine(PersistentSettings.Root, "logs")));
+builder.Logging.AddSimpleConsole(options => { options.SingleLine = true; options.TimestampFormat = "yyyy-MM-dd HH:mm:ss "; options.UseUtcTimestamp = true; });
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 1024 * 1024);
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
+});
+builder.Services.AddProblemDetails();
+builder.Services.AddOpenApi();
+builder.Services.AddOptions<IngestionOptions>().BindConfiguration("Ingestion")
+    .Validate(x => !string.IsNullOrWhiteSpace(x.DataDirectory) && x.MaximumPendingMessages > 0 &&
+        x.DeliveryIntervalSeconds is >= 1 and <= 3600 && x.BatchSize is >= 1 and <= 1000, "Invalid ingestion settings.")
+    .ValidateOnStart();
+var connectionString = builder.Configuration.GetConnectionString("MachiningMonitor");
+builder.Services.AddDbContextFactory<MonitorDbContext>(options =>
+    options.UseSqlServer(connectionString, sql => sql.CommandTimeout(10).EnableRetryOnFailure(2, TimeSpan.FromSeconds(2), null)));
+
+// Exports the same complete, empty-database creation script distributed with the source package.
+if (writeSqlScript)
+{
+    Console.Write(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "database", "001_CreateMachiningMonitor.sql")));
+    return;
+}
+
+if (initializeDatabase)
+{
+    if (string.IsNullOrWhiteSpace(connectionString)) throw new InvalidOperationException("Configure ConnectionStrings:MachiningMonitor first.");
+    await using var db = new MonitorDbContext(new DbContextOptionsBuilder<MonitorDbContext>().UseSqlServer(connectionString).Options);
+    await db.Database.MigrateAsync();
+    Console.WriteLine("MachiningMonitor SQL schema initialized successfully.");
+    return;
+}
+
+builder.Services.AddOptions<SecurityOptions>().BindConfiguration("Security")
+    .Validate(ApiSecurity.IsValid, "Configure at least one named API client with a SHA-256 key hash, authorized machines and valid quality sources.")
+    .ValidateOnStart();
+builder.Services.AddSingleton<WebAdministration>();
+builder.Services.AddSingleton<LocalInbox>();
+var keyDirectory = Path.Combine(Path.GetFullPath(builder.Configuration["Ingestion:DataDirectory"] ?? Path.Combine(PersistentSettings.Root, "data"), AppContext.BaseDirectory), "keys");
+var protection = builder.Services.AddDataProtection().SetApplicationName("MachiningMonitor").PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
+if (OperatingSystem.IsWindows()) protection.ProtectKeysWithDpapi();
+builder.Services.AddOptions<RecordingOptions>().BindConfiguration("Recording")
+    .Validate(x => !string.IsNullOrWhiteSpace(x.FFmpegPath) && x.StartupTimeoutSeconds is >= 5 and <= 300 && x.StopTimeoutSeconds is >= 1 and <= 120 && x.MaximumStartAgeSeconds is >= 1 and <= 300 && x.AudioBufferMilliseconds is >= 0 and <= 2000, "Invalid recording settings.").ValidateOnStart();
+builder.Services.AddSingleton<RecordingConfigurationStore>();
+builder.Services.AddSingleton<RecordingJournal>();
+builder.Services.AddHostedService<RecordingWorker>();
+builder.Services.Configure<HostOptions>(x => x.ShutdownTimeout = TimeSpan.FromSeconds(150));
+builder.Services.AddSingleton<SqlStore>();
+builder.Services.AddSingleton<DeliveryHealth>();
+builder.Services.AddHostedService<DeliveryWorker>();
+var app = builder.Build();
+
+// Converts request binding errors and unexpected failures into consistent, non-sensitive problem responses.
+app.UseExceptionHandler(handler => handler.Run(context =>
+{
+    var error = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+    return Results.Problem(statusCode: error is BadHttpRequestException bad ? bad.StatusCode : 500,
+        title: error is BadHttpRequestException ? "Invalid request body." : "The request could not be completed.").ExecuteAsync(context);
+}));
+
+// Authenticates requests before their endpoints deserialize and accept CNC payloads.
+app.Use((context, next) => ApiSecurity.AuthenticateAsync(context, next,
+    app.Services.GetRequiredService<IOptions<SecurityOptions>>().Value, app.Environment.IsDevelopment(), app.Services.GetRequiredService<WebAdministration>()));
+
+// Reports process liveness without requiring database access or an API key.
+app.MapGet("/health/live", () => Results.Ok(new { status = "alive" }));
+
+// Reports SQL availability and queue counts scoped to the authenticated client's machines.
+app.MapGet("/health/ready", async (LocalInbox inbox, IDbContextFactory<MonitorDbContext> factory,
+    DeliveryHealth health, HttpContext http, CancellationToken token) =>
+{
+
+    // A machine-scoped client can see only its own queue statistics.
+    var client = ApiSecurity.Client(http);
+    var counts = inbox.Counts(client.MachineIds);
+    try
+    {
+        await using var db = await factory.CreateDbContextAsync(token);
+        await db.Messages.AsNoTracking().Select(x => x.MessageId).Take(1).ToListAsync(token);
+        var degraded = counts["blocked"] > 0;
+        return Results.Json(new { status = degraded ? "degraded" : "ready", sqlServer = "available", queue = counts, delivery = health.Snapshot() },
+            statusCode: degraded ? 503 : 200);
+    }
+    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+    catch
+    {
+        return Results.Json(new { status = "degraded", sqlServer = "unavailable", queue = counts, delivery = health.Snapshot() }, statusCode: 503);
+    }
+});
+
+var api = app.MapGroup("/api/v6");
+app.MapRecordingEndpoints();
+WebAdministration.Map(app);
+
+// Receives a complete context snapshot through the shared durable acceptance pipeline.
+api.MapPost("/contexts", (MachiningContext context, HttpContext http, LocalInbox inbox, CancellationToken token) =>
+    ReceiveAsync(context, http, inbox, token)).WithName("ReceiveContext").WithSummary("Durably accept a complete CNC context snapshot.")
+    .Produces<MessageReceipt>(202).Produces<MessageReceipt>(200).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(409).ProducesProblem(503);
+
+// Receives a typed machining occurrence through the same validation and persistence pipeline.
+api.MapPost("/events", (MachiningEvent item, HttpContext http, LocalInbox inbox, CancellationToken token) =>
+    ReceiveAsync(item, http, inbox, token)).WithName("ReceiveEvent").WithSummary("Durably accept a CNC occurrence or quality change.")
+    .Produces<MessageReceipt>(202).Produces<MessageReceipt>(200).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(409).ProducesProblem(503);
+
+// Returns a retained delivery receipt only when its machine belongs to the authenticated client.
+api.MapGet("/messages/{id:guid}", (Guid id, HttpContext http, LocalInbox inbox) =>
+{
+    var receipt = inbox.Find(id);
+    if (receipt is null || !ApiSecurity.CanAccess(ApiSecurity.Client(http), receipt.Message.MachineId)) return Results.NotFound();
+    return Results.Ok(ToReceipt(receipt));
+}).WithName("GetMessageReceipt").WithSummary("Read local queue or SQL delivery status; does not indicate recording state.");
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+
+    // Serves the local API test console only in the development environment.
+    app.MapGet("/docs", () => Results.Content(ApiDocumentation.Html, "text/html"));
+}
+await app.RunAsync();
+
+// Validates and authorizes a context or event, then returns a receipt only after durable local acceptance.
+// Converts identity conflicts, full capacity, and storage failures into explicit HTTP problem responses.
+static async Task<IResult> ReceiveAsync(object contract, HttpContext http, LocalInbox inbox, CancellationToken token)
+{
+    var errors = ContractValidator.Validate(contract);
+    if (errors.Count > 0) return Results.ValidationProblem(errors);
+    var envelope = MessageEnvelope.Create(contract, ApiSecurity.Client(http).Name);
+    var client = ApiSecurity.Client(http);
+    if (!ApiSecurity.CanAccess(client, envelope.MachineId)) return Results.Problem(statusCode: 403, title: "This client is not authorized for the requested machine.");
+    if (contract is MachiningEvent { ClassificationSource: { } source } && !client.QualitySources.Contains(source))
+        return Results.Problem(statusCode: 403, title: "This client is not authorized for this quality assessment source.");
+    try
+    {
+        var result = await inbox.AcceptAsync(envelope, token);
+        if (result.State == "blocked") return Results.Problem(statusCode: 409, title: "This message is blocked by an SQL identity conflict.");
+        var location = $"/api/v6/messages/{result.Message.MessageId}";
+        http.Response.Headers.Location = location;
+        return Results.Json(ToReceipt(result), statusCode: result.State == "stored" ? 200 : 202);
+    }
+    catch (IdentityConflictException) { return Results.Problem(statusCode: 409, title: "The message identifier or source sequence has already been used with different content."); }
+    catch (InboxFullException) { http.Response.Headers.RetryAfter = "10"; return Results.Problem(statusCode: 503, title: "The local inbox is full. Retain this message and retry later."); }
+    catch (Exception exception) when (exception is SqliteException or IOException or UnauthorizedAccessException)
+    { http.Response.Headers.RetryAfter = "10"; return Results.Problem(statusCode: 503, title: "Durable local storage is unavailable. Retain this message and retry later."); }
+}
+
+// Projects an internal inbox receipt into the public acknowledgment without exposing the CNC payload.
+static MessageReceipt ToReceipt(LocalReceipt receipt) => new(receipt.Message.MessageId, receipt.State, receipt.Duplicate, receipt.Message.ReceivedAtUtc);
+
+/// <summary>Returns the immutable message identity, delivery status, retry indicator, and original receipt time.</summary>
+public sealed record MessageReceipt(Guid MessageId, string Status, bool Duplicate, DateTimeOffset ReceivedAtUtc);
+
+/// <summary>Exposes the service entry point as a public type for hosting and integration tooling.</summary>
+public partial class Program;

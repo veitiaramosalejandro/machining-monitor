@@ -1,0 +1,26 @@
+MachiningMonitor v29 — pacote completo baseado na v28 completa
+
+O evento ExecutionStarted que desencadeia a gravação passa a estar presente
+em events.json no instante 0 (00:00:00), tal como o evento de fim aparece na
+cronologia quando está dentro da duração gravada.
+
+O pedido de início chega normalmente antes da primeira amostra de áudio/vídeo.
+A versão anterior acabava por o excluir por ter um tempo relativo negativo.
+Agora esse evento original é associado ao início da gravação.
+
+São mantidos o ID e a data/hora originais do Driver, tanto nos dados originais
+como no payload do evento. Só a posição na reprodução é fixada em zero.
+Pedidos de início repetidos não criam outro marcador e a reexportação também
+não o duplica. Os restantes eventos mantêm as regras temporais anteriores.
+
+A alteração aplica-se à exportação das novas gravações; os ficheiros das
+gravações antigas não são reescritos automaticamente.
+
+Validação: compilação sem avisos nem erros; 91 verificações de gravação com
+RTSP/FFmpeg real, 84 de administração, 22 do simulador, 14 da lista, 7 específicas
+do marcador de início e 217 gerais passaram. Confirmado um único início em zero
+numa gravação real de teste. O leitor original da v319 validou as oito gravações.
+Integração SQL não repetida; não houve alteração ao esquema SQL Server.
+
+Parar o serviço e o simulador, sobrepor a solução completa, compilar e reiniciar.
+Preservar C:\ProgramData\MachiningMonitor.

@@ -1,0 +1,26 @@
+<!-- Module: Builds the HTTP ingestion host with durable SQLite staging, EF Core SQL Server storage, and OS service integration. -->
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Version>49.0.0</Version>
+    <UserSecretsId>MachiningMonitor-Service-Development</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="../../scripts/Install-MachiningMonitorService.ps1" Link="scripts/Install-MachiningMonitorService.ps1" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../scripts/Uninstall-MachiningMonitorService.ps1" Link="scripts/Uninstall-MachiningMonitorService.ps1" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../docs/WINDOWS_SERVICE_V48.txt" Link="WINDOWS_SERVICE_V48.txt" CopyToPublishDirectory="PreserveNewest" />
+    <ProjectReference Include="../../contracts/MachiningMonitor.Contracts/MachiningMonitor.Contracts.csproj" />
+    <Content Include="../../database/001_CreateMachiningMonitor.sql" Link="database/001_CreateMachiningMonitor.sql" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.12" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.12" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.12">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+</Project>
+

@@ -1,0 +1,274 @@
+{
+  "service_base": {
+    "file": "MachiningMonitor_Servico_v9_SQLServer.zip",
+    "sha256": "e02039eae706f6ebaa72c4f311405393ba2871db649443421686ccd9ced4d1bd"
+  },
+  "powershell_base": {
+    "directory": "v319-validacao/MA",
+    "files": [
+      {
+        "path": "Audio_Alignment.cs",
+        "sha256": "1c1564cccbb2cde26d0c9fe9e40d57d174e11c2f43df6ed1790a73ad377b23e3"
+      },
+      {
+        "path": "Audio_Alignment.ps1",
+        "sha256": "f20af20d3cd972feef18901ccc85106388f34dbb2241fcd23a068c028d58637a"
+      },
+      {
+        "path": "Audio_Alignment_Stream.cs",
+        "sha256": "92374c0cc063ef816d26e8594d21ee36387d14dea8e351a1dc7419d8798046d0"
+      },
+      {
+        "path": "Audio_Alignment_Worker.ps1",
+        "sha256": "052bed2bc12e3d934c7ea489d378332e0f4980dd1b752fb3936336a49487bafc"
+      },
+      {
+        "path": "Button_Tooltips.ps1",
+        "sha256": "021ceee1a093317893a15f7522aaa130844a0cd03e9a43d60bf3a70914d10d55"
+      },
+      {
+        "path": "config.json",
+        "sha256": "ef0c3e02e681bdbfda538676715e8250cf2823f91091f8d9b21052a10cc34427"
+      },
+      {
+        "path": "Context_FieldTooltips.ps1",
+        "sha256": "c22aa179aaf04439325cd5894f976ac4f4489617db26b80bd40d885e9d6adda7"
+      },
+      {
+        "path": "Deletion_Authorization.ps1",
+        "sha256": "1545237f02fcda2a578cb5157633042a913ace36d36d36abb1601467bf372112"
+      },
+      {
+        "path": "event_columns_playback.json",
+        "sha256": "476a21d45c1352c5164500f57c6d40be54fd1fd37fd0fa9a735281da196468ac"
+      },
+      {
+        "path": "event_columns_recording.json",
+        "sha256": "05d705f26fd649701c1a44a8dedcf99dc80efee11628b42918f563a83b60e1d5"
+      },
+      {
+        "path": "Event_ListView.ps1",
+        "sha256": "5bb2e296686c01c90ecec7ab55acd8041f6b0c1e8268921bf15afc8ae993c3f0"
+      },
+      {
+        "path": "Event_Occurrences.ps1",
+        "sha256": "07f85e21d1eb28e2d0899ce043b2e996ccb6e1523c65e57366cdc359863df23f"
+      },
+      {
+        "path": "Events.ps1",
+        "sha256": "b45e7ec6d11891edb0715fa1e82c05c41c0eae9aa78b3787e55db365a789d39c"
+      },
+      {
+        "path": "Extraction_Preview.ps1",
+        "sha256": "47fe46fcdf39c40c916374bd0c5ce4ebf1f0be5d3f0e911005716cf69525a2e7"
+      },
+      {
+        "path": "Extraction_Replacement.ps1",
+        "sha256": "b35f5ef1ff3feb3a55c7af9364c990cb816e3a1aa6b284ca8c0c1a0c1c8941a7"
+      },
+      {
+        "path": "Extraction_Worker.ps1",
+        "sha256": "74ccee327c60a4eafaa6670a0d71beec5634546c6412c01f73e6892d5bb1185d"
+      },
+      {
+        "path": "Gerir_Gravacoes.ps1",
+        "sha256": "b4fafe615832a057138b60d75f35277fc051122e82e8552afdcc671b6ae9da8a"
+      },
+      {
+        "path": "Gravar_Sessoes.ps1",
+        "sha256": "be9413f312cf274fb0d423d4216360625b53dc1e6a81d1d8fe622d07b94d3fa4"
+      },
+      {
+        "path": "Language.ps1",
+        "sha256": "90828f04fd8e94b17f6427677d60636d1fdb988a98f7bea465479030ed7925e0"
+      },
+      {
+        "path": "machine_states.json",
+        "sha256": "c0ce64fd1f504d42dd9dd7cf304f1c2cedc7071283a1c2b0f97928f246bd0d7f"
+      },
+      {
+        "path": "Mpv_Playback.ps1",
+        "sha256": "f42459d518cb655a1fe50206804aab80c4bdbcdaf93f992f4c1bd525764cc56e"
+      },
+      {
+        "path": "Playback_Blocks.ps1",
+        "sha256": "c9fffad5d524a64e6c631c9a382c502866483e874d4c0f38f2a241e2659cd552"
+      },
+      {
+        "path": "Playback_Cameras.ps1",
+        "sha256": "e5f3b3dd7e211c3623c9ea20707d3f6fc29606d42a37bc6e9c7f9921eb99e223"
+      },
+      {
+        "path": "Playback_DataLayout.ps1",
+        "sha256": "403612c941d3173b7eeae1b03d1e33e7a2e8fdceef59aa252e71529c0ba7e2cb"
+      },
+      {
+        "path": "Playback_Settings.ps1",
+        "sha256": "63a2a0cb046ae0284beb6e31fbc612e8ba9ffd03a766225eb750802fc7bf7dd2"
+      },
+      {
+        "path": "Playback_Timeline.ps1",
+        "sha256": "12282c2bf328b9e7ebac1b6a62e1f3970661c805e6632b1dab3e3368b7ebc1a5"
+      },
+      {
+        "path": "Portable_Paths.ps1",
+        "sha256": "168292e49ecd0bd84ba20ad98b9ba2d88c167635d3c191eb8a1be418c22eb18b"
+      },
+      {
+        "path": "Recording_ActiveView.ps1",
+        "sha256": "3c5434343bdd70f47b1e54c3c47f7acfd3d22bbb543f9efd462b17197d51b5a6"
+      },
+      {
+        "path": "Recording_AudioListening.ps1",
+        "sha256": "db5f3e785eec413a279358749b99a615d23371e64b4d1e1805abd81a8d46320b"
+      },
+      {
+        "path": "Recording_AudioProfiles.ps1",
+        "sha256": "0e92d6458ef8c887a4bcddb5d5ff376f4db0c6970a61510e4b38d88505bc5bf1"
+      },
+      {
+        "path": "Recording_AudioRecovery.ps1",
+        "sha256": "a35b0a5b62e4786b30b22cfc07a4c36f1cead8e8efcfe4bc2494500df8b92bdb"
+      },
+      {
+        "path": "Recording_AudioSettings.ps1",
+        "sha256": "c1418da3a65c9c6393b4a0c234a8a0fbaf64920da4ef3ce9c8579e018e66985c"
+      },
+      {
+        "path": "Recording_AudioSource.ps1",
+        "sha256": "5a44995c5faad1ebd5a2eae7df14af61cc9866bd3631f648aaa244562001e8ae"
+      },
+      {
+        "path": "Recording_Cameras.ps1",
+        "sha256": "7d2337299ba21d1fe487c5d806392e57563f547502c5522c8d37ffd80e70e302"
+      },
+      {
+        "path": "Recording_Contexts.ps1",
+        "sha256": "b736b31baf065c52ec49af0f34d7670e2a96e92885e97c1ecd9ab46c0ba1bef8"
+      },
+      {
+        "path": "Recording_Credentials.ps1",
+        "sha256": "74cf01e4867186ec98d7ef9d087bab088353d2602ac634a4d4efd371bae9e42f"
+      },
+      {
+        "path": "Recording_Duration.ps1",
+        "sha256": "150dac134fe8a53fc21eb217a639e95c2b27bb1bf18abdc5cd1a34787a83dbce"
+      },
+      {
+        "path": "Recording_Form.ps1",
+        "sha256": "5e11863a5a9203b471ed81ca137f5036f961ae4f89d98a3f6ae244d8db08d80c"
+      },
+      {
+        "path": "Recording_Header.ps1",
+        "sha256": "016f72793275fa1d3ade39abe9760df06eb83a4643237ba48bb395008ffb2000"
+      },
+      {
+        "path": "Recording_IndependentView.ps1",
+        "sha256": "78ebe664865b566761bf88a7c914dbf6cc442b06fbbe551337151bcdcd291909"
+      },
+      {
+        "path": "Recording_Instance.ps1",
+        "sha256": "2cde1d536666d9f878357448786fcd730dc8c7142b8a89db4d0b26bb6ada2ed7"
+      },
+      {
+        "path": "Recording_Limits.ps1",
+        "sha256": "11ac85d2ce6531a0c2c2a262dea5df0a89dd279f60941ba3b92d2bd7b056b6d1"
+      },
+      {
+        "path": "Recording_ListMultiline.ps1",
+        "sha256": "9e9987d1dd4fcd1911dbaedc0dbfe645d3f1f965ca6f8387ffec896beca71e78"
+      },
+      {
+        "path": "Recording_LiveAudioMonitor.ps1",
+        "sha256": "a58f875b0a1d3f5eb6de5a06f6cffa2b0d591ec7dac979264be08ad01c2093b5"
+      },
+      {
+        "path": "Recording_Log.ps1",
+        "sha256": "df475966cb280b105630b84945d49988cc6d9537481b5507672875eec5768018"
+      },
+      {
+        "path": "Recording_Metadata.ps1",
+        "sha256": "458c62cb394bf75041cc6b58bc7750926d2577949a41b4d3dd24b8220d520b92"
+      },
+      {
+        "path": "Recording_Schedule.ps1",
+        "sha256": "400068399e945c2f626acf2ed3df35355313e6eadea55ab5d73f08a2dba3e1c2"
+      },
+      {
+        "path": "recording_schedules.json",
+        "sha256": "f1d4ed4a75237e4878028e6b6010c6bbef26a0046c58de51825558342883b19f"
+      },
+      {
+        "path": "recording_schedules.json.bak",
+        "sha256": "f1d4ed4a75237e4878028e6b6010c6bbef26a0046c58de51825558342883b19f"
+      },
+      {
+        "path": "Recording_Segments.ps1",
+        "sha256": "50d34865b19460afa573a7e1a283731c2ebf1ffa3e904d94cae8935340e135de"
+      },
+      {
+        "path": "Recording_Selection.ps1",
+        "sha256": "5e70f17b8352a2250d1eac4e88383a56e21fb5135fcf11ff573ada6868daac57"
+      },
+      {
+        "path": "Recording_Split.ps1",
+        "sha256": "f31474742aa92e008d6cb26540c22c043777a32d7ee7e05a9d665700749b7e44"
+      },
+      {
+        "path": "Recording_Synchronization.ps1",
+        "sha256": "cd8f206abc3ba63dcdfd4330ae0ff885323f2f86ffb30015f9526b42051fa0af"
+      },
+      {
+        "path": "Recording_Timing.ps1",
+        "sha256": "3c14c45bb7c532a2c14820cb67ad0fd31480c612d1b0595cb35947583a785806"
+      },
+      {
+        "path": "Recording_ViewFailure.ps1",
+        "sha256": "1f6e8ffa62d8fa8e4baa6ad44b8e5615d6150fcda046425a9893c73b7f6bf1b7"
+      },
+      {
+        "path": "Recording_ViewWait.ps1",
+        "sha256": "41c401bcdb4b37fc1448bc7adeb30b394be6bee16fa4791f115c204f42519bc7"
+      },
+      {
+        "path": "Recordings_Location.ps1",
+        "sha256": "617efb63d596112aae235e3d88a21d5fcd456edffd4e0f04f72645fe8412069f"
+      },
+      {
+        "path": "Reference_Selection.ps1",
+        "sha256": "2c414ae2003542a9c5e29ae145965e220cc1f38359db5f70398ef011c36addf3"
+      },
+      {
+        "path": "Tooltip_Layout.ps1",
+        "sha256": "ee32cb15265885b3bea3e5df1f17756ec6ae3ed33a7760e2a609c0761b6c76cd"
+      },
+      {
+        "path": "Transition_Notice.ps1",
+        "sha256": "0779219d97df4eeb96b55dd1239b1edfcd8617e99c0a8d58b4511021fad57ceb"
+      },
+      {
+        "path": "Vibration_Filters.ps1",
+        "sha256": "38c6ce4368b87ae1f49fb0fd5b832a931cafc1a3ef0882b224ff56bd0716edcf"
+      },
+      {
+        "path": "Vibration_Rpm.ps1",
+        "sha256": "8bb4e7e267a3940312a6f74ebf8d7cedcd4eb619e365807aa4df760393943de5"
+      },
+      {
+        "path": "Visualization_Input.ps1",
+        "sha256": "d1c42035aa22876b102c0255e289a876669fd447904907ae50839b993f1058b3"
+      },
+      {
+        "path": "Visualization_ResizeForm.ps1",
+        "sha256": "644614366c34ad28fa3d177b9064bc1ca0353183aeea3bfea693fa25a432f7c2"
+      },
+      {
+        "path": "Visualization_View.ps1",
+        "sha256": "e4f0dd1a6aa2af546960e2eb07fa12d5b698c96652d3469f1ee59acbfb7f55ea"
+      }
+    ]
+  },
+  "service_version": 10,
+  "powershell_version": 319,
+  "runtime_requires_powershell": false
+}

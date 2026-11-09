@@ -1,0 +1,14 @@
+MachiningMonitor v17 — pacote completo baseado na v16 completa
+
+Descritivo do cabeçalho:
+CONFIGURAÇÃO DO SERVIÇO DE AQUISIÇÃO E GRAVAÇÃO
+
+A bolinha verde foi movida para o início do descritivo, na segunda linha.
+O nome Machining Monitor fica na primeira linha, sem a bolinha.
+Descritivo e título disponíveis em português e inglês.
+
+Compilação sem avisos nem erros, sintaxe JavaScript validada e cabeçalho
+verificado no navegador em português e inglês.
+
+Parar o serviço, sobrepor a solução completa, compilar e reiniciar.
+Preservar C:\ProgramData\MachiningMonitor.

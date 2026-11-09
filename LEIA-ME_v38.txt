@@ -1,0 +1,13 @@
+MachiningMonitor v38 — pacote completo baseado na v37 completa
+
+Na janela Disponibilidade das fontes, o texto de cada dispositivo disponível
+aparece a verde e o de cada dispositivo indisponível aparece a laranja.
+Mantêm-se as indicações por escrito para distinguir os estados também sem cor.
+
+Validação: compilação sem avisos nem erros, sintaxe JavaScript verificada e
+confirmação visual no browser com resultados simulados disponível/indisponível.
+A lógica de verificação e captura mantém-se; testes de captura não repetidos
+nesta alteração de apresentação.
+
+Parar o serviço e o simulador, sobrepor a solução completa, compilar e reiniciar.
+Preservar C:\ProgramData\MachiningMonitor.
