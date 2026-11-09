@@ -1,5 +1,5 @@
-// Modulo: ExecutionStartChecks.cs
-// Verificacoes da informacao e dos eventos associados ao inicio da execucao.
+// Module: ExecutionStartChecks.cs
+// Checks for execution-start information and events.
 
 using MachiningMonitor.Contracts;
 using MachiningMonitor.Service;

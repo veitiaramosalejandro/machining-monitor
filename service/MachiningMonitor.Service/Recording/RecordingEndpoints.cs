@@ -1,5 +1,5 @@
-// Modulo: RecordingEndpoints.cs
-// Rotas HTTP de configuracao, estado, notificacoes e consulta de gravacoes; aplica autorizacao por maquina antes de expor dados.
+// Module: RecordingEndpoints.cs
+// HTTP routes for configuration, recording status, notifications and queries; enforce machine authorization before exposing data.
 
 namespace MachiningMonitor.Service.Recording;
 

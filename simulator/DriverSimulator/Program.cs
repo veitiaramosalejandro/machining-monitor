@@ -1,9 +1,9 @@
 namespace DriverSimulator;
 
-// Entrada do simulador: sem argumentos ou com --gui abre a janela; com argumentos executa a simulacao de consola.
+// Simulator entry point: no arguments or --gui opens the window; other arguments run the console simulation.
 internal static class Program
 {
-    // Windows Forms requer STA. O modo consola tem uma implementacao propria em ConsoleSimulation, nao usa SimulationSession.
+    // Windows Forms requires STA. ConsoleSimulation implements the console path separately and does not use SimulationSession.
     [STAThread]
     private static int Main(string[] args)
     {

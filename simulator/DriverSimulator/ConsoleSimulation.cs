@@ -11,7 +11,7 @@ namespace DriverSimulator;
 
 internal static class ConsoleSimulation
 {
-    // Argumentos: URL, maquina, duracao em segundos e programa. Chave lida de MACHININGMONITOR_API_KEY; nao passar como argumento.
+    // Arguments: URL, machine, duration in seconds and program. Read the key from MACHININGMONITOR_API_KEY, not a command-line argument.
     public static async Task<int> Run(string[] args)
     {
 var baseUrl = args.ElementAtOrDefault(0) ?? "https://localhost:7243";
@@ -26,7 +26,7 @@ if (string.IsNullOrWhiteSpace(key)) { Console.Error.WriteLine("Set MACHININGMONI
 using var client = new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromSeconds(15) };
 client.DefaultRequestHeaders.Add("X-Api-Key", key);
 var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-// Estes IDs sao comuns a toda a simulacao. Um Driver real mantem DriverSessionId durante a sessao e incrementa Sequence entre mensagens.
+// These IDs are shared by the entire simulation. A real Driver keeps DriverSessionId for its session and increments Sequence across messages.
 var session = Guid.NewGuid();
 var execution = "sim-" + Guid.NewGuid().ToString("N");
 var contextId = Guid.NewGuid();
@@ -48,7 +48,7 @@ void Event(long sequence, EventCategory category, EventOccurrence occurrence, Ac
     fields?.Invoke(value);
     messages.Add(("events", value));
 }
-// O inicio e o fim sao eventos do programa; os eventos intermedios mostram ajustes, medicoes e qualidade, nao sao necessarios para um teste minimo.
+// Start and end are program events; intermediate adjustment, measurement and quality events are optional for a minimal test.
 Event(2, EventCategory.Execution, EventOccurrence.ExecutionStarted);
 Event(3, EventCategory.Adjustment, EventOccurrence.SpindleAdjusted, x => x["adjustedSpindleRpm"] = 1080);
 Event(4, EventCategory.Adjustment, EventOccurrence.FeedAdjusted, x => x["feedOverridePercent"] = 90);
@@ -78,10 +78,10 @@ foreach (var (path, payload) in messages)
         fields["occurredAtUtc"] = DateTimeOffset.UtcNow;
         if (fields.ContainsKey("classifiedAtUtc")) fields["classifiedAtUtc"] = DateTimeOffset.UtcNow;
     }
-    // Serializar antes das tentativas: nao atualizar timestamp, IDs nem conteudo dentro do ciclo de repeticao.
+    // Serialize before retrying: do not change timestamps, IDs or content inside the retry loop.
     var json = JsonSerializer.Serialize(payload, payload.GetType(), jsonOptions);
     var accepted = false;
-    // Apenas falhas de rede, 429 e 5xx sao repetidas automaticamente. Outros 4xx exigem corrigir o pedido/configuracao.
+    // Only network errors, 429 and 5xx are retried automatically. Other 4xx responses require correcting the request or configuration.
     for (var attempt = 0; attempt < 5; attempt++)
     {
         try

@@ -1,5 +1,5 @@
-// Modulo: Program.cs
-// Verificacoes isoladas de escrita concorrente, UTF-8, excecoes, rotacao, retencao e reinicio do logger.
+// Module: Program.cs
+// Isolated checks for concurrent writes, UTF-8, exceptions, rotation, retention and logger restart.
 
 using MachiningMonitor.Service;
 using Microsoft.Extensions.Logging;
