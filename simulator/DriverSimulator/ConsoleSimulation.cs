@@ -11,6 +11,7 @@ namespace DriverSimulator;
 
 internal static class ConsoleSimulation
 {
+    // Argumentos: URL, maquina, duracao em segundos e programa. Chave lida de MACHININGMONITOR_API_KEY; nao passar como argumento.
     public static async Task<int> Run(string[] args)
     {
 var baseUrl = args.ElementAtOrDefault(0) ?? "https://localhost:7243";
@@ -25,6 +26,7 @@ if (string.IsNullOrWhiteSpace(key)) { Console.Error.WriteLine("Set MACHININGMONI
 using var client = new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromSeconds(15) };
 client.DefaultRequestHeaders.Add("X-Api-Key", key);
 var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+// Estes IDs sao comuns a toda a simulacao. Um Driver real mantem DriverSessionId durante a sessao e incrementa Sequence entre mensagens.
 var session = Guid.NewGuid();
 var execution = "sim-" + Guid.NewGuid().ToString("N");
 var contextId = Guid.NewGuid();
@@ -46,6 +48,7 @@ void Event(long sequence, EventCategory category, EventOccurrence occurrence, Ac
     fields?.Invoke(value);
     messages.Add(("events", value));
 }
+// O inicio e o fim sao eventos do programa; os eventos intermedios mostram ajustes, medicoes e qualidade, nao sao necessarios para um teste minimo.
 Event(2, EventCategory.Execution, EventOccurrence.ExecutionStarted);
 Event(3, EventCategory.Adjustment, EventOccurrence.SpindleAdjusted, x => x["adjustedSpindleRpm"] = 1080);
 Event(4, EventCategory.Adjustment, EventOccurrence.FeedAdjusted, x => x["feedOverridePercent"] = 90);
@@ -75,8 +78,10 @@ foreach (var (path, payload) in messages)
         fields["occurredAtUtc"] = DateTimeOffset.UtcNow;
         if (fields.ContainsKey("classifiedAtUtc")) fields["classifiedAtUtc"] = DateTimeOffset.UtcNow;
     }
+    // Serializar antes das tentativas: nao atualizar timestamp, IDs nem conteudo dentro do ciclo de repeticao.
     var json = JsonSerializer.Serialize(payload, payload.GetType(), jsonOptions);
     var accepted = false;
+    // Apenas falhas de rede, 429 e 5xx sao repetidas automaticamente. Outros 4xx exigem corrigir o pedido/configuracao.
     for (var attempt = 0; attempt < 5; attempt++)
     {
         try

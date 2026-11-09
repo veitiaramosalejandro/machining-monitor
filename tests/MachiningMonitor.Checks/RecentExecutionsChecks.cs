@@ -1,3 +1,6 @@
+// Modulo: RecentExecutionsChecks.cs
+// Verificacoes de consulta e apresentacao das execucoes recentes.
+
 using MachiningMonitor.Service;
 using MachiningMonitor.Service.Recording;
 using Microsoft.Extensions.Options;

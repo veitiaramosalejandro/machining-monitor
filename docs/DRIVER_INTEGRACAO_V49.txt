@@ -1,0 +1,81 @@
+REFERENCIA DE INTEGRACAO DO DRIVER - SERVICO v49
+
+Esta copia mantem a versao 49 e acrescenta comentarios, sem alterar a logica.
+Todos os ficheiros C# incluem comentarios de responsabilidade do modulo/tipo;
+o percurso de inicio/fim do simulador tem comentarios explicitos por operacao.
+Nao significa que cada linha ou propriedade tenha um comentario individual.
+
+POR ONDE COMECAR NO VISUAL STUDIO
+1. simulator/DriverSimulator/SimulatorForm.cs:
+   StartRecording e StopRecording sao os handlers dos botoes.
+2. simulator/DriverSimulator/SimulationSession.cs:
+   construtor, Event, Send, StartAsync, StopAsync, StatusAsync, NotificationsAsync.
+   Este e o percurso mais pequeno para adaptar ao Driver real.
+3. simulator/DriverSimulator/SimulatedContext.cs:
+   snapshot de exemplo; substituir dados ficticios pelos valores da CNC.
+4. contracts/MachiningMonitor.Contracts/MachiningContext.cs e MachiningEvent.cs:
+   contratos tipados; enums usam os conversores definidos em Contracts.
+5. service/MachiningMonitor.Service/Program.cs:
+   POST contexts/events, validacao e aceitacao na inbox SQLite.
+6. service/MachiningMonitor.Service/Recording/RecordingWorker.cs:
+   ProcessMessageAsync, StartAsync e FinishAsync convertem eventos em captura.
+
+TESTE MINIMO
+Configurar a maquina no servico, ativar a gravacao, configurar fontes e FFmpeg.
+Usar o MachineId exato e a chave do Driver dessa maquina em X-Api-Key.
+Usar um certificado HTTPS valido e de confianca para a conta do Driver.
+
+Passo 1: POST /api/v6/contexts
+Enviar MachiningContext completo: ContextId, MachineId, DriverSessionId,
+Sequence, OccurredAtUtc em UTC e ExecutionId da execucao, alem do contexto CNC.
+No simulador esta mensagem tem Sequence=1.
+
+Passo 2: POST /api/v6/events
+Enviar MachiningEvent com EventId novo, os mesmos MachineId/DriverSessionId,
+ExecutionId/ContextId, instante real UTC, Category=Execution e
+Occurrence=ExecutionStarted. No simulador Sequence=2.
+
+Passo 3: GET /api/recording/execution/{MachineId}/{ExecutionId}
+Usar URI escaping nos dois segmentos, como StatusAsync. Aguardar recording;
+um POST aceite confirma rececao, nao que FFmpeg ja iniciou a captura.
+Pode aparecer 404 antes do processamento. Tratar tambem os estados de falha,
+disabled, conflict e missed, sem esperar indefinidamente por recording.
+
+Passo 4: no fim real do programa, POST /api/v6/events
+Enviar novo EventId com Category=Execution, Occurrence=ExecutionCompleted,
+instante UTC do fim e os mesmos IDs da execucao/contexto/sessao.
+No simulador grafico Sequence=3. Num aborto usar ExecutionAborted.
+Um fim aceite nao confirma que os ficheiros ja foram finalizados: continuar
+a consultar o estado e as notificacoes ate ao estado terminal apropriado.
+
+IDENTIDADES E REPETICOES
+- ExecutionId e novo por execucao do programa, mesmo que o nome se repita.
+- DriverSessionId identifica uma sessao do Driver. No simulador grafico cada
+  execucao cria uma sessao nova; nao copiar o reset 1/2/3 para uma sessao real
+  que continua entre varios programas. A sequencia cresce na mesma sessao.
+- Cada mensagem tem identidade propria: ContextId para o contexto, EventId
+  para cada evento. ContextId nos eventos referencia o snapshot associado.
+- Se houver timeout, a mensagem pode ter sido aceite. Repetir o mesmo JSON,
+  com os mesmos IDs, Sequence e OccurredAtUtc. Nao gerar outro inicio.
+- Uma nova ocorrencia real recebe nova identidade e sequencia; nao reutilizar
+  um EventId para outro conteudo, o que provoca conflito.
+- O simulador guarda pedidos apenas em memoria. O Driver de producao precisa
+  de fila persistente e recuperacao apos reinicio, com ordenacao por sessao.
+- A consola faz ate 5 tentativas em falhas de rede/429/5xx; a janela permite
+  repetir por clique. Corrigir autenticacao/validacao quando houver outros 4xx.
+
+NOTIFICACOES E CONFIRMACAO
+GET /api/recording/notifications/{MachineId}/{ExecutionId}?after=0&limit=100
+Guardar o ultimo Id consumido e pedir paginas seguintes enquanto HasMore.
+Usar State para logica, Detail para apresentacao/diagnostico. Nao interpretar
+texto traduzido como protocolo. completed e terminal; inspecionar tambem
+Detail, pois uma captura concluida pode incluir falhas parciais de fontes.
+
+LIMITES DO SIMULADOR
+Finished na classe SimulationSession inclui EndAccepted, antes da conclusao
+fisica. Serve o estado dos botoes; nao e uma prova de gravacao finalizada.
+O cronometro da janela mede tempo desde a confirmacao HTTP; DurationSeconds
+do servico e a informacao de captura. Fechar a janela sem enviar o fim pode
+deixar a gravacao em curso. O simulador nao envia comandos para a CNC.
+O modo consola envia eventos adicionais de ajuste/medicao/qualidade e termina
+apos aceitacao dos pedidos; nao usa o polling da janela para confirmar media.

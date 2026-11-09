@@ -6,6 +6,7 @@ using System.Security.AccessControl;
 
 namespace DriverSimulator;
 
+// Preferencias por utilizador Windows em ProgramData; a chave e protegida com DPAPI CurrentUser, nao portavel para outra conta.
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed class SimulatorSettings
 {
@@ -17,9 +18,12 @@ public sealed class SimulatorSettings
     public static string SettingsPath => Path.Combine(Environment.GetEnvironmentVariable("DRIVERSIMULATOR_HOME") ?? AppContext.GetData("DriverSimulator.SettingsDirectory") as string ??
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MachiningMonitor", "DriverSimulator",
             WindowsIdentity.GetCurrent().User!.Value), "settings.json");
+    // Recupera preferencias; a janela trata erros de leitura e solicita novamente a chave quando necessario.
     public static SimulatorSettings Load() => File.Exists(SettingsPath)
         ? JsonSerializer.Deserialize<SimulatorSettings>(File.ReadAllText(SettingsPath)) ?? new() : new();
+    // Desprotege apenas na conta que guardou a chave. Nao confundir estas preferencias com persistencia de mensagens por enviar.
     public string ReadKey() => ProtectedKey.Length == 0 ? "" : Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(ProtectedKey), Entropy, DataProtectionScope.CurrentUser));
+    // Cria ACL restrita e substitui o JSON atraves de um temporario, evitando um ficheiro parcialmente escrito.
     public void Save(string key)
     {
         var directory = new DirectoryInfo(Path.GetDirectoryName(SettingsPath)!);

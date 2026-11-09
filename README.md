@@ -1,3 +1,7 @@
+# Copia comentada da v49
+
+Comentarios de integracao do Driver em simulator/DriverSimulator e guia em docs/DRIVER_INTEGRACAO_V49.txt. Mantem o comportamento da v49.
+
 # MachiningMonitor v49 — gravações recentes e reprodução de falhas parciais
 
 **Novidade da v49:** Gravações recentes, nome do utilizador atual e indicação de
