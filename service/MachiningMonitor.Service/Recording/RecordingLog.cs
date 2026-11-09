@@ -1,3 +1,6 @@
+// Modulo: RecordingLog.cs
+// Apresentacao e composicao de mensagens de diagnostico da captura; separa detalhes tecnicos de resumos legiveis.
+
 using System.Text.RegularExpressions;
 
 namespace MachiningMonitor.Service.Recording;

@@ -1,0 +1,12 @@
+VALIDACAO DA COPIA COMENTADA v49
+- Comparados os 58 ficheiros C# com a base desenvolvimento-v49.
+- Todas as linhas nao vazias que nao sao comentarios // permanecem identicas.
+- Todos os ficheiros C# incluem comentarios de responsabilidade/modulo/tipo.
+- Comentarios detalhados no DriverSimulator e na passagem de eventos para captura.
+- Compilacao Release do servico: 0 avisos, 0 erros.
+- Compilacao Release do DriverSimulator: 0 avisos, 0 erros.
+- Restore utilizou NuGetAudit=false por indisponibilidade anterior do acesso NuGet;
+  nao foi efetuada auditoria online de vulnerabilidades.
+- Sem testes novos nem instalacao do servico: apenas comentarios e documentacao.
+- A compilacao da solucao completa terminou sem diagnostico util; os dois projetos
+  relevantes foram compilados e validados individualmente com sucesso.

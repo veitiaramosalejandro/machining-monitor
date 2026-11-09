@@ -5,8 +5,10 @@ namespace DriverSimulator;
 // A complete synthetic snapshot, constructed once per execution and reused unchanged on retries.
 public static class SimulatedContext
 {
+    // Substituir estes dados ficticios pelos valores reais do Driver. Um contexto e uma fotografia completa, nao um comando para a CNC.
     public static MachiningContext Create(string machine, string program, Guid session, Guid context, string execution, DateTimeOffset at)
     {
+        // A semente deriva do ContextId para obter exemplos repetiveis para o mesmo contexto.
         var random = new Random(BitConverter.ToInt32(System.Security.Cryptography.SHA256.HashData(context.ToByteArray()), 0));
         var sample = random.Next(3);
         var material = new[] { WorkpieceMaterial.Steel, WorkpieceMaterial.StainlessSteel, WorkpieceMaterial.Aluminium }[sample];
@@ -17,6 +19,7 @@ public static class SimulatedContext
         var feed = random.Next(5, 16) * 100;
         var spindleOverride = random.Next(8, 11) * 10.0;
         var feedOverride = random.Next(8, 11) * 10.0;
+        // Sequence=1 pertence a esta sessao de exemplo; num Driver continuo a sequencia deve crescer na mesma DriverSessionId, sem reiniciar por programa.
         return new MachiningContext {
             ContextId = context, MachineId = machine, DriverSessionId = session, Sequence = 1,
             OccurredAtUtc = at, ExecutionId = execution,
