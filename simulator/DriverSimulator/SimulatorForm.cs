@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace DriverSimulator;
 
-// Interface Windows Forms: delega HTTP e identidades em SimulationSession; nao controla diretamente camaras nem FFmpeg.
+// Windows Forms UI: delegates HTTP and identities to SimulationSession; it does not control cameras or FFmpeg directly.
 public sealed class SimulatorForm : Form
 {
     private readonly TextBox address = new() { Dock = DockStyle.Fill, AccessibleName = "Endereço do serviço" };
@@ -22,7 +22,7 @@ public sealed class SimulatorForm : Form
     private DateTimeOffset? endedAt;
     private string lastStatus = "";
 
-    // Constroi os controlos, recupera configuracao e liga botoes/timers. Poll corre a cada 1500 ms e nao deve sobrepor pedidos.
+    // Build controls, restore settings and connect buttons/timers. Poll runs every 1500 ms and must not overlap requests.
     public SimulatorForm()
     {
         Text = "DriverSimulator"; ClientSize = new Size(700, 490); MinimumSize = new Size(640, 500);
@@ -54,23 +54,23 @@ public sealed class SimulatorForm : Form
         FormClosing += HandleClosing; FormClosed += (_, _) => { saveTimer.Dispose(); pollTimer.Dispose(); session?.Dispose(); };
     }
 
-    // Apresentacao dos quatro parametros usados ao construir a proxima sessao.
+    // Display the four parameters used to create the next session.
     private void AddField(string title, TextBox input)
     {
         var row = fields.RowCount++; fields.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         fields.Controls.Add(new Label { Text = title, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 3, 7) }, 0, row);
         input.Margin = new Padding(3, 4, 3, 4); fields.Controls.Add(input, 1, row);
     }
-    // Log visual; formata a data para hora local, mantendo a comunicacao com o servico em UTC.
+    // Visual log: format local time for display while keeping service communication in UTC.
     private void Write(string message, DateTimeOffset? at = null) => log.AppendText(SimulatorLog.Format(at ?? DateTimeOffset.Now,message));
-    // Guarda apenas preferencias e chave protegida. Nao guarda a sessao nem os eventos pendentes: nao e uma fila duravel.
+    // Save preferences and the protected key only. Sessions and pending events are not saved; this is not a durable message queue.
     private void SaveSettings()
     {
         try { new SimulatorSettings { ServiceUrl = address.Text.Trim(), Machine = machine.Text.Trim(), Program = program.Text }.Save(key.Text.Trim()); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
         { Write("Não foi possível guardar as definições. Verifique a permissão da pasta do DriverSimulator em ProgramData."); }
     }
-    // Bloqueia alteracoes de maquina/chave durante uma execucao para nao enviar o fim a outro destino.
+    // Lock machine/key fields during an execution to prevent sending its end to a different destination.
     private void UpdateControls()
     {
         fields.Enabled = !busy && (session is null || session.Finished || !session.StartAttempted);
@@ -78,7 +78,7 @@ public sealed class SimulatorForm : Form
         start.Text = session is { StartAttempted: true, StartAccepted: false, Finished: false } ? "Repetir início" : "Iniciar gravação";
         stop.Enabled = !busy && session is { StartAttempted: true, Finished: false };
     }
-    // Ponto de entrada do botao Iniciar. Reutiliza a sessao quando o inicio nao foi confirmado, evitando criar outra execucao.
+    // Start button handler. Reuse the session when start is unconfirmed instead of creating another execution.
     private async Task StartRecording()
     {
         busy = true; UpdateControls(); status.ForeColor = Color.FromArgb(0,110,100); status.Text = "A enviar o início…";
@@ -98,7 +98,7 @@ public sealed class SimulatorForm : Form
         finally { busy = false; UpdateControls(); }
         await Poll();
     }
-    // Ponto de entrada do botao Parar. Se a resposta falhar, o proximo clique repete o mesmo evento de fim.
+    // Stop button handler. If the response is lost, the next click retries the same end event.
     private async Task StopRecording()
     {
         if (session is null) return;
@@ -109,7 +109,7 @@ public sealed class SimulatorForm : Form
         finally { busy = false; UpdateControls(); }
         await Poll();
     }
-    // Separa aceitacao HTTP de estado real: consulta estado e notificacoes. Falhas de polling nao significam que a gravacao parou.
+    // Separate HTTP acceptance from actual state by polling status and notifications. Polling failures do not mean recording stopped.
     private async Task Poll()
     {
         if (busy || polling || session is null || !session.StartAttempted) return;
@@ -141,10 +141,10 @@ public sealed class SimulatorForm : Form
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or ObjectDisposedException) { }
         finally { polling = false; }
     }
-    // Traducao apenas para apresentacao; os valores State originais continuam a ser o protocolo.
+    // Translate for display only; original State values remain the protocol.
     private static string Describe(string state, string? detail) => SimulatorLog.Describe(state,detail);
 
-    // Fechar a janela nao envia fim implicitamente: pede a decisao e aguarda confirmacao quando o utilizador escolhe enviar.
+    // Closing the window does not implicitly send an end: ask the user and await acknowledgment if they choose to send it.
     private async void HandleClosing(object? sender, FormClosingEventArgs e)
     {
         if (allowClose) return;

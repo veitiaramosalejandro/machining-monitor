@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace MachiningMonitor.Service.Recording;
 
-// Consome a inbox duravel independentemente da entrega ao SQL. Aqui os eventos do Driver passam a controlar a captura real.
+// Consumes the durable inbox independently of SQL delivery. Driver events control the actual capture here.
 public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, RecordingConfigurationStore configurations,
     IOptions<RecordingOptions> options, ILogger<RecordingWorker> logger, WebAdministration administration) : BackgroundService
 {
@@ -85,7 +85,7 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
         }
     }
 
-    // Contextos atualizam metadados; ExecutionStarted inicia captura; ExecutionCompleted/ExecutionAborted finalizam a execucao correspondente.
+    // Contexts update metadata; ExecutionStarted starts capture; ExecutionCompleted/ExecutionAborted finalize the matching execution.
     public async Task ProcessMessageAsync(MessageEnvelope message)
     {
         if (message.Kind == "context")
@@ -143,7 +143,7 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
         }
     }
 
-    // Verifica identidade, configuracao, idade do evento e conflito de maquina antes de iniciar FFmpeg. Consultar o estado: HTTP aceite nao basta.
+    // Checks identity, configuration, event age and machine conflicts before starting FFmpeg. HTTP acceptance alone is not confirmation.
     private async Task StartAsync(MachiningEvent item)
     {
         if (journal.Find(item.MachineId, item.ExecutionId!) is { } known)
@@ -333,7 +333,7 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
         }
     }
 
-    // Finaliza media e artefactos e publica o estado terminal. A confirmacao do POST de fim acontece antes deste processamento assincrono.
+    // Finalizes media and artifacts and publishes the terminal state. The end POST is acknowledged before this asynchronous processing.
     private async Task FinishAsync(Capture capture, string state, string? detail, RecordingSources.Availability[]? knownSources = null)
     {
         var execution = capture.Execution;

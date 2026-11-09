@@ -9,7 +9,7 @@ namespace DriverSimulator;
 public sealed class SimulationSession : IDisposable
 {
     private readonly HttpClient client;
-    // As mensagens ficam serializadas em memoria: repetir conserva IDs, sequencia e instante originais. Um Driver real deve persistir esta fila em disco.
+    // Requests are serialized in memory: retries preserve IDs, sequence and original timestamps. A production Driver needs a durable disk queue.
     private readonly string contextJson;
     private string? startJson;
     private string? endJson;
@@ -17,7 +17,7 @@ public sealed class SimulationSession : IDisposable
     private long notificationCursor;
     public bool NotificationsSupported { get; private set; } = true;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    // ExecutionId liga contexto, inicio, fim e consultas. DriverSessionId identifica a sessao do Driver; ContextId identifica o snapshot do contexto.
+    // ExecutionId links context, start, end and status queries. DriverSessionId identifies the Driver session; ContextId identifies its snapshot.
     public string ExecutionId { get; } = "sim-" + Guid.NewGuid().ToString("N");
     private readonly Guid session = Guid.NewGuid();
     private readonly Guid context = Guid.NewGuid();
@@ -27,11 +27,11 @@ public sealed class SimulationSession : IDisposable
     public bool StartAccepted { get; private set; }
     public bool EndAccepted { get; private set; }
     public bool RecordingTerminated { get; private set; }
-    // Finished serve a interface: fim HTTP aceite OU estado terminal. EndAccepted nao prova que o FFmpeg ja fechou os ficheiros.
+    // Finished controls the UI: end HTTP acceptance OR a terminal state. EndAccepted does not prove that FFmpeg has closed the media files.
     public bool Finished => EndAccepted || RecordingTerminated;
     public DateTimeOffset? StartedAt { get; private set; }
 
-    // Uma instancia por execucao de programa. Validar a chave da maquina; HTTPS usa a validacao normal de certificados do sistema.
+    // One instance per program execution. Validate the machine key; HTTPS uses the normal system certificate validation.
     public SimulationSession(string address, string machine, string key, string program)
     {
         if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ||
@@ -42,20 +42,20 @@ public sealed class SimulationSession : IDisposable
         if (key.Length is < 32 or > 1024 || key.Any(char.IsWhiteSpace)) throw new ArgumentException("Introduza a chave do Driver desta máquina.");
         if (string.IsNullOrWhiteSpace(program) || program.Length > 256) throw new ArgumentException("Indique um nome de programa até 256 caracteres.");
         client = new HttpClient { BaseAddress = new Uri(uri.GetLeftPart(UriPartial.Authority)), Timeout = TimeSpan.FromSeconds(10) };
-        // Autenticacao do Driver, nao a chave administrativa. Nunca escrever este cabecalho nos logs.
+        // Use the machine Driver key, not the administrative key. Never log this header.
         client.DefaultRequestHeaders.Add("X-Api-Key", key);
         ProgramName = program.Trim();
         contextJson = JsonSerializer.Serialize(SimulatedContext.Create(Machine, ProgramName, session, context, ExecutionId, DateTimeOffset.UtcNow), Json);
     }
 
-    // Cria um evento de execucao com os mesmos IDs do contexto. O JSON Web usa camelCase; os conversores dos enums em Contracts enviam nomes como ExecutionStarted.
+    // Create an execution event with the context IDs. Web JSON uses camelCase; Contracts enum converters emit names such as ExecutionStarted.
     private string Event(EventOccurrence occurrence, long sequence) => JsonSerializer.Serialize(new MachiningEvent {
         EventId = Guid.NewGuid(), MachineId = Machine, DriverSessionId = session, Sequence = sequence,
         OccurredAtUtc = DateTimeOffset.UtcNow, ExecutionId = ExecutionId, ContextId = context,
         Category = EventCategory.Execution, Occurrence = occurrence
     }, Json);
 
-    // POST /api/v6/contexts ou /api/v6/events. 2xx confirma aceitacao HTTP, nao o arranque/finalizacao fisica da gravacao.
+    // POST /api/v6/contexts or /api/v6/events. A 2xx response confirms HTTP acceptance, not physical capture startup or finalization.
     private async Task Send(string route, string json)
     {
         using var response = await client.PostAsync("/api/v6/" + route, new StringContent(json, Encoding.UTF8, "application/json"));
@@ -66,13 +66,13 @@ public sealed class SimulationSession : IDisposable
         throw new HttpRequestException($"Pedido recusado ({(int)response.StatusCode}). {title ?? response.ReasonPhrase}", null, response.StatusCode);
     }
 
-    // Botao Iniciar: enviar primeiro contexto (Sequence=1), depois ExecutionStarted (Sequence=2). Nao criar outra sessao se a resposta se perder.
+    // Start button: send context first (Sequence=1), then ExecutionStarted (Sequence=2). Keep the session if a response is lost.
     public async Task StartAsync()
     {
         if (Finished) throw new InvalidOperationException("Esta execução já foi terminada.");
         if (StartAccepted) return;
         if (!contextAccepted) { await Send("contexts", contextJson); contextAccepted = true; }
-        // ??= gera o evento apenas uma vez: nova tentativa envia exatamente o mesmo EventId, timestamp e corpo.
+        // ??= creates the event only once: retries send the exact same EventId, timestamp and body.
         startJson ??= Event(EventOccurrence.ExecutionStarted, 2);
         StartAttempted = true;
         await Send("events", startJson);
@@ -80,18 +80,18 @@ public sealed class SimulationSession : IDisposable
         StartedAt ??= DateTimeOffset.UtcNow;
     }
 
-    // Botao Parar: ExecutionCompleted (Sequence=3) para a mesma execucao. Pode ser enviado mesmo sem confirmacao do inicio apos um timeout.
+    // Stop button: send ExecutionCompleted (Sequence=3) for the same execution, even if the start response was lost after a timeout.
     public async Task StopAsync()
     {
         if (Finished) return;
         if (!StartAttempted) throw new InvalidOperationException("Ainda não foi enviado um início de execução.");
-        // Fim normal neste simulador. Para um aborto real usar ExecutionAborted, conservando a identidade da execucao; nao enviar ambos como fins normais.
+        // This simulator sends a normal end. For an actual abort use ExecutionAborted with the same execution identity; do not send both as normal ends.
         endJson ??= Event(EventOccurrence.ExecutionCompleted, 3);
         await Send("events", endJson);
         EndAccepted = true;
     }
 
-    // Consultar ate observar o estado efetivo: recording confirma captura; completed/aborted/failed/etc. indicam estado terminal. 404 pode ser transitorio.
+    // Poll the actual state: recording confirms capture; completed/aborted/failed/etc. are terminal. A 404 may be transient.
     public async Task<ExecutionStatus?> StatusAsync()
     {
         using var response = await client.GetAsync("/api/recording/execution/" + Uri.EscapeDataString(Machine) + "/" + Uri.EscapeDataString(ExecutionId));
@@ -102,7 +102,7 @@ public sealed class SimulationSession : IDisposable
         return record;
     }
 
-    // Historico incremental por execucao: after e o ultimo Id consumido. O cursor so avanca apos a leitura das paginas desta chamada.
+    // Incremental execution history: after is the last consumed Id. Advance the cursor only after reading the pages in this call.
     public async Task<List<SimulationNotification>> NotificationsAsync()
     {
         var result = new List<SimulationNotification>();
@@ -128,18 +128,18 @@ public sealed class SimulationSession : IDisposable
     public void Dispose() => client.Dispose();
 }
 
-// DTO da consulta do servico. DurationSeconds e comunicado pelo servico; o cronometro da janela nao mede a duracao real dos media.
+// Service status DTO. DurationSeconds comes from the service; the window timer does not measure actual media duration.
 public sealed class ExecutionStatus
 {
     public string MachineId { get; set; } = "";
-    // ExecutionId liga contexto, inicio, fim e consultas. DriverSessionId identifica a sessao do Driver; ContextId identifica o snapshot do contexto.
+    // ExecutionId links context, start, end and status queries. DriverSessionId identifies the Driver session; ContextId identifies its snapshot.
     public string ExecutionId { get; set; } = "";
     public string State { get; set; } = "";
     public string? Detail { get; set; }
     public double DurationSeconds { get; set; }
 }
 
-// Notificacao ordenada por Id: usar State para logica e Detail para diagnostico/apresentacao, nunca analisar o texto como protocolo.
+// Notification ordered by Id: use State for logic and Detail for display/diagnostics, never parse prose as a protocol.
 public sealed class SimulationNotification
 {
     public long Id { get; set; }
@@ -147,7 +147,7 @@ public sealed class SimulationNotification
     public string State { get; set; } = "";
     public string? Detail { get; set; }
 }
-// Pagina do historico. A implementacao atual calcula o cursor pelos IDs recebidos e usa HasMore para pedir a pagina seguinte.
+// History page. This implementation derives the cursor from received IDs and uses HasMore to request the next page.
 public sealed class NotificationPage
 {
     public List<SimulationNotification>? Items { get; set; }

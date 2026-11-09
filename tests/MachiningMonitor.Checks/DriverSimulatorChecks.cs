@@ -1,5 +1,5 @@
-// Modulo: DriverSimulatorChecks.cs
-// Verificacoes do simulador: identidades, repeticoes HTTP, configuracao e apresentacao de estados.
+// Module: DriverSimulatorChecks.cs
+// Simulator checks: identities, HTTP retries, settings and state presentation.
 
 using DriverSimulator;
 using Microsoft.AspNetCore.Builder;

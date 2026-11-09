@@ -1,5 +1,5 @@
-// Modulo: RecordingLog.cs
-// Apresentacao e composicao de mensagens de diagnostico da captura; separa detalhes tecnicos de resumos legiveis.
+// Module: RecordingLog.cs
+// Formats capture diagnostics, separating technical details from readable summaries.
 
 using System.Text.RegularExpressions;
 
