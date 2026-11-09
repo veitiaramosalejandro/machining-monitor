@@ -1,0 +1,11 @@
+MachiningMonitor v18 — pacote completo baseado na v17 completa
+
+Ao terminar o acesso, os campos Utilizador, Palavra-passe e Chave são limpos.
+O tooltip do utilizador anterior também é removido.
+
+Verificado no navegador: entrar por utilizador/palavra-passe, terminar o acesso
+e confirmar que os campos de login ficam em branco.
+Compilação sem avisos nem erros e sintaxe JavaScript validada.
+
+Parar o serviço, sobrepor a solução completa, compilar e reiniciar.
+Preservar C:\ProgramData\MachiningMonitor.

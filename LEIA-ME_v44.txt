@@ -1,0 +1,29 @@
+MachiningMonitor v44 — pacote completo baseado na v43 completa
+
+Nas fontes RTSP guardadas, Nome e Palavra-passe ficam ligeiramente mais largos.
+O campo numérico de Ganho fica mais estreito, libertando espaço para os restantes.
+
+A verificação usa novamente até 5 segundos por dispositivo, mantendo os resultados
+independentes e as tentativas dentro dessa janela. A indicação do tempo foi retirada
+da janela. Com várias fontes em grupos, o tempo total pode ultrapassar 5 segundos.
+Fontes que precisem de mais tempo podem ser indicadas como indisponíveis.
+
+Durante a verificação, o botão é Cancelar. Ao cancelar, o pedido HTTP é abortado;
+o serviço recebe o cancelamento e termina os processos de verificação em curso,
+libertando o acesso para uma nova verificação. A janela apresenta Verificação
+cancelada e volta a mostrar Fechar. Escape ou fechar a janela também cancela
+o pedido em curso. Depois de concluída uma verificação, o botão é Fechar.
+Não são guardadas configurações nem iniciadas gravações por estas ações.
+
+Atualizar: parar serviço e simulador, sobrepor a solução completa, compilar
+e reiniciar. Preservar C:\ProgramData\MachiningMonitor.
+
+VALIDAÇÃO
+Compilação sem avisos nem erros e sintaxe JavaScript validada.
+Passaram 148 verificações de gravação com RTSP/FFmpeg sintético, incluindo
+cancelamento dos testes das fontes e libertação do acesso para nova verificação,
+resultados independentes e áudio que começa a responder dentro do novo prazo.
+Passaram também 97 verificações de administração, 66 do simulador, 19 de execuções
+recentes, 7 de evento inicial e 217 gerais. Integração SQL externa não executada.
+Browser: campos RTSP ajustados, Cancelar durante um pedido simulado, mensagem
+Verificação cancelada e reposição de Fechar, sem indicação do tempo de espera.

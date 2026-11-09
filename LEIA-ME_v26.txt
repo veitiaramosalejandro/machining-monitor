@@ -1,0 +1,26 @@
+MachiningMonitor v26 — pacote completo baseado na v25 completa
+
+As novas gravações passam a utilizar:
+
+<pasta das gravações>\DMG MORI - DMU 50\20261103_154140\
+
+A pasta da máquina conserva o nome, incluindo espaços e acentos, sem hash.
+A subpasta da gravação utiliza AAAAMMDD_hhmmss, sem identificador adicional,
+com a data e hora local do serviço no momento de criar a gravação.
+
+Só os caracteres inválidos para nomes de ficheiros Windows são adaptados.
+Nomes reservados pelo Windows recebem um prefixo seguro.
+Se já existir uma gravação da mesma máquina com esse segundo, a nova tentativa
+é recusada em vez de sobrepor ou misturar os ficheiros existentes.
+
+As gravações anteriores não são renomeadas nem movidas automaticamente,
+preservando os caminhos já registados no histórico e os ficheiros existentes.
+Os ficheiros internos de configuração em ProgramData mantêm a sua identificação.
+
+Validação: compilação sem avisos nem erros; 87 verificações de gravação com
+RTSP/FFmpeg real, 74 de administração, 15 do DriverSimulator e 217 gerais passaram.
+Inclui o nome exato da máquina, o exemplo 20261103_154140, acentos, proteção dos
+ficheiros existentes e isolamento do caminho configurado. Integração SQL não repetida.
+
+Parar o serviço, sobrepor a solução completa, compilar e reiniciar.
+Preservar C:\ProgramData\MachiningMonitor.

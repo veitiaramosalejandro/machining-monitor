@@ -1,0 +1,2 @@
+* text=auto eol=crlf
+MachiningMonitor.RecordingManager/Tools/mediamtx.exe filter=lfs diff=lfs merge=lfs -text

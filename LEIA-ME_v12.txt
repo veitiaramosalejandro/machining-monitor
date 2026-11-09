@@ -1,0 +1,17 @@
+MachiningMonitor v12 — pacote completo
+
+Base completa: serviço v11. Referência PowerShell: v319.
+
+Inclui a reorganização de áudio, idioma/aplicar, tooltips, regra de todas as
+câmaras, triângulos de ordenação, importação de RecordingsPath e avisos de
+palavras-passe em branco.
+
+Eliminação de câmaras e fontes de áudio exige confirmação. Elementos selecionados
+não podem ser eliminados: desmarcar Usar na câmara ou escolher outra fonte primeiro.
+
+Abrir a solução completa, compilar e reiniciar o serviço.
+Os User Secrets mantêm-se. Preservar os dados e appsettings.Local.json.
+Não recriar nem alterar a base SQL para esta atualização.
+
+Ver docs/WEB_V12.md para os pormenores e os testes realizados.
+Não está instalado automaticamente na máquina.

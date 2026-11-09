@@ -1,0 +1,38 @@
+MachiningMonitor v41 — pacote completo baseado na v40 completa
+
+SIMULADOR
+Todas as entradas do registo, incluindo as operações de início/fim e os avisos,
+passam a ter data e hora completas no formato DD/MM/AAAA HH:mm:ss.
+As notificações usam a hora do serviço convertida para a hora local do simulador.
+Cada entrada termina numa nova linha. Quebras internas de uma mensagem são
+normalizadas para espaço, para cada notificação corresponder a uma só linha.
+A quebra automática visual está desativada; o registo permite deslocamento
+horizontal e vertical para ler as mensagens longas.
+
+RESUMO FINAL
+O serviço conserva separadamente os dispositivos que falharam durante a execução,
+incluindo os excluídos no arranque ou numa retoma anterior. O resumo final de
+conclusão, aborto ou interrupção inclui todos esses dispositivos, pelos nomes,
+e o aviso de que a gravação pode não conter todos os dados necessários.
+A perda da última fonte já não faz desaparecer as falhas anteriores do resumo.
+A notificação final enviada pela API ao Driver contém o mesmo resumo completo.
+Durante a gravação, a página continua a apresentar apenas a mensagem mais recente.
+O resumo refere falhas durante esta gravação; não afirma que uma fonte entretanto
+recuperada permaneça atualmente sem resposta. As fontes excluídas continuam a
+ser reconsideradas na execução seguinte, conforme o comportamento da v37.
+
+ATUALIZAR
+Parar o serviço e o simulador, sobrepor a solução completa, compilar e reiniciar.
+Atualizar ambos. Preservar C:\ProgramData\MachiningMonitor.
+As mensagens finais antigas já guardadas não são reconstruídas.
+
+VALIDAÇÃO
+Compilação sem avisos nem erros. Passaram 143 verificações de gravação com
+RTSP/FFmpeg sintético: a perda sucessiva de duas câmaras e do áudio termina com
+os três dispositivos identificados na Informação e na notificação final do Driver.
+Mantém-se a substituição da mensagem corrente durante a gravação.
+Passaram 97 verificações de administração web, 63 do simulador, 19 de execuções
+recentes, 7 de evento inicial e 217 gerais. A formatação do simulador foi verificada
+com múltiplas notificações e mensagens com quebras internas: uma linha por entrada,
+com data/hora local completa e preservação do instante original da notificação.
+Integração SQL externa não executada.

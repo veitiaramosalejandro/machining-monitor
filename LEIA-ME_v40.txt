@@ -1,0 +1,33 @@
+MachiningMonitor v40 — pacote completo baseado na v39 completa
+
+O registo do DriverSimulator conserva as notificações recebidas por ordem, com
+a data/hora do serviço. Uma nova mensagem no mesmo estado A gravar também é
+acrescentada ao histórico. As consultas seguintes não repetem as mesmas entradas.
+A página de configuração continua a mostrar apenas a Informação mais recente.
+
+O serviço passa a guardar as notificações, permitindo ao simulador e ao Driver
+recuperar mensagens que surjam entre consultas ou durante uma falha de ligação.
+São recebidas por consulta HTTP autenticada com a chave da máquina, não por push.
+Ver docs/DRIVER_NOTIFICATIONS_V40.md para integrar no Driver real.
+
+O estado atual e a notificação são guardados numa transação. O histórico persiste
+em ProgramData e não desaparece ao limpar a lista de gravações recentes.
+O simulador mantém o registo durante a sua sessão; pode voltar a consultar o
+histórico persistente do serviço através da API. Não são reconstruídas mensagens
+antigas que não tenham sido guardadas pelas versões anteriores.
+
+Atualização: parar o serviço e o simulador, sobrepor a solução completa, compilar
+e reiniciar. Atualizar também o DriverSimulator.
+Preservar C:\ProgramData\MachiningMonitor. A tabela de notificações é criada
+automaticamente na base de dados local existente, sem apagar os dados.
+
+VALIDAÇÃO
+Compilação sem avisos nem erros. Passaram 142 verificações de gravação com
+RTSP/FFmpeg sintético, incluindo a recuperação pelo cliente Driver dos avisos
+de câmara, áudio e interrupção final por ordem, cursor sem duplicações, paginação,
+validação de parâmetros e restrição à máquina autorizada.
+Passaram 97 verificações de administração, 61 do simulador, 19 de execuções recentes,
+7 de evento inicial e 217 gerais. O teste adicional do cliente confirma que uma
+falha na segunda página não perde a primeira, ao repetir a consulta. O histórico
+foi verificado após reinício da base local e limpeza da lista de execuções.
+Integração SQL externa não executada. A tabela nova pertence à base local SQLite.

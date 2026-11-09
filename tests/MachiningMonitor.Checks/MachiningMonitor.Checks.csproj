@@ -1,0 +1,16 @@
+<!-- Module: Builds the executable contract, persistence, HTTP, and isolated SQL Server integration checks. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../simulator/DriverSimulator/SimulatorLog.cs" Link="Simulator/SimulatorLog.cs" />
+    <Compile Include="../../simulator/DriverSimulator/SimulatedContext.cs" Link="Simulator/SimulatedContext.cs" />
+    <Compile Include="../../simulator/DriverSimulator/SimulationSession.cs" Link="Simulator/SimulationSession.cs" />
+    <Compile Include="../../simulator/DriverSimulator/SimulatorSettings.cs" Link="Simulator/SimulatorSettings.cs" />
+    <ProjectReference Include="../../service/MachiningMonitor.Service/MachiningMonitor.Service.csproj" />
+    <None Update="Fixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../database/*.sql" Link="SqlScripts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

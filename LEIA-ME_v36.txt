@@ -1,0 +1,18 @@
+MachiningMonitor v36 — pacote completo baseado na v35 completa
+
+As mensagens destinadas ao utilizador deixam de mencionar o FFmpeg.
+Indicam que a gravação falhou e apresentam as razões identificadas,
+incluindo as câmaras e o dispositivo de áudio sem resposta.
+Se a causa não for confirmada, indicam Consulte o log, mantendo a ligação
+Consultar log e a consulta protegida na página.
+As mensagens antigas também são simplificadas na apresentação, sem alterar
+o histórico guardado nem os ficheiros originais de diagnóstico.
+
+Validação: compilação sem avisos nem erros; 54 verificações de gravação,
+97 de administração web, 56 do simulador, 14 de execuções recentes,
+7 de evento inicial e 217 gerais. Sintaxe JavaScript e conversão das mensagens
+históricas verificadas. Captura RTSP real e integração SQL não repetidas
+nesta alteração de textos; a captura foi validada na v35.
+
+Parar o serviço e o simulador, sobrepor a solução completa, compilar e reiniciar.
+Preservar C:\ProgramData\MachiningMonitor.

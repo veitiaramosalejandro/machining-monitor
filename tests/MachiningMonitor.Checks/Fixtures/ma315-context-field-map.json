@@ -1,0 +1,117 @@
+{
+  "referenceApplicationVersion": 315,
+  "extraction": "Literal field paths parsed from New-EmptyRecordingContext; reference scripts were not executed.",
+  "sources": [
+    {
+      "path": "v278-alterados/MA/Recording_Contexts.ps1",
+      "updateVersion": 278,
+      "sha256": "B736B31BAF065C52EC49AF0F34D7670E2A96E92885E97C1ECD9AB46C0BA1BEF8"
+    },
+    {
+      "path": "v274-alterados/MA/Recording_Metadata.ps1",
+      "updateVersion": 274,
+      "sha256": "D363D22AA097C1B16D113A7D33E8388809C6F1B0DC9002FE00F46A038BF72D2C"
+    },
+    {
+      "path": "v277-alterados/MA/Recording_Split.ps1",
+      "updateVersion": 277,
+      "sha256": "F31474742AA92E008D6CB26540C22C043777A32D7EE7E05A9D665700749B7E44"
+    },
+    {
+      "path": "v310-alterados/MA/Gravar_Sessoes.ps1",
+      "updateVersion": 310,
+      "sha256": "AA6C19C8913FFF519A74B4834C3F4A9BD5F5CA58C58D7C1AEA93743664B80F28"
+    },
+    {
+      "path": "v315-alterados/LEIA-ME_v315.txt",
+      "updateVersion": 315,
+      "sha256": "48143D43672B289E7B350FA58B81FE0749D5020A7043DA1DFD5EECCD007A97B2"
+    }
+  ],
+  "fields": {
+    "Machine": [
+      "MachineName"
+    ],
+    "Operator": [
+      "Operator"
+    ],
+    "Work": [
+      "Work"
+    ],
+    "Part": [
+      "Part"
+    ],
+    "PartMaterial": [
+      "PartMaterial",
+      "PartMaterialDesignation"
+    ],
+    "Operation": [
+      "Operation"
+    ],
+    "Strategy": [
+      "Strategy"
+    ],
+    "Tool.Tool": [
+      "Tool"
+    ],
+    "Tool.Type": [
+      "ToolType",
+      "ToolTypeDesignation"
+    ],
+    "Tool.Material": [
+      "ToolMaterial",
+      "ToolMaterialDesignation"
+    ],
+    "Tool.HeightMm": [
+      "ToolHeightMm"
+    ],
+    "Tool.DiameterMm": [
+      "ToolDiameterMm"
+    ],
+    "Tool.CornerRadiusMm": [
+      "ToolCornerRadiusMm"
+    ],
+    "Tool.Flutes": [
+      "ToolTeethCount"
+    ],
+    "Tool.RemainingUsePercent": [
+      "ToolRemainingUsePercent"
+    ],
+    "Tool.UsageTimeAtProgramStartMinutes": [
+      "ToolUsageTimeAtProgramStartMinutes"
+    ],
+    "Parameters.StkXY": [
+      "StockXYMm"
+    ],
+    "Parameters.StkZ": [
+      "StockZMm"
+    ],
+    "Parameters.IncXY": [
+      "IncrementXYMm"
+    ],
+    "Parameters.IncZ": [
+      "IncrementZMm"
+    ],
+    "Parameters.SpindleSpeed.ProgrammedRpm": [
+      "ProgrammedSpindleRpm"
+    ],
+    "Parameters.SpindleSpeed.AdjustmentPercent": [
+      "SpindleOverridePercent"
+    ],
+    "Parameters.SpindleSpeed.AdjustedRpm": [
+      "AdjustedSpindleRpm"
+    ],
+    "Parameters.FeedRate.ProgrammedMmPerMin": [
+      "ProgrammedFeedMmPerMin"
+    ],
+    "Parameters.FeedRate.AdjustmentPercent": [
+      "FeedOverridePercent"
+    ],
+    "Parameters.FeedRate.AdjustedMmPerMin": [
+      "AdjustedFeedMmPerMin"
+    ],
+    "Notes": [
+      "Notes"
+    ]
+  }
+}

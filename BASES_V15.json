@@ -1,0 +1,8 @@
+{
+  "Version": 15,
+  "FullBase": "MachiningMonitor_Servico_v14_Acesso_Multimaquina_Completo.zip",
+  "BaseSha256": "4a4759046b18d60a1912ae66276fc490ebb88706c88042d0cde425732e4e192f",
+  "PowerShellReference": 319,
+  "DataProtectionPurpose": "MachiningMonitor.Recording.v10",
+  "DriverKeyProtectionPurpose": "MachiningMonitor.DriverKeys.v1"
+}

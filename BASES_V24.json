@@ -1,0 +1,10 @@
+{
+  "Version": 24,
+  "FullBase": "MachiningMonitor_Servico_v23_Arranque_Sem_Browser_Completo.zip",
+  "BaseSha256": "d0fddf87ffd715d5feb03cae1c29736128c1c46d7fb6deee93b4c06c04a70e06",
+  "PowerShellReference": 319,
+  "SimulatorRename": {
+    "From": "simulator/MachiningMonitor.Simulator",
+    "To": "simulator/DriverSimulator"
+  }
+}

@@ -1,0 +1,18 @@
+MachiningMonitor v22 — pacote completo baseado na v21 completa
+
+A secção Compatibilidade com as preferências PowerShell começa oculta.
+Na página de configuração, utilizar Ctrl+Alt+P para a mostrar ou voltar a ocultar.
+Ao mostrar, a secção fica expandida para acesso à importação/exportação.
+Ao terminar o acesso, a secção volta a ficar oculta.
+O atalho não atua no login, sem uma máquina configurável ou com um diálogo aberto.
+Não foi adicionado um botão visível. As permissões de acesso mantêm-se.
+
+Retirada a frase sobre listas de tempos para reprodução no gestor PowerShell,
+em português e inglês. O formato e os ficheiros de gravação mantêm-se.
+
+Compilação sem avisos nem erros e sintaxe JavaScript validada.
+Verificado no navegador: ocultação inicial, mostrar/ocultar pelo atalho e
+nova ocultação depois de terminar e voltar a iniciar o acesso.
+
+Parar o serviço, sobrepor a solução completa, compilar e reiniciar.
+Preservar C:\ProgramData\MachiningMonitor.

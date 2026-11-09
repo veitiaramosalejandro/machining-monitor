@@ -1,0 +1,31 @@
+MachiningMonitor v32 — pacote completo baseado na v31 completa
+
+Eliminar uma máquina passa a exigir a palavra-passe do utilizador com que entra
+na página de configuração do MachiningMonitor. Não utiliza a conta Windows.
+A caixa mostra o nome dessa conta e pede a palavra-passe antes de eliminar.
+
+A validação é feita no serviço. Uma palavra-passe em branco ou incorreta não
+elimina a máquina. A palavra-passe é limpa do campo após a tentativa e ao fechar
+ou cancelar a caixa; não é guardada na configuração nem nos registos.
+Tentativas incorretas repetidas são limitadas.
+
+Mesmo entrando com a chave administrativa, é necessária a palavra-passe da
+conta da página associada a esse administrador. Se ainda não estiver definida,
+deve ser criada na secção Acesso à configuração do serviço. Se tiver sido
+esquecida, a chave administrativa permite redefini-la primeiro.
+
+Mantêm-se a proteção contra eliminação durante gravações e a preservação dos
+ficheiros e do histórico. A confirmação não altera a palavra-passe da conta.
+
+Retirada da página a indicação da versão de configuração da máquina. O controlo
+interno de revisões mantém-se para impedir sobreposição de alterações concorrentes.
+
+Validação: compilação sem avisos nem erros, sintaxe JavaScript validada e testes
+HTTP de palavra-passe obrigatória/incorreta/correta, sessão do browser, limites
+de tentativas, recuperação por chave, permissões e bloqueio de gravação ativa.
+No navegador, verificados o utilizador apresentado, a recusa de uma palavra-passe
+incorreta, a manutenção da máquina, a limpeza do campo e a ausência da versão.
+Não foram alteradas as máquinas ou credenciais da instalação real do utilizador.
+
+Parar o serviço e o simulador, sobrepor a solução completa, compilar e reiniciar.
+Preservar C:\ProgramData\MachiningMonitor.
