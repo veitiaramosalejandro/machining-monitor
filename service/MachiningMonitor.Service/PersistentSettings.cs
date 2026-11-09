@@ -43,7 +43,7 @@ public static class PersistentSettings
             if (!Directory.Exists(data) && Directory.Exists(legacy) && !string.Equals(legacy, data, StringComparison.OrdinalIgnoreCase))
             {
                 // Stage the complete durable store, including encryption keys and SQLite WAL files.
-                // The previous service must be stopped before starting this version.
+                // Stop the service before migrating its persistent directory.
                 if ((data + Path.DirectorySeparatorChar).StartsWith(legacy.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("The persistent destination cannot be inside the previous data directory. Configure a separate data directory before migration.");
                 var staging = Path.Combine(Root, "migration-" + Guid.NewGuid().ToString("N"));

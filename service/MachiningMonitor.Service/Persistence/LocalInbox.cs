@@ -185,13 +185,13 @@ public sealed class LocalInbox : IDisposable
     }
 
     /// <summary>Counts queued, stored, and blocked messages only for the supplied authorized machine identifiers.</summary>
-    public Dictionary<string, long> Counts(string[] machines)
+    public Dictionary<string, long> Counts(Guid[] machines)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
         var names = machines.Select((_, index) => "$m" + index).ToArray();
         command.CommandText = $"SELECT State,COUNT(*) FROM Inbox WHERE MachineId IN ({string.Join(',', names)}) GROUP BY State;";
-        for (var i = 0; i < machines.Length; i++) command.Parameters.AddWithValue(names[i], machines[i]);
+        for (var i = 0; i < machines.Length; i++) command.Parameters.AddWithValue(names[i], machines[i].ToString("D"));
         using var reader = command.ExecuteReader();
         var result = new Dictionary<string, long> { ["queued"] = 0, ["stored"] = 0, ["blocked"] = 0 };
         while (reader.Read()) result[reader.GetString(0)] = reader.GetInt64(1);
@@ -202,7 +202,7 @@ public sealed class LocalInbox : IDisposable
     private static void AddIdentity(SqliteCommand command, MessageEnvelope message)
     {
         command.Parameters.AddWithValue("$id", message.MessageId.ToString());
-        command.Parameters.AddWithValue("$machine", message.MachineId);
+        command.Parameters.AddWithValue("$machine", message.MachineId.ToString("D"));
         command.Parameters.AddWithValue("$session", message.DriverSessionId.ToString());
         command.Parameters.AddWithValue("$sequence", message.Sequence);
     }
@@ -215,7 +215,7 @@ public sealed class LocalInbox : IDisposable
         string Text(string name) => reader.GetString(reader.GetOrdinal(name));
         return new(new MessageEnvelope
         {
-            MessageId = Guid.Parse(Text("MessageId")), Kind = Text("Kind"), MachineId = Text("MachineId"),
+            MessageId = Guid.Parse(Text("MessageId")), Kind = Text("Kind"), MachineId = Guid.Parse(Text("MachineId")),
             DriverSessionId = Guid.Parse(Text("DriverSessionId")), Sequence = reader.GetInt64(reader.GetOrdinal("Sequence")),
             ExecutionId = reader.IsDBNull(reader.GetOrdinal("ExecutionId")) ? null : Text("ExecutionId"),
             OccurredAtUtc = DateTimeOffset.Parse(Text("OccurredAtUtc"), CultureInfo.InvariantCulture),

@@ -1,0 +1,63 @@
+Machining Monitor - servico Windows e logs
+
+1. No Visual Studio, publicar MachiningMonitor.Service para Pasta, Release,
+   win-x64 e Self-contained (para Windows x64). Copiar toda a publicacao
+   para uma pasta definitiva, por exemplo C:\Services\MachiningMonitor.
+   Nao executar em simultaneo a consola e o servico com os mesmos dados.
+
+2. Confirmar C:\ProgramData\MachiningMonitor\appsettings.Local.json:
+   SQL, Urls/Kestrel, certificado HTTPS e caminhos de FFmpeg e gravacoes.
+   launchSettings.json e User Secrets do Visual Studio nao se aplicam
+   normalmente ao servico em Production. Nao usar o certificado HTTPS de
+   desenvolvimento como configuracao do servico.
+   MACHININGMONITOR_HOME, se usado, deve estar definido para a conta/processo
+   do servico; uma variavel apenas da consola nao e herdada pelo Windows.
+
+3. Abrir PowerShell como administrador, na pasta scripts deste pacote:
+
+   .\Install-MachiningMonitorService.ps1 -ExecutablePath 'C:\Services\MachiningMonitor\MachiningMonitor.Service.exe'
+
+   Por omissao instala como LocalSystem e nao inicia. Para conta dedicada:
+
+   .\Install-MachiningMonitorService.ps1 -ExecutablePath 'C:\Services\MachiningMonitor\MachiningMonitor.Service.exe' -Credential (Get-Credential)
+
+   A conta precisa do direito Iniciar sessao como servico, leitura/execucao
+   da publicacao e FFmpeg, escrita na pasta persistente e nas gravacoes,
+   acesso ao SQL e a chave privada do certificado HTTPS.
+   A pasta persistente existente pode exigir atribuicao de permissoes a
+   conta dedicada. O script nao altera ACLs nem credenciais existentes.
+   Credenciais protegidas com DPAPI podem precisar de ser reintroduzidas
+   ao mudar a conta Windows. Preservar data\keys e web-administration.json.
+
+4. Iniciar: Start-Service MachiningMonitor
+   Estado: Get-Service MachiningMonitor
+   Parar: Stop-Service MachiningMonitor
+   O instalador aceita -Start e -WhatIf; configura inicio Automatico e
+   reinicio apos 60 segundos em falhas, com reset apos 24 horas.
+   Validar /health/live no endereco configurado, ligacao SQL e gravacao.
+
+5. Logs em C:\ProgramData\MachiningMonitor\logs (ou logs dentro de
+   MACHININGMONITOR_HOME). Mantem consola e filtros Logging:LogLevel.
+   Nomes machiningmonitor-AAAAMMDD-NNNNNN.log; horas UTC; rotacao diaria
+   ou aos 10 MiB, com ligeira ultrapassagem pelo ultimo registo; maximo
+   30 ficheiros, aproximadamente 300 MiB. Escrita sincronizada e flush por
+   registo; mensagens/excecoes individuais limitadas a 32768 caracteres.
+   Sem permissao inicial de escrita o arranque falha. Falhas posteriores
+   sao comunicadas em stderr e a escrita e tentada nos registos seguintes.
+   Os logs podem conter dados de diagnostico: restringir acesso e nao
+   configurar logging de corpos HTTP, chaves ou palavras-passe.
+   Falhas anteriores a inicializacao dos logs devem ser diagnosticadas
+   executando o EXE na consola com a mesma conta/configuracao.
+
+6. Desinstalar (PowerShell como administrador):
+
+   .\Uninstall-MachiningMonitorService.ps1 -ExecutablePath 'C:\Services\MachiningMonitor\MachiningMonitor.Service.exe'
+
+   Para e aguarda ate 180 segundos antes de remover apenas o registo.
+   Confirma o caminho do executavel para evitar remover outro registo.
+   Nao apaga configuracoes, chaves, logs, gravacoes, binarios nem SQL.
+   Aceita -WhatIf. Se a remocao ficar pendente, fechar services.msc.
+
+Atualizacoes: parar o servico, aguardar a conclusao das gravacoes,
+substituir o conteudo publicado e iniciar novamente. Preservar ProgramData.
+Nao e necessario desinstalar o servico se o caminho continuar igual.

@@ -18,15 +18,15 @@ internal static class DriverSimulatorChecks
     {
         var count = 0;
         void Check(bool condition, string description) { if (!condition) throw new InvalidOperationException("SIMULATOR CHECK: " + description); count++; }
-        var contextA = SimulatedContext.Create("SIM-CNC", "FIXED.NC", Guid.NewGuid(), Guid.Parse("00000000-0000-0000-0000-000000000001"), "run-a", DateTimeOffset.UtcNow);
-        var contextB = SimulatedContext.Create("SIM-CNC", "FIXED.NC", Guid.NewGuid(), Guid.Parse("00000000-0000-0000-0000-000000000002"), "run-b", DateTimeOffset.UtcNow);
+        var contextA = SimulatedContext.Create(Guid.Parse("c48a51d0-e640-bfcd-f6f9-01ef50f527a3"), "FIXED.NC", Guid.NewGuid(), Guid.Parse("00000000-0000-0000-0000-000000000001"), "run-a", DateTimeOffset.UtcNow);
+        var contextB = SimulatedContext.Create(Guid.Parse("c48a51d0-e640-bfcd-f6f9-01ef50f527a3"), "FIXED.NC", Guid.NewGuid(), Guid.Parse("00000000-0000-0000-0000-000000000002"), "run-b", DateTimeOffset.UtcNow);
         Check(contextA.ContextId != contextB.ContextId, "new simulation creates a distinct context");
         Check(System.Text.RegularExpressions.Regex.IsMatch(contextA.Part!, @"^[0-9]{3}-[1-9]$") && System.Text.RegularExpressions.Regex.IsMatch(contextA.Operator!, @"^Operador [1-4]$"), "simulated workpiece and operator use simple display names");
         Check(contextA.ProgramName == contextB.ProgramName && contextA.ProgramName == "FIXED.NC", "new context preserves user-selected program name");
         Check(contextA.ProgrammedSpindleRpm != contextB.ProgrammedSpindleRpm || contextA.ProgrammedFeedMmPerMin != contextB.ProgrammedFeedMmPerMin || contextA.Tool != contextB.Tool, "simulation data changes across executions");
         for (var i = 0; i < 30; i++)
         {
-            var varied = SimulatedContext.Create("SIM-CNC", "FIXED.NC", Guid.NewGuid(), Guid.NewGuid(), "sample-" + i, DateTimeOffset.UtcNow);
+            var varied = SimulatedContext.Create(Guid.Parse("c48a51d0-e640-bfcd-f6f9-01ef50f527a3"), "FIXED.NC", Guid.NewGuid(), Guid.NewGuid(), "sample-" + i, DateTimeOffset.UtcNow);
             Check(MachiningMonitor.Service.ContractValidator.Validate(varied).Count == 0, "varied simulated context satisfies contract " + i);
         }
         Check(SimulatorLog.Describe("completed","Gravação concluída. Dispositivos em falha: Câmara 1.") == "Gravação concluída. Dispositivos em falha: Câmara 1.", "completed description is not repeated before final summary");
@@ -59,7 +59,7 @@ internal static class DriverSimulatorChecks
             return Results.Json(new { status = "accepted" }, statusCode: 202);
         });
         string fixtureState = "recording";
-        app.MapGet("/api/recording/execution/{machine}/{id}", () => Results.Json(new { machineId = "SIM-CNC", executionId = execution, state = fixtureState, durationSeconds = 0 }));
+        app.MapGet("/api/recording/execution/{machine}/{id}", () => Results.Json(new { machineName = "Test machine", machineId = "c48a51d0-e640-bfcd-f6f9-01ef50f527a3", executionId = execution, state = fixtureState, durationSeconds = 0 }));
         var notificationFault = true;
         app.MapGet("/api/recording/notifications/{machine}/{id}", (HttpContext http) =>
         {
@@ -70,7 +70,7 @@ internal static class DriverSimulatorChecks
             return Results.Json(new { items, nextCursor = items.Length > 0 ? id : after, hasMore = id < 3 });
         });
         await app.StartAsync();
-        using var session = new SimulationSession($"http://127.0.0.1:{port}", "SIM-CNC", fixtureKey, "PROGRAMA-TESTE.NC");
+        using var session = new SimulationSession($"http://127.0.0.1:{port}", Guid.Parse("c48a51d0-e640-bfcd-f6f9-01ef50f527a3"), fixtureKey, "PROGRAMA-TESTE.NC", "Demo machine");
         try { await session.StartAsync(); Check(false, "initial failed start must be reported"); } catch (HttpRequestException) { Check(session.StartAttempted && !session.StartAccepted, "unconfirmed start remains retryable"); }
         await session.StartAsync(); Check(session.StartAccepted, "start can be retried successfully");
         var startBodies = requests.Where(x => x.Body.Contains("ExecutionStarted", StringComparison.Ordinal)).Select(x => x.Body).ToArray();
@@ -80,10 +80,10 @@ internal static class DriverSimulatorChecks
         Check(capturedContext.ProgramName == "PROGRAMA-TESTE.NC" && session.ProgramName == capturedContext.ProgramName, "program entered by user is included in execution context");
         Check(typeof(MachiningMonitor.Contracts.MachiningContext).GetProperties().All(property => property.GetValue(capturedContext) is not null), "every context field has a simulated value");
         Check(MachiningMonitor.Service.ContractValidator.Validate(capturedContext).Count == 0, "complete simulated context satisfies service contract validation");
-        Check(capturedContext.ExecutionId == session.ExecutionId && capturedContext.MachineName == "SIM-CNC", "context belongs to selected execution and machine");
+        Check(capturedContext.ExecutionId == session.ExecutionId && capturedContext.MachineId == session.Machine && capturedContext.MachineName == "Demo machine", "context belongs to selected execution and machine");
         Check(capturedContext.AdjustedSpindleRpm == capturedContext.ProgrammedSpindleRpm * capturedContext.SpindleOverridePercent / 100 && capturedContext.AdjustedFeedMmPerMin == capturedContext.ProgrammedFeedMmPerMin * capturedContext.FeedOverridePercent / 100, "simulated commanded parameters agree with overrides");
         Check(capturedContext.Notes!.Contains("DriverSimulator", StringComparison.Ordinal), "context identifies simulated origin");
-        var exported = MachiningMonitor.Service.Recording.RecordingArtifacts.Context(capturedContext,"SIM-CNC");
+        var exported = MachiningMonitor.Service.Recording.RecordingArtifacts.Context(capturedContext,Guid.Parse("c48a51d0-e640-bfcd-f6f9-01ef50f527a3"));
         Check(exported["ProgramName"]!.GetValue<string>() == "PROGRAMA-TESTE.NC" && exported["Work"]!.GetValue<string>() == "PROGRAMA-TESTE.NC", "exported context includes program for explicit field and v319 program column");
 
 
@@ -96,7 +96,7 @@ internal static class DriverSimulatorChecks
         Check(startJson.RootElement.GetProperty("executionId").GetString() == endJson.RootElement.GetProperty("executionId").GetString(), "manual start and end belong to same execution");
         var before = requests.Count; await session.StopAsync(); Check(requests.Count == before, "confirmed end is idempotent");
         try { await session.StartAsync(); Check(false, "completed session must not restart"); } catch (InvalidOperationException) { Check(true, "completed session cannot restart"); }
-        using (var notificationSession = new SimulationSession($"http://127.0.0.1:{port}", "SIM-CNC", fixtureKey, "HISTORY.NC"))
+        using (var notificationSession = new SimulationSession($"http://127.0.0.1:{port}", Guid.Parse("c48a51d0-e640-bfcd-f6f9-01ef50f527a3"), fixtureKey, "HISTORY.NC"))
         {
             try { await notificationSession.NotificationsAsync(); Check(false,"failed notification page reported"); } catch (HttpRequestException) { Check(true,"failed notification page reported"); }
             var notices = await notificationSession.NotificationsAsync();
@@ -105,7 +105,7 @@ internal static class DriverSimulatorChecks
         }
         if (OperatingSystem.IsWindows())
         {
-            using (var interruptedSession = new SimulationSession($"http://127.0.0.1:{port}", "SIM-CNC", fixtureKey, "INTERRUPTED.NC"))
+            using (var interruptedSession = new SimulationSession($"http://127.0.0.1:{port}", Guid.Parse("c48a51d0-e640-bfcd-f6f9-01ef50f527a3"), fixtureKey, "INTERRUPTED.NC"))
         {
             await interruptedSession.StartAsync();
             fixtureState = "interrupted";

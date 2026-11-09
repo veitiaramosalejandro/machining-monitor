@@ -26,6 +26,18 @@ public static class RecordingContinuation
         return true;
     }
 
+    /// <summary>Checks whether a confirmed source failure can be recovered under the selected policy.</summary>
+    public static bool CanContinueAfterFailure(MachineRecordingConfiguration config, RecordingSources.Availability[] sources)
+    {
+        // Healthy-source encoder/storage failures must never cause an automatic restart loop.
+        if (!sources.Any(source => !source.Available) || !sources.Any(source => source.Available)) return false;
+        if (config.StopOnlyWhenAllDevicesUnavailable) return true;
+        // The narrower fallback permits losing cameras, but still requires external audio.
+        return config.Mode == "VIDEO_AUDIO" && config.AllowAudioOnlyFallback
+            && sources.Any(source => source.Kind == "camera" && !source.Available)
+            && sources.Any(source => source.Kind == "audio" && source.Available);
+    }
+
     public static void RememberFailures(MachineRecordingConfiguration config, RecordingSources.Availability[] sources, Dictionary<string,RecordingSources.Availability> failures)
     {
         var cameras = config.Mode == "AUDIO" ? [] : config.Cameras.Where(c => c.Enabled).ToArray();

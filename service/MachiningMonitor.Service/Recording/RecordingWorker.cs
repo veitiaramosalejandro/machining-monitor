@@ -23,7 +23,7 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
         public List<object> Parts { get; } = [];
         public Stopwatch Elapsed { get; } = Stopwatch.StartNew();
     }
-    private readonly Dictionary<string, Capture> active = new(StringComparer.Ordinal);
+    private readonly Dictionary<Guid, Capture> active = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -109,7 +109,7 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
             var existing = journal.Find(item.MachineId, item.ExecutionId!);
             if (existing is null)
             {
-                journal.Save(new() { MachineId = item.MachineId, ExecutionId = item.ExecutionId!, DriverSessionId = item.DriverSessionId,
+                journal.Save(new() { MachineId = item.MachineId, MachineName = configurations.Read(item.MachineId).MachineName, ExecutionId = item.ExecutionId!, DriverSessionId = item.DriverSessionId,
                     DriverStartedAtUtc = item.OccurredAtUtc, DriverEndedAtUtc = item.OccurredAtUtc, State = "ended_without_start", Detail = "Fim recebido antes do início; não será gravada uma execução já terminada." });
             }
             else if (item.OccurredAtUtc >= existing.DriverStartedAtUtc)
@@ -126,7 +126,7 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
         if (executionId is not null && !active.ContainsKey(item.MachineId)) RefreshArtifacts(item.MachineId, executionId);
     }
 
-    private void RefreshArtifacts(string machine, string execution)
+    private void RefreshArtifacts(Guid machine, string execution)
     {
         if (active.TryGetValue(machine, out var capture) && capture.Execution.ExecutionId == execution)
         { RecordingArtifacts.Write(capture.Execution, capture.OriginalConfig, journal); return; }
@@ -155,7 +155,7 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
             }
             return;
         }
-        var execution = new ExecutionRecording { MachineId = item.MachineId, ExecutionId = item.ExecutionId!, DriverSessionId = item.DriverSessionId, StartEventId = item.EventId, DriverStartedAtUtc = item.OccurredAtUtc };
+        var execution = new ExecutionRecording { MachineId = item.MachineId, MachineName = configurations.Read(item.MachineId).MachineName, ExecutionId = item.ExecutionId!, DriverSessionId = item.DriverSessionId, StartEventId = item.EventId, DriverStartedAtUtc = item.OccurredAtUtc };
         var age = DateTimeOffset.UtcNow - item.OccurredAtUtc;
         var config = configurations.Read(item.MachineId, true);
         config.AudioBufferMilliseconds = options.Value.AudioBufferMilliseconds;
@@ -288,14 +288,14 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
 
     private async Task HandleSourceFailureAsync(Capture capture, string reason)
     {
-        if (!capture.Config.StopOnlyWhenAllDevicesUnavailable)
+        if (!capture.Config.StopOnlyWhenAllDevicesUnavailable && !(capture.Config.Mode == "VIDEO_AUDIO" && capture.Config.AllowAudioOnlyFallback))
         { await FinishAsync(capture, capture.Execution.CaptureStartedAtUtc is null ? "failed" : "interrupted", reason); return; }
         await HaltAsync(capture); // Release local audio before checking it.
         var sources = (await RecordingSources.Check(options.Value.FFmpegPath, capture.Config, capture.Config.AudioBufferMilliseconds, CancellationToken.None, wait: true))!;
         RecordingContinuation.RememberFailures(capture.Config,sources,capture.FailedSources);
         // Only continue when a particular source failed and at least one source survives.
         // Storage/encoder failures with healthy sources must not create a restart loop.
-        if (!sources.Any(source => !source.Available) || !sources.Any(source => source.Available))
+        if (!RecordingContinuation.CanContinueAfterFailure(capture.Config, sources))
         { await FinishAsync(capture, capture.Execution.CaptureStartedAtUtc is null ? "failed" : "interrupted", reason, sources); return; }
         var next = RecordingContinuation.Clone(capture.Config);
         if (!RecordingContinuation.Reduce(next, sources))

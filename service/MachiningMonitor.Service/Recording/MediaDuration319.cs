@@ -1,4 +1,4 @@
-// Reused from the complete MA v319: Recording_Duration.ps1
+// Shared MA behavior: Recording_Duration.ps1
 #nullable disable
 using System;
 using System.IO;

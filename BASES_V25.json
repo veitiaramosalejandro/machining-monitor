@@ -1,8 +1,0 @@
-{
-  "Version": 25,
-  "FullBase": "MachiningMonitor_Servico_v24_DriverSimulator_Completo.zip",
-  "BaseSha256": "889d3db31b8249c5b81bdce2493bc2f887967aada56a81e4303884c647577ba2",
-  "PowerShellReference": 319,
-  "SimulatorTarget": "net10.0-windows",
-  "SimulatorKeyProtection": "DPAPI CurrentUser"
-}

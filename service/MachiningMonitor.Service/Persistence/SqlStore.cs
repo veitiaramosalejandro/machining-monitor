@@ -23,7 +23,7 @@ public sealed class MonitorDbContext(DbContextOptions<MonitorDbContext> options)
         message.ToTable("Messages");
         message.HasKey(x => x.MessageId);
         message.Property(x => x.MessageId).ValueGeneratedNever();
-        message.Property(x => x.MachineId).HasMaxLength(128).UseCollation("Latin1_General_100_BIN2");
+        message.Property(x => x.MachineId).HasColumnType("uniqueidentifier");
         message.Property(x => x.ExecutionId).HasMaxLength(256).UseCollation("Latin1_General_100_BIN2");
         message.Property(x => x.Kind).HasMaxLength(16);
         message.Property(x => x.ClientName).HasMaxLength(128);

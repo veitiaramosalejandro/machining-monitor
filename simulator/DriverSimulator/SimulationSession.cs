@@ -21,7 +21,7 @@ public sealed class SimulationSession : IDisposable
     public string ExecutionId { get; } = "sim-" + Guid.NewGuid().ToString("N");
     private readonly Guid session = Guid.NewGuid();
     private readonly Guid context = Guid.NewGuid();
-    public string Machine { get; }
+    public Guid Machine { get; }
     public string ProgramName { get; }
     public bool StartAttempted { get; private set; }
     public bool StartAccepted { get; private set; }
@@ -32,20 +32,20 @@ public sealed class SimulationSession : IDisposable
     public DateTimeOffset? StartedAt { get; private set; }
 
     // One instance per program execution. Validate the machine key; HTTPS uses the normal system certificate validation.
-    public SimulationSession(string address, string machine, string key, string program)
+    public SimulationSession(string address, Guid machine, string key, string program, string machineName = "")
     {
         if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ||
             uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.AbsolutePath is not ("/" or "/recording"))
             throw new ArgumentException("Indique o endereço HTTP/HTTPS do serviço, por exemplo https://localhost:7243.");
-        Machine = machine.Trim();
-        if (Machine.Length is < 1 or > 128 || Machine.Any(char.IsControl)) throw new ArgumentException("Indique o identificador da máquina.");
+        Machine = machine;
+        if (Machine == Guid.Empty) throw new ArgumentException("Indique o identificador da máquina.");
         if (key.Length is < 32 or > 1024 || key.Any(char.IsWhiteSpace)) throw new ArgumentException("Introduza a chave do Driver desta máquina.");
         if (string.IsNullOrWhiteSpace(program) || program.Length > 256) throw new ArgumentException("Indique um nome de programa até 256 caracteres.");
         client = new HttpClient { BaseAddress = new Uri(uri.GetLeftPart(UriPartial.Authority)), Timeout = TimeSpan.FromSeconds(10) };
         // Use the machine Driver key, not the administrative key. Never log this header.
         client.DefaultRequestHeaders.Add("X-Api-Key", key);
         ProgramName = program.Trim();
-        contextJson = JsonSerializer.Serialize(SimulatedContext.Create(Machine, ProgramName, session, context, ExecutionId, DateTimeOffset.UtcNow), Json);
+        contextJson = JsonSerializer.Serialize(SimulatedContext.Create(Machine, ProgramName, session, context, ExecutionId, DateTimeOffset.UtcNow, machineName), Json);
     }
 
     // Create an execution event with the context IDs. Web JSON uses camelCase; Contracts enum converters emit names such as ExecutionStarted.
@@ -55,7 +55,7 @@ public sealed class SimulationSession : IDisposable
         Category = EventCategory.Execution, Occurrence = occurrence
     }, Json);
 
-    // POST /api/v6/contexts or /api/v6/events. A 2xx response confirms HTTP acceptance, not physical capture startup or finalization.
+    // POST to the context or event ingestion endpoint. A 2xx response confirms HTTP acceptance, not physical capture startup or finalization.
     private async Task Send(string route, string json)
     {
         using var response = await client.PostAsync("/api/v6/" + route, new StringContent(json, Encoding.UTF8, "application/json"));
@@ -94,7 +94,7 @@ public sealed class SimulationSession : IDisposable
     // Poll the actual state: recording confirms capture; completed/aborted/failed/etc. are terminal. A 404 may be transient.
     public async Task<ExecutionStatus?> StatusAsync()
     {
-        using var response = await client.GetAsync("/api/recording/execution/" + Uri.EscapeDataString(Machine) + "/" + Uri.EscapeDataString(ExecutionId));
+        using var response = await client.GetAsync("/api/recording/execution/" + Uri.EscapeDataString(Machine.ToString("D")) + "/" + Uri.EscapeDataString(ExecutionId));
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         var record = await response.Content.ReadFromJsonAsync<ExecutionStatus>(Json);
@@ -110,7 +110,7 @@ public sealed class SimulationSession : IDisposable
         if (!NotificationsSupported) return result;
         for (var page = 0; page < 10; page++)
         {
-            using var response = await client.GetAsync("/api/recording/notifications/" + Uri.EscapeDataString(Machine) + "/" + Uri.EscapeDataString(ExecutionId) + "?after=" + cursor + "&limit=100");
+            using var response = await client.GetAsync("/api/recording/notifications/" + Uri.EscapeDataString(Machine.ToString("D")) + "/" + Uri.EscapeDataString(ExecutionId) + "?after=" + cursor + "&limit=100");
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return result;
             response.EnsureSuccessStatusCode();
             var batch = (await response.Content.ReadFromJsonAsync<NotificationPage>(Json))!;
@@ -131,7 +131,7 @@ public sealed class SimulationSession : IDisposable
 // Service status DTO. DurationSeconds comes from the service; the window timer does not measure actual media duration.
 public sealed class ExecutionStatus
 {
-    public string MachineId { get; set; } = "";
+    public Guid MachineId { get; set; }
     // ExecutionId links context, start, end and status queries. DriverSessionId identifies the Driver session; ContextId identifies its snapshot.
     public string ExecutionId { get; set; } = "";
     public string State { get; set; } = "";

@@ -6,7 +6,7 @@ namespace DriverSimulator;
 public static class SimulatedContext
 {
     // Replace synthetic data with actual Driver values. A context is a complete snapshot, not a CNC command.
-    public static MachiningContext Create(string machine, string program, Guid session, Guid context, string execution, DateTimeOffset at)
+    public static MachiningContext Create(Guid machine, string program, Guid session, Guid context, string execution, DateTimeOffset at, string machineName = "")
     {
         // Derive the random seed from ContextId to produce repeatable samples for the same context.
         var random = new Random(BitConverter.ToInt32(System.Security.Cryptography.SHA256.HashData(context.ToByteArray()), 0));
@@ -24,7 +24,7 @@ public static class SimulatedContext
             ContextId = context, MachineId = machine, DriverSessionId = session, Sequence = 1,
             OccurredAtUtc = at, ExecutionId = execution,
             ProgramName = program, ProgramPath = @"C:\Simulacao\Programas\" + program,
-            MachineName = machine, Operator = "Operador " + random.Next(1, 5), Work = program,
+            MachineName = string.IsNullOrWhiteSpace(machineName) ? null : machineName, Operator = "Operador " + random.Next(1, 5), Work = program,
             Part = random.Next(800, 1000) + "-" + random.Next(1, 10), PartMaterial = material,
             PartMaterialDesignation = grade, Operation = "Fresagem simulada - " + strategy, Strategy = strategy,
             Tool = "T" + random.Next(1, 21).ToString("00"), ToolType = ToolType.EndMill, ToolTypeDesignation = "Fresa de topo de " + teeth + " dentes",

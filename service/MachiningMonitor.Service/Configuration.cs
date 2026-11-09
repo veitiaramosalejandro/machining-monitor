@@ -20,7 +20,7 @@ public sealed class ApiClient
     public bool CanConfigureRecording { get; set; }
     public string Name { get; set; } = "";
     public string KeySha256 { get; set; } = "";
-    public string[] MachineIds { get; set; } = [];
+    public Guid[] MachineIds { get; set; } = [];
     public QualityAssessmentSource[] QualitySources { get; set; } = [];
 }
 

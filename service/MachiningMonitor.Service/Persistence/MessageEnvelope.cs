@@ -14,7 +14,7 @@ public sealed class MessageEnvelope
     public int SchemaVersion { get; set; } = 6;
     public Guid MessageId { get; set; }
     public string Kind { get; set; } = "";
-    public string MachineId { get; set; } = "";
+    public Guid MachineId { get; set; }
     public Guid DriverSessionId { get; set; }
     public long Sequence { get; set; }
     public string? ExecutionId { get; set; }

@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace MachiningMonitor.Service.Recording;
 
-// Port of the v319 segment, source and synchronization argument builders. No shell is used.
+// Builds segment, source and synchronization arguments. No shell is used.
 public static class CaptureArguments
 {
     public static string Endpoint(string url, string username, string? password)

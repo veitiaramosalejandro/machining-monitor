@@ -1,0 +1,40 @@
+using System;
+using System.Net.Http;
+using System.Threading;
+using MachiningMonitor.Contracts;
+using MachiningMonitor.DriverIntegration;
+
+// Initialize once for the Driver session. Reuse this HttpClient and sequence allocator.
+var http = new HttpClient
+{
+    BaseAddress = new Uri("https://YOUR-SERVER:7243"),
+    Timeout = TimeSpan.FromSeconds(10)
+};
+http.DefaultRequestHeaders.Add("X-Api-Key", driverApiKey);
+var driverSessionId = Guid.NewGuid();
+long sequence = 0;
+long NextSequence() => Interlocked.Increment(ref sequence);
+
+// Read the permanent GUID from configuration, using the same machine-resource GUID as SolidSET when applicable.
+Guid machineId = Guid.Parse(configuredMachineId);
+// At CNC program start: use the actual machine/program and context values.
+// Allocate sequences from the same counter used by other messages in this Driver session.
+var context = new MachiningContext
+{
+    ContextId = Guid.NewGuid(), MachineId = machineId, MachineName = machineName,
+    DriverSessionId = driverSessionId, Sequence = NextSequence(),
+    OccurredAtUtc = DateTimeOffset.UtcNow,
+    ExecutionId = Guid.NewGuid().ToString("N"), ProgramName = programName
+};
+var recording = new RecordingExecution(http, context, NextSequence);
+var started = await recording.StartAsync(); // Returns only after State == "recording".
+
+// Retain 'recording' for this execution. At actual CNC program completion:
+var finished = await recording.StopAsync(); // Returns only after State == "completed".
+
+// For an actual program abort, use this INSTEAD of the normal StopAsync call:
+// var finished = await recording.StopAsync(aborted: true);
+
+// On timeout/network error, retain this instance and retry the SAME operation.
+// Do not create another execution just because a response was lost.
+// Cancellation stops the local wait, not the service recording.

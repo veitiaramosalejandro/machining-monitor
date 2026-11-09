@@ -1,12 +1,11 @@
-# MachiningMonitor — contratos v6 (proposta inicial)
+# MachiningMonitor — contratos de transporte
 
 Biblioteca C# para partilhar entre o Driver e o serviço. Abrir
 `MachiningMonitor.slnx` no Visual Studio 2026. O serviço implementa estes contratos e
-endpoints. A v10 liga os eventos de execução à gravação de multimédia; ver RECORDING_V10.md.
+endpoints. Os eventos de execucao controlam a gravacao de multimedia; ver RECORDING.txt.
 
-Esta revisão substitui os contratos v5, ainda em definição. SchemaVersion passa
-a 6, convertendo os materiais e o tipo de ferramenta em enumerações.
-As rotas passam também a `/api/v6`, sem pressupor suporte às rotas anteriores.
+SchemaVersion e 6. Os materiais e o tipo de ferramenta usam enumeracoes.
+As rotas de ingestao sao `/api/v6`.
 
 ## Endpoints de receção
 
@@ -35,7 +34,7 @@ Erros: 400 para contrato inválido; 401/403 para autenticação/autorização;
 
 ## Regras comuns
 
-- SchemaVersion deve ser 6; IDs GUID não vazios; MachineId não vazio;
+- SchemaVersion deve ser 6; IDs GUID não vazios; MachineId como GUID permanente não vazio (pode ser o GUID do recurso máquina no SolidSET);
   Sequence positiva e crescente, partilhada pelos dois tipos de mensagem,
   por máquina/sessão. DriverSessionId novo em cada arranque do Driver.
 - OccurredAtUtc é o instante de origem, com offset UTC zero. O serviço guarda
@@ -129,7 +128,7 @@ Tipos não suportados devem ser rejeitados explicitamente, sem descarte silencio
 {
   "schemaVersion": 6,
   "eventId": "e1320313-d4ea-437c-bce0-4f367320a765",
-  "machineId": "CNC-01",
+  "machineId": "11111111-2222-3333-4444-555555555555",
   "driverSessionId": "f4a2af48-147e-4a36-87f2-f7d6023501c3",
   "sequence": 12,
   "occurredAtUtc": "2026-11-03T10:30:00.125Z",
@@ -151,7 +150,7 @@ O exportador para a MA v315 será separado destes contratos de transporte.
 var feedAdjustment = new MachiningEvent
 {
     EventId = Guid.NewGuid(),
-    MachineId = "CNC-01",
+    MachineId = Guid.Parse("11111111-2222-3333-4444-555555555555"),
     DriverSessionId = driverSessionId,
     Sequence = nextSequence,
     OccurredAtUtc = DateTimeOffset.UtcNow,
@@ -218,7 +217,7 @@ Exemplo de classificação introduzida depois da gravação:
 {
   "schemaVersion": 6,
   "eventId": "74d5ae74-6137-48d5-838e-b4b925c1eca2",
-  "machineId": "CNC-01",
+  "machineId": "11111111-2222-3333-4444-555555555555",
   "driverSessionId": "d51d9870-1a7d-40a1-a947-d2ea66575bba",
   "sequence": 1,
   "executionId": "CNC-01-cycle-42",
@@ -280,7 +279,7 @@ Exemplo de alteração do esforço do spindle:
 var spindlePowerChange = new MachiningEvent
 {
     EventId = Guid.NewGuid(),
-    MachineId = "CNC-01",
+    MachineId = Guid.Parse("11111111-2222-3333-4444-555555555555"),
     DriverSessionId = driverSessionId,
     Sequence = nextSequence,
     OccurredAtUtc = DateTimeOffset.UtcNow,
@@ -352,11 +351,10 @@ enum e do JSON permanecem estes; não devem ser traduzidos no contrato.
 
 Todos são opcionais. Os campos numéricos aceitam zero, rejeitam valores negativos
 e não finitos; a percentagem restante tem limite de 100%. ToolTeethCount continua
-+a exigir um inteiro positivo. O tempo de uso não é uma duração da gravação:
+a exigir um inteiro positivo. O tempo de uso não é uma duração da gravação:
 125,5 minutos representa, por exemplo, 02:05:30 já acumulados no início do programa.
 
-A comparação com os campos da versão efetiva e a identificação das fontes estão
-em [MA315_CONTEXT_PARITY.md](MA315_CONTEXT_PARITY.md). A persistência integral em
+Os contratos C# documentam o significado, unidades e origem dos campos. A persistencia integral em
 JSON mantém todos estes valores. O script único de criação inclui também as respetivas colunas relacionais.
 
 

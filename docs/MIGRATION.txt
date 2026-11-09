@@ -1,0 +1,14 @@
+IDENTIFICADORES JA MIGRADOS
+
+Quem ja usa MachineId como GUID e concluiu a migracao local nao deve repeti-la.
+Este pacote utiliza os mesmos dados persistentes e o mesmo esquema SQL.
+Nao altera configuracoes, chaves dos Drivers ou gravacoes existentes.
+
+O projeto MachineIdMigration e o script Migrate-MachiningMonitorLocal.ps1 foram
+eliminados deste pacote por ja nao serem necessarios na instalacao atual.
+O pacote anterior completo conserva ambos para eventual recuperacao futura.
+Nao executar uma nova migracao nos dados ja convertidos.
+
+Para uma instalacao nova, criar diretamente a maquina com GUID; nao ha migracao.
+Para a primeira base SQL usar database/001_CreateMachiningMonitor.sql conforme
+SQL_SETUP.md. A retirada da ferramenta nao elimina as migracoes EF do servico.

@@ -20,7 +20,7 @@ internal static class ExecutionStartChecks
         var journal = new RecordingJournal(Options.Create(new IngestionOptions { DataDirectory = directory }));
         var capture = DateTimeOffset.UtcNow;
         var session = Guid.NewGuid(); var startId = Guid.NewGuid();
-        var recording = new ExecutionRecording { MachineId = "CNC-TEST", ExecutionId = "execution-test", DriverSessionId = session, StartEventId = startId,
+        var recording = new ExecutionRecording { MachineId = Guid.Parse("44444444-4444-4444-4444-444444444444"), ExecutionId = "execution-test", DriverSessionId = session, StartEventId = startId,
             DriverStartedAtUtc = capture.AddSeconds(-2), CaptureStartedAtUtc = capture, DurationSeconds = 10, State = "completed", Folder = directory };
         void Add(Guid id, long sequence, EventOccurrence occurrence, DateTimeOffset at)
         {

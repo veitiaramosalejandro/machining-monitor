@@ -31,7 +31,7 @@ SELECT * FROM ma.EventDetails;
 
 A criação decorre numa transação. O script exige uma base sem tabelas e recusa
 uma base já preenchida antes de a modificar. Não cria nem elimina a base de dados.
-Não há um segundo script de criação ou atualização para executar nesta entrega.
+Para uma primeira utilização SQL nao e necessario executar os scripts de conversao de identidades antigas.
 
 As migrações EF permanecem internamente no projeto para evolução futura do esquema.
 Depois de executar este script, o histórico indica que o serviço está atualizado;

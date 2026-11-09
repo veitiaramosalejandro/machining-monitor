@@ -1,8 +1,0 @@
-{
-  "Version": 16,
-  "FullBase": "MachiningMonitor_Servico_v15_Consulta_Chaves_Completo.zip",
-  "BaseSha256": "f831003181ec7b48ce3d044b753e7180a55f766333471f8dc1e2041b33ea8f97",
-  "PowerShellReference": 319,
-  "DataProtectionPurpose": "MachiningMonitor.Recording.v10",
-  "DriverKeyProtectionPurpose": "MachiningMonitor.DriverKeys.v1"
-}
