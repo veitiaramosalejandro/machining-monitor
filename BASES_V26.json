@@ -1,7 +1,0 @@
-{
-  "Version": 26,
-  "FullBase": "MachiningMonitor_Servico_v25_DriverSimulator_Grafico_Completo.zip",
-  "BaseSha256": "584011ebf2dcc3adf79cf427b0130f02cef233f6781fff90c54c53f6875b8832",
-  "PowerShellReference": 319,
-  "RecordingFolderFormat": "Machine name/yyyyMMdd_HHmmss"
-}

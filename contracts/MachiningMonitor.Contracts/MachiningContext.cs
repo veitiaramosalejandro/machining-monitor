@@ -14,36 +14,57 @@ namespace MachiningMonitor.Contracts;
 /// </remarks>
 public sealed class MachiningContext
 {
+    /// <summary>Transport schema identifier expected by the ingestion API. Preserve it when retrying the same message.</summary>
     public int SchemaVersion { get; init; } = 6;
+    /// <summary>Unique identifier of this complete context snapshot. Generate once and preserve it when retrying; events reference this snapshot.</summary>
     public required Guid ContextId { get; init; }
-    public required string MachineId { get; init; }
+    /// <summary>Permanent, non-empty machine GUID. It may be the GUID used to identify the machine resource in SolidSET. Reuse across programs, Driver sessions and machine renames; never derive it from MachineName.</summary>
+    public required Guid MachineId { get; init; }
+    /// <summary>Non-empty identifier of the Driver session. Reuse during that session; do not create a new session for each event.</summary>
     public required Guid DriverSessionId { get; init; }
+    /// <summary>Positive, monotonically increasing message number within the machine/Driver session, shared by contexts and events. Preserve it on retries.</summary>
     public required long Sequence { get; init; }
+    /// <summary>Actual time when the snapshot became valid or the event occurred, with zero UTC offset. Do not replace it with the retry time.</summary>
     public required DateTimeOffset OccurredAtUtc { get; init; }
+    /// <summary>Identifier shared by all messages of one program execution. Required for execution and quality events; null when no execution applies.</summary>
     public string? ExecutionId { get; init; }
 
+    /// <summary>Actual CNC program name at this snapshot; null when unknown. This is a display/context value, not the execution identity.</summary>
     public string? ProgramName { get; init; }
+    /// <summary>Actual CNC program path, if available; null when unknown. The service does not execute or read this path.</summary>
     public string? ProgramPath { get; init; }
+    /// <summary>Human-readable machine name at this snapshot; null when unknown. The name may change while the permanent MachineId remains unchanged.</summary>
     public string? MachineName { get; init; }
+    /// <summary>Operator identifier or name reported by the Driver; null when unknown.</summary>
     public string? Operator { get; init; }
+    /// <summary>Work order or job associated with the program; null when unknown.</summary>
     public string? Work { get; init; }
+    /// <summary>Workpiece reference or part number; null when unknown.</summary>
     public string? Part { get; init; }
+    /// <summary>Normalized workpiece material category; null when unknown. Other requires PartMaterialDesignation.</summary>
     public WorkpieceMaterial? PartMaterial { get; init; }
 
     /// <summary>The exact material grade or original workpiece material designation, when available.</summary>
     public string? PartMaterialDesignation { get; init; }
+    /// <summary>Operation name or description supplied by the CNC/Driver; null when unknown.</summary>
     public string? Operation { get; init; }
 
     /// <summary>The machining strategy associated with this context, such as roughing or finishing.</summary>
     public string? Strategy { get; init; }
+    /// <summary>Actual tool reference or number, such as T01; null when unknown. This is not ToolType.</summary>
     public string? Tool { get; init; }
+    /// <summary>Normalized tool geometry/type; null when unknown. Other requires ToolTypeDesignation.</summary>
     public ToolType? ToolType { get; init; }
+    /// <summary>Original or more specific tool type designation; null when unknown; required when ToolType is Other.</summary>
     public string? ToolTypeDesignation { get; init; }
+    /// <summary>Normalized cutting-tool material; null when unknown. Other requires ToolMaterialDesignation.</summary>
     public ToolMaterial? ToolMaterial { get; init; }
 
     /// <summary>The cutting material grade or original designation, not the tool coating.</summary>
     public string? ToolMaterialDesignation { get; init; }
+    /// <summary>Tool height or length reported by the Driver, in millimetres; non-negative when supplied, null when unknown.</summary>
     public double? ToolHeightMm { get; init; }
+    /// <summary>Tool diameter in millimetres; non-negative when supplied, null when unknown.</summary>
     public double? ToolDiameterMm { get; init; }
 
     /// <summary>The tool cutting corner radius, in millimetres; null when unknown.</summary>
@@ -69,12 +90,16 @@ public sealed class MachiningContext
 
     /// <summary>The Z machining increment, in millimetres; null when unknown.</summary>
     public double? IncrementZMm { get; init; }
+    /// <summary>Programmed spindle speed before override, in revolutions per minute; non-negative when supplied, null when unknown.</summary>
     public double? ProgrammedSpindleRpm { get; init; }
+    /// <summary>Spindle override percentage; 100 means 100 percent. In an event, applies to SpindleAdjusted; null when unknown/not applicable.</summary>
     public double? SpindleOverridePercent { get; init; }
 
     /// <summary>The commanded spindle speed after adjustment, in rpm; not measured speed.</summary>
     public double? AdjustedSpindleRpm { get; init; }
+    /// <summary>Programmed feed rate before override, in millimetres per minute; non-negative when supplied, null when unknown.</summary>
     public double? ProgrammedFeedMmPerMin { get; init; }
+    /// <summary>Feed override percentage; 100 means 100 percent. In an event, applies to FeedAdjusted; null when unknown/not applicable.</summary>
     public double? FeedOverridePercent { get; init; }
 
     /// <summary>The commanded feed rate after adjustment, in mm/min; not measured feed.</summary>
@@ -91,5 +116,6 @@ public sealed class MachiningContext
 
     /// <summary>The central axis or W channel load/power signal (W Power), as a controller-reported percentage.</summary>
     public double? WPowerPercent { get; init; }
+    /// <summary>Additional Driver context notes; null when absent. Do not include API keys, passwords or other secrets.</summary>
     public string? Notes { get; init; }
 }

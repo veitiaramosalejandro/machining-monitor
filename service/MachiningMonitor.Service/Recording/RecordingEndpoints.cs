@@ -20,20 +20,21 @@ public static class RecordingEndpoints
             await next(context);
         });
         app.MapGet("/recording", () => Results.Content(RecordingPage.Html, "text/html; charset=utf-8"));
-        app.MapGet("/api/recording/machines", (HttpContext http) =>
+        app.MapGet("/api/recording/machines", (HttpContext http, RecordingConfigurationStore store) =>
         {
             var client = ApiSecurity.Client(http);
-            return Results.Ok(new { machines = client.MachineIds, canConfigure = client.CanConfigureRecording });
+            return Results.Ok(new { machines = client.MachineIds, canConfigure = client.CanConfigureRecording,
+                machineNames = client.MachineIds.ToDictionary(id => id.ToString("D"), id => store.Read(id).MachineName) });
         });
         app.MapGet("/api/recording/executions", (HttpContext http, RecordingJournal journal) =>
             Results.Ok(journal.Recent(ApiSecurity.Client(http).MachineIds)));
-        app.MapGet("/api/recording/execution/{machine}/{execution}", (string machine, string execution, HttpContext http, RecordingJournal journal) =>
+        app.MapGet("/api/recording/execution/{machine}/{execution}", (Guid machine, string execution, HttpContext http, RecordingJournal journal) =>
         {
             if (!ApiSecurity.CanAccess(ApiSecurity.Client(http), machine)) return Results.StatusCode(403);
             var record = journal.Find(machine, execution);
             return record is null ? Results.NotFound() : Results.Ok(record);
         });
-        app.MapGet("/api/recording/notifications/{machine}/{execution}", (string machine, string execution, long? after, int? limit, HttpContext http, RecordingJournal journal) =>
+        app.MapGet("/api/recording/notifications/{machine}/{execution}", (Guid machine, string execution, long? after, int? limit, HttpContext http, RecordingJournal journal) =>
         {
             if (!ApiSecurity.CanAccess(ApiSecurity.Client(http), machine)) return Results.StatusCode(403);
             var cursor = after ?? 0; var pageSize = limit ?? 100;
@@ -44,7 +45,7 @@ public static class RecordingEndpoints
             if (more) items.RemoveAt(items.Count-1);
             return Results.Ok(new { items, nextCursor = items.Count > 0 ? items[^1].Id : cursor, hasMore = more });
         });
-        app.MapGet("/api/recording/log/{machine}/{execution}", async (string machine, string execution, HttpContext http, RecordingJournal journal, CancellationToken token) =>
+        app.MapGet("/api/recording/log/{machine}/{execution}", async (Guid machine, string execution, HttpContext http, RecordingJournal journal, CancellationToken token) =>
         {
             if (!Authorized(http, machine)) return Results.Problem(statusCode: 403, title: "Permissão de configuração necessária.");
             var record = journal.Find(machine, execution);
@@ -57,25 +58,25 @@ public static class RecordingEndpoints
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             { return Results.Problem(statusCode: 404, title: "O log desta gravação não está disponível."); }
         });
-        app.MapPost("/api/recording/executions/{machine}/clear", (string machine, ClearRecentRequest request, HttpContext http, RecordingJournal journal) =>
+        app.MapPost("/api/recording/executions/{machine}/clear", (Guid machine, ClearRecentRequest request, HttpContext http, RecordingJournal journal) =>
         {
             if (!Authorized(http, machine)) return Results.Problem(statusCode: 403, title: "Permissão de configuração necessária.");
             if (!request.Confirm) return Results.Problem(statusCode: 400, title: "Confirme a limpeza da lista de execuções recentes.");
             return Results.Ok(new { removed = journal.ClearRecent(machine) });
         });
-        app.MapGet("/api/recording/audio-devices/{machine}", async (string machine, HttpContext http, Microsoft.Extensions.Options.IOptions<RecordingOptions> options, CancellationToken token) =>
+        app.MapGet("/api/recording/audio-devices/{machine}", async (Guid machine, HttpContext http, Microsoft.Extensions.Options.IOptions<RecordingOptions> options, CancellationToken token) =>
         {
             if (!Authorized(http, machine)) return Results.Problem(statusCode: 403, title: "Permissão de configuração necessária.");
             try { return Results.Ok(await RecordingSources.AudioDevices(options.Value.FFmpegPath, token)); }
             catch (PlatformNotSupportedException) { return Results.Problem(statusCode: 400, title: "A deteção de áudio local requer Windows."); }
             catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception) { return Results.Problem(statusCode: 503, title: "O componente de gravação do serviço não está disponível."); }
         });
-        app.MapGet("/api/recording/configuration/{machine}", (string machine, HttpContext http, RecordingConfigurationStore store) =>
+        app.MapGet("/api/recording/configuration/{machine}", (Guid machine, HttpContext http, RecordingConfigurationStore store) =>
         {
             if (!Authorized(http, machine)) return Results.Problem(statusCode: 403, title: "Permissão de configuração necessária.");
             return Results.Ok(store.Read(machine));
         });
-        app.MapPost("/api/recording/check-sources/{machine}", async (string machine, MachineRecordingConfiguration config, HttpContext http,
+        app.MapPost("/api/recording/check-sources/{machine}", async (Guid machine, MachineRecordingConfiguration config, HttpContext http,
             RecordingConfigurationStore store, RecordingJournal journal, Microsoft.Extensions.Options.IOptions<RecordingOptions> options, CancellationToken token) =>
         {
             if (!Authorized(http, machine)) return Results.Problem(statusCode: 403, title: "Permissão de configuração necessária.");
@@ -90,7 +91,7 @@ public static class RecordingEndpoints
             }
             catch (ArgumentException error) { return Results.Problem(statusCode: 400, title: error.Message); }
         });
-        app.MapPut("/api/recording/configuration/{machine}", (string machine, MachineRecordingConfiguration config, HttpContext http, RecordingConfigurationStore store) =>
+        app.MapPut("/api/recording/configuration/{machine}", (Guid machine, MachineRecordingConfiguration config, HttpContext http, RecordingConfigurationStore store) =>
         {
             if (!Authorized(http, machine)) return Results.Problem(statusCode: 403, title: "Permissão de configuração necessária.");
             try { return Results.Ok(store.Save(machine, config)); }
@@ -99,5 +100,5 @@ public static class RecordingEndpoints
         });
     }
 
-    private static bool Authorized(HttpContext http, string machine) => ApiSecurity.Client(http).CanConfigureRecording && ApiSecurity.CanAccess(ApiSecurity.Client(http), machine);
+    private static bool Authorized(HttpContext http, Guid machine) => ApiSecurity.Client(http).CanConfigureRecording && ApiSecurity.CanAccess(ApiSecurity.Client(http), machine);
 }

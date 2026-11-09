@@ -37,7 +37,7 @@ internal static class Program
     /// <summary>Creates a valid typed context fixture with an optional identity or source sequence override.</summary>
     private static MachiningContext Context(long sequence = 1, Guid? id = null) => new()
     {
-        ContextId = id ?? Guid.NewGuid(), MachineId = "CNC-01", DriverSessionId = Session, Sequence = sequence,
+        ContextId = id ?? Guid.NewGuid(), MachineId = Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46"), DriverSessionId = Session, Sequence = sequence,
         OccurredAtUtc = At, ProgramName = "TEST.NC", PartMaterial = WorkpieceMaterial.StainlessSteel,
         PartMaterialDesignation = "AISI 316L", ToolType = ToolType.EndMill, ToolMaterial = ToolMaterial.CementedCarbide,
         Strategy = "Roughing", ToolCornerRadiusMm = 0.5, ToolRemainingUsePercent = 80,
@@ -57,7 +57,7 @@ internal static class Program
     {
         var value = new Dictionary<string, object?>
         {
-            ["schemaVersion"] = 6, ["eventId"] = Guid.NewGuid(), ["machineId"] = "CNC-01",
+            ["schemaVersion"] = 6, ["eventId"] = Guid.NewGuid(), ["machineId"] = "78c7a098-fefd-c793-9861-23dd53362c46",
             ["driverSessionId"] = Session, ["sequence"] = 2, ["occurredAtUtc"] = At,
             ["executionId"] = "test-cycle", ["category"] = category, ["occurrence"] = occurrence
         };
@@ -130,15 +130,15 @@ internal static class Program
             ("classification", QualityClassification.Acceptable), ("previousClassification", QualityClassification.Acceptable),
             ("classificationSource", QualityAssessmentSource.LiveOperator), ("classifiedAtUtc", At))).Count > 0, "reject unchanged quality");
         Check(ContractValidator.Validate(Event(EventOccurrence.SPowerChanged, EventCategory.Measurement, ("sPowerPercent", 12), ("occurredAtUtc", At.ToOffset(TimeSpan.FromHours(1))))).Count > 0, "UTC offset validation");
-        var missingDesignation = new MachiningContext { ContextId = Guid.NewGuid(), MachineId = "CNC-01", DriverSessionId = Session, Sequence = 1, OccurredAtUtc = At, PartMaterial = WorkpieceMaterial.Other };
+        var missingDesignation = new MachiningContext { ContextId = Guid.NewGuid(), MachineId = Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46"), DriverSessionId = Session, Sequence = 1, OccurredAtUtc = At, PartMaterial = WorkpieceMaterial.Other };
         Check(ContractValidator.Validate(missingDesignation).ContainsKey("PartMaterialDesignation"), "Other material needs designation");
-        var nonFinite = new MachiningContext { ContextId = Guid.NewGuid(), MachineId = "CNC-01", DriverSessionId = Session, Sequence = 1, OccurredAtUtc = At, ActualSpindleRpm = double.NaN };
+        var nonFinite = new MachiningContext { ContextId = Guid.NewGuid(), MachineId = Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46"), DriverSessionId = Session, Sequence = 1, OccurredAtUtc = At, ActualSpindleRpm = double.NaN };
         Check(ContractValidator.Validate(nonFinite).Count > 0, "reject non-finite measurements");
         foreach (var count in new int?[] { null, 1, 4, 0, -1 })
         {
             var toolContext = new MachiningContext
             {
-                ContextId = Guid.NewGuid(), MachineId = "CNC-01", DriverSessionId = Session,
+                ContextId = Guid.NewGuid(), MachineId = Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46"), DriverSessionId = Session,
                 Sequence = 1, OccurredAtUtc = At, ToolTeethCount = count
             };
             Check(ContractValidator.Validate(toolContext).Count == 0 == (count is null or > 0), "tool teeth count validation: " + count);
@@ -234,7 +234,7 @@ internal static class Program
     {
         var context = new MachiningContext
         {
-            ContextId = Guid.NewGuid(), MachineId = "CNC-01", DriverSessionId = Guid.NewGuid(),
+            ContextId = Guid.NewGuid(), MachineId = Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46"), DriverSessionId = Guid.NewGuid(),
             Sequence = 1, OccurredAtUtc = At
         };
         var legacy = MessageEnvelope.Create(context, "checks");
@@ -496,14 +496,14 @@ internal static class Program
             var systemEvent = Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality, ("sequence", 13),
                 ("classification", QualityClassification.Acceptable), ("classificationSource", QualityAssessmentSource.System), ("classifiedAtUtc", At));
             using (var response = await http.PostAsJsonAsync("/api/v6/events", systemEvent, MessageEnvelope.Json)) Check(response.StatusCode == HttpStatusCode.Forbidden, "quality source authorization");
-            var wrongMachine = queued.Payload.Replace("CNC-01", "CNC-OTHER", StringComparison.Ordinal);
+            var wrongMachine = queued.Payload.Replace("78c7a098-fefd-c793-9861-23dd53362c46", "edca5c4b-a479-2486-8d92-2d6b5ae79817", StringComparison.Ordinal);
             using (var response = await http.PostAsync("/api/v6/contexts", Body(wrongMachine))) Check(response.StatusCode == HttpStatusCode.Forbidden, "machine authorization");
             using (var response = await http.GetAsync("/openapi/v1.json")) Check(response.IsSuccessStatusCode && (await response.Content.ReadAsStringAsync()).Contains("/api/v6/events", StringComparison.Ordinal), "OpenAPI generation");
             using (var response = await http.GetAsync("/docs")) Check(response.IsSuccessStatusCode, "interactive development documentation");
             using (var response = await http.GetAsync("/health/ready")) Check(response.StatusCode == HttpStatusCode.ServiceUnavailable, "SQL outage is visible in readiness");
             http.DefaultRequestHeaders.Remove("X-Api-Key"); http.DefaultRequestHeaders.Add("X-Api-Key", otherKey);
             using (var response = await http.GetAsync("/api/v6/messages/" + queued.MessageId)) Check(response.StatusCode == HttpStatusCode.NotFound, "receipt isolation by machine");
-            var authorizedAi = Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality, ("machineId", "CNC-OTHER"), ("sequence", 14),
+            var authorizedAi = Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality, ("machineId", "edca5c4b-a479-2486-8d92-2d6b5ae79817"), ("sequence", 14),
                 ("classification", QualityClassification.VeryPoor), ("classificationSource", QualityAssessmentSource.System), ("classifiedAtUtc", At));
             using (var response = await http.PostAsJsonAsync("/api/v6/events", authorizedAi, MessageEnvelope.Json)) Check(response.StatusCode == HttpStatusCode.Accepted, "authorized AI classification event");
             process.Kill(entireProcessTree: true); await process.WaitForExitAsync();
@@ -553,7 +553,7 @@ internal static class Program
         Directory.CreateDirectory(data + "-settings");
         info.Environment["MACHININGMONITOR_HOME"] = data + "-settings";
         info.Environment["Ingestion__DeliveryIntervalSeconds"] = "1";
-        foreach (var (index, name, apiKey, machine, source) in new[] { (0, "checks", key, "CNC-01", "LiveOperator"), (1, "ai-checks", otherKey, "CNC-OTHER", "System") })
+        foreach (var (index, name, apiKey, machine, source) in new[] { (0, "checks", key, "78c7a098-fefd-c793-9861-23dd53362c46", "LiveOperator"), (1, "ai-checks", otherKey, "edca5c4b-a479-2486-8d92-2d6b5ae79817", "System") })
         {
             var prefix = $"Security__Clients__{index}__";
             info.Environment[prefix + "Name"] = name;

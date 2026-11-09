@@ -1,7 +1,0 @@
-{
-  "Version": 32,
-  "FullBase": "MachiningMonitor_Servico_v31_Peca_Operador_Completo.zip",
-  "BaseSha256": "e6567a6656e259e1fb6c35b25184bea7e35a74df44b90caad1e229e0b0cf4b51",
-  "PowerShellReference": 319,
-  "MachineDeletionConfirmation": "Password of current MachiningMonitor page account"
-}

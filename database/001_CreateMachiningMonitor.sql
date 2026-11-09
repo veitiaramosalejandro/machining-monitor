@@ -14,7 +14,7 @@ CREATE TABLE [ma].[Messages] (
     [MessageId] uniqueidentifier NOT NULL,
     [SchemaVersion] int NOT NULL DEFAULT 6,
     [Kind] nvarchar(16) NOT NULL,
-    [MachineId] nvarchar(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    [MachineId] uniqueidentifier NOT NULL,
     [DriverSessionId] uniqueidentifier NOT NULL,
     [Sequence] bigint NOT NULL,
     [ExecutionId] nvarchar(256) COLLATE Latin1_General_100_BIN2 NULL,
@@ -210,6 +210,7 @@ CREATE TABLE [dbo].[__EFMigrationsHistory] (
 INSERT INTO [dbo].[__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES (N'20261103204848_InitialIngestion', N'10.0.12');
 INSERT INTO [dbo].[__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES (N'20261104113126_CompleteContextAndEventColumns', N'10.0.12');
 
+INSERT INTO [dbo].[__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES (N'20261109120000_MachineGuid', N'10.0.12');
     COMMIT TRANSACTION;
 END TRY
 BEGIN CATCH

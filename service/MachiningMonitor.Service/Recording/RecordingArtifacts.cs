@@ -7,10 +7,10 @@ namespace MachiningMonitor.Service.Recording;
 
 public static class RecordingArtifacts
 {
-    public static JsonObject Context(MachiningContext? c, string machine) => JsonSerializer.SerializeToNode(new
+    public static JsonObject Context(MachiningContext? c, Guid machine, string machineName = "") => JsonSerializer.SerializeToNode(new
     {
         ProgramName = c?.ProgramName ?? "", ProgramPath = c?.ProgramPath ?? "",
-        Machine = c?.MachineName ?? machine, Operator = c?.Operator ?? "", Work = c?.Work ?? "", Part = c?.Part ?? "",
+        MachineId = machine, MachineName = c?.MachineName ?? machineName, Machine = c?.MachineName ?? (string.IsNullOrEmpty(machineName) ? machine.ToString("D") : machineName), Operator = c?.Operator ?? "", Work = c?.Work ?? "", Part = c?.Part ?? "",
         PartMaterial = c?.PartMaterialDesignation ?? c?.PartMaterial?.ToString() ?? "", Operation = c?.Operation ?? "", Strategy = c?.Strategy ?? "",
         Tool = new { Tool = c?.Tool ?? "", Type = c?.ToolTypeDesignation ?? c?.ToolType?.ToString() ?? "", Material = c?.ToolMaterialDesignation ?? c?.ToolMaterial?.ToString() ?? "", HeightMm = c?.ToolHeightMm, DiameterMm = c?.ToolDiameterMm, CornerRadiusMm = c?.ToolCornerRadiusMm, Flutes = c?.ToolTeethCount, RemainingUsePercent = c?.ToolRemainingUsePercent, UsageTimeAtProgramStartMinutes = c?.ToolUsageTimeAtProgramStartMinutes },
         Parameters = new { StkXY = c?.StockXYMm, StkZ = c?.StockZMm, IncXY = c?.IncrementXYMm, IncZ = c?.IncrementZMm,
@@ -26,9 +26,9 @@ public static class RecordingArtifacts
         var messages = journal.Messages(e.MachineId, e.ExecutionId);
         var initial = journal.Context(e.MachineId, e.DriverSessionId, e.DriverStartedAtUtc,
             messages.Where(x => x.MessageId == e.StartEventId).Select(x => JsonSerializer.Deserialize<MachiningEvent>(x.Payload, MessageEnvelope.Json)?.ContextId).FirstOrDefault());
-        var contexts = new SortedDictionary<double, object> { [0] = new { id = "initial", timestamp_seconds = 0.0, context = Context(initial, e.MachineId) } };
+        var contexts = new SortedDictionary<double, object> { [0] = new { id = "initial", timestamp_seconds = 0.0, context = Context(initial, e.MachineId, e.MachineName) } };
         var quality = 0; var state = "machining";
-        var parameters = Context(initial, e.MachineId)["Parameters"]!.DeepClone();
+        var parameters = Context(initial, e.MachineId, e.MachineName)["Parameters"]!.DeepClone();
         var annotations = new List<object>();
         foreach (var message in messages)
         {
@@ -39,8 +39,8 @@ public static class RecordingArtifacts
             if (message.Kind == "context" && within)
             {
                 var c = JsonSerializer.Deserialize<MachiningContext>(message.Payload, MessageEnvelope.Json)!;
-                contexts[seconds] = new { id = c.ContextId.ToString(), timestamp_seconds = seconds, context = Context(c, e.MachineId) };
-                parameters = Context(c, e.MachineId)["Parameters"]!.DeepClone();
+                contexts[seconds] = new { id = c.ContextId.ToString(), timestamp_seconds = seconds, context = Context(c, e.MachineId, e.MachineName) };
+                parameters = Context(c, e.MachineId, e.MachineName)["Parameters"]!.DeepClone();
             }
             if (message.Kind != "event") continue;
             var item = JsonSerializer.Deserialize<MachiningEvent>(message.Payload, MessageEnvelope.Json)!;
@@ -80,11 +80,11 @@ public static class RecordingArtifacts
             VideoFile = config.Mode == "AUDIO" ? null : "video_%06d.mp4", AudioFile = config.Mode == "VIDEO" ? null : "audio_%06d.wav",
             config.SegmentMinutes, VideoSegmentation = config.Mode == "AUDIO" ? null : "H264_ForcedKeyframes_MinDuration",
             Synchronization = new { sync.AudioDelayMs, sync.VideoDelayMs, sync.OffsetsMs, sync.ClockMode },
-            RecordingScriptVersion = 319, RecordingServiceVersion = 49, config.AudioVolumePercent,
+            RecordingScriptVersion = 319, RecordingServiceVersion = 52, config.AudioVolumePercent,
             AudioBufferMilliseconds = config.AudioBufferMilliseconds, config.AudioSourceType,
             VideoFiles = Files(folder, "video_*.mp4"), AudioFiles = Files(folder, "audio_*.wav"),
             Cameras = cameras.Select((c, i) => { var index = config.Cameras.IndexOf(c); var prefix = index == 0 ? "video" : $"camera_{index + 1:00}"; return new { c.Name, VideoFile = prefix + "_%06d.mp4", SegmentList = prefix + "_segments.csv", Files = Files(folder, prefix + "_*.mp4") }; }),
-            e.MachineId, e.ExecutionId, e.DriverSessionId, e.DriverStartedAtUtc, e.DriverEndedAtUtc, RecordingState = e.State, e.Detail, e.ConfigurationRevision,
+            e.MachineId, e.MachineName, e.ExecutionId, e.DriverSessionId, e.DriverStartedAtUtc, e.DriverEndedAtUtc, RecordingState = e.State, e.Detail, e.ConfigurationRevision,
             ProgramName = initial?.ProgramName, ProgramPath = initial?.ProgramPath
         });
     }

@@ -15,7 +15,7 @@ public static class ApiSecurity
     public static bool IsValid(SecurityOptions options) => options.Clients.Length > 0 &&
         options.Clients.All(x => !string.IsNullOrWhiteSpace(x.Name) && x.Name.Length <= 128 &&
             x.KeySha256.Length == 64 && x.KeySha256.All(Uri.IsHexDigit) &&
-            (x.CanConfigureRecording || x.MachineIds.Length > 0) && x.MachineIds.All(m => !string.IsNullOrWhiteSpace(m) && m.Length <= 128) &&
+            (x.CanConfigureRecording || x.MachineIds.Length > 0) && x.MachineIds.All(m => m != Guid.Empty) &&
             x.QualitySources.All(s => Enum.IsDefined(s) && s != Contracts.QualityAssessmentSource.Unknown)) &&
         options.Clients.Select(x => x.Name).Distinct(StringComparer.Ordinal).Count() == options.Clients.Length &&
         options.Clients.Select(x => x.KeySha256.ToUpperInvariant()).Distinct().Count() == options.Clients.Length;
@@ -54,6 +54,6 @@ public static class ApiSecurity
     /// <summary>Returns the client established by authentication middleware for the current request.</summary>
     public static ApiClient Client(HttpContext context) => (ApiClient)context.Items[ClientItem]!;
 
-    /// <summary>Checks whether the client is authorized for the exact, case-sensitive machine identifier.</summary>
-    public static bool CanAccess(ApiClient client, string machine) => client.MachineIds.Contains(machine, StringComparer.Ordinal);
+    /// <summary>Checks whether the client is authorized for the permanent machine GUID.</summary>
+    public static bool CanAccess(ApiClient client, Guid machine) => client.MachineIds.Contains(machine);
 }

@@ -1,9 +1,0 @@
-{
-  "Version": 49,
-  "FullBase": "MachiningMonitor_v48_ServicoWindows.zip",
-  "BaseSha256": "256979c3c86df4704d7130bc416f1233d31e320b638443355d3fe2f58723bd7a",
-  "PowerShellReference": 324,
-  "PowerShellCompleteSnapshot": "v324-validacao/MA",
-  "PowerShellSnapshotSha256": "b5d16dfa9e57b9117c9eb8d2bfbf75117096750f5d1a217e0d68a4a7509e17b5",
-  "CompanionPowerShellVersion": 325
-}

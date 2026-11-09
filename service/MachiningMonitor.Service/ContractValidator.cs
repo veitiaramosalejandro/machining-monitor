@@ -21,10 +21,9 @@ public static class ContractValidator
         // Reads a common envelope property shared by both supported contract classes.
         T Read<T>(string field) => (T)type.GetProperty(field)!.GetValue(message)!;
         var version = Read<int>("SchemaVersion");
-        var machine = Read<string>("MachineId");
+        var machine = Read<Guid>("MachineId");
         if (version != 6) Error("SchemaVersion", "Only schema version 6 is supported.");
-        if (string.IsNullOrWhiteSpace(machine) || machine.Length > 128 || machine != machine.Trim())
-            Error("MachineId", "Provide a non-empty machine identifier of at most 128 characters without surrounding whitespace.");
+        if (machine == Guid.Empty) Error("MachineId", "A non-empty machine GUID is required.");
         if (Read<Guid>("DriverSessionId") == Guid.Empty) Error("DriverSessionId", "A non-empty session identifier is required.");
         if (Read<long>("Sequence") <= 0) Error("Sequence", "Sequence must be positive.");
         if (Read<DateTimeOffset>("OccurredAtUtc") is var time && (time == default || time.Offset != TimeSpan.Zero))

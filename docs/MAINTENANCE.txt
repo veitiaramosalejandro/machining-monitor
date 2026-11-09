@@ -1,0 +1,62 @@
+LIMPEZA DA SOLUCAO
+
+O pacote completo nao inclui os manifestos BASES_Vxx.json, LEIA-ME_vxx.txt nem
+as notas historicas das funcionalidades. README.md e os documentos neutros em
+docs/ substituem esses ficheiros. Nao sao necessarios para compilar/executar.
+
+Sobrepor um ZIP numa pasta existente nao apaga os ficheiros antigos.
+Pode eliminar manualmente os antigos BASES_Vxx.json e LEIA-ME_vxx.txt da raiz.
+Para os documentos de docs/, comparar com os nomes atuais deste pacote.
+Num repositorio Git, rever as eliminacoes e guardar o resultado num commit.
+O script Clean-LegacyProjectFiles.ps1 foi retirado por ja nao ser necessario.
+
+MANTER NO PROJETO
+- contracts/, service/, simulator/, database/ e as pastas dos projetos de testes.
+- Persistence/Migrations: sao necessarias ao historial EF e a criacao/atualizacao SQL.
+- Directory.Build.props, global.json, NuGet.Config, .config/ e ficheiros Git/editor.
+- Os modulos de captura/duracao com numeros no nome: continuam referenciados pelo codigo.
+- scripts/Install, Uninstall e New-ApiKey, conforme a utilizacao.
+
+LIMPEZA DE PROGRAMDATA DEPOIS DE VALIDAR A MIGRACAO
+Parar a consola e o simulador antes de eliminar pastas de preparacao/backup.
+Os nomes abaixo foram observados na instalacao; o identificador varia por execucao.
+
+Pode eliminar se ja nao precisa de voltar aos dados antigos e tem validado a aplicacao:
+- .mm-prepare-... na pasta principal e dentro de data/: preparacao da migracao.
+  Na instalacao observada ambas estavam vazias.
+- .mm-original-... na pasta principal: copias antigas dos ficheiros de configuracao.
+- data\.mm-original-...: copias antigas das bases SQLite, chaves e configuracoes.
+  As chaves ATIVAS estao em data\keys, nao dentro desta copia de migracao.
+- appsettings.Local.json.backup-20261104-211950 e
+  appsettings.Local.json.backup-20261106-120647: copias antigas, nao lidas pela aplicacao.
+- Outros backups anteriores em MachiningMonitor-local-backups (fora da pasta principal),
+  somente quando ja nao precisar das copias. Alguns backups parciais do script inicial
+  podem conter videos/audio: confirmar que sao efetivamente copias, nao os originais.
+
+machine-id-map.json nao e usado para gravar, mas e util para rastrear o identificador
+antigo e o GUID SolidSET. Recomenda-se guardar uma copia antes de o retirar da raiz.
+MIGRATION_COMPLETE.txt e pequeno e impede repetir acidentalmente a migracao: manter.
+
+NAO ELIMINAR
+- appsettings.Local.json e web-administration.json: configuracoes, acesso e chaves dos Drivers.
+- data\keys: chaves ativas que permitem decifrar segredos.
+- data\recording-config: configuracoes ativas de cada maquina.
+- data\inbox.db e data\recordings.db: fila, deduplicacao, historico e referencias de gravacao.
+- Ficheiros SQLite -wal/-shm/-journal: nao os apagar manualmente; podem conter dados ativos.
+- inbox.lock durante a execucao; e o bloqueio de seguranca da aplicacao.
+- DriverSimulator/: preferencias e chave protegida guardada no simulador.
+- Pastas e ficheiros de gravacoes originais. Limpar um backup nao significa apagar os media.
+
+logs/: os logs antigos podem ser arquivados/eliminados quando dispensaveis; o fornecedor
+ja faz rotacao/retencao. Nao eliminar um ficheiro atualmente aberto pela aplicacao.
+
+Este pacote nao apaga automaticamente nenhum ficheiro de ProgramData.
+
+ATUALIZACAO DA SOLUCAO SIMPLIFICADA
+A solucao carrega apenas Contracts, Service e DriverSimulator.
+Os projetos *.Checks permanecem nas suas pastas, fora da solucao.
+O projeto tools/MachineIdMigration e o script scripts/Migrate-MachiningMonitorLocal.ps1
+foram retirados. Ao sobrepor o ZIP num repositorio existente, esses ficheiros antigos
+nao desaparecem automaticamente. Pode eliminar especificamente essa pasta e esse
+script, assim como scripts/Clean-LegacyProjectFiles.ps1; nao eliminar tests/ nem
+Persistence/Migrations. O pacote anterior preserva as ferramentas antigas.

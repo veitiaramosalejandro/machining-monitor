@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Generates a credential pair for one MachiningMonitor API client.
 .DESCRIPTION

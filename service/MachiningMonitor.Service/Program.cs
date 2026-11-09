@@ -21,6 +21,7 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = ho
 builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.Local.json"), optional: true)
     .AddEnvironmentVariables();
 if (!writeSqlScript) PersistentSettings.Configure(builder.Configuration);
+if (!writeSqlScript) MachineIdentityUpgrade.Validate(builder.Configuration);
 builder.Services.AddWindowsService(options => options.ServiceName = "MachiningMonitor");
 builder.Services.AddSystemd();
 builder.Logging.ClearProviders();

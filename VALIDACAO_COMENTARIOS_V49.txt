@@ -1,8 +1,0 @@
-Copia comentada v49 - comentarios em ingles e finais CRLF
-- 58 ficheiros C#: linhas de codigo preservadas face a v49 original.
-- Comentarios acrescentados traduzidos para ingles.
-- Verificado CRLF consistente em todos os ficheiros C# entregues.
-- .editorconfig mantem end_of_line=crlf; .gitattributes mantem text=auto eol=crlf.
-- Servico e DriverSimulator compilados individualmente em Release sem avisos/erros.
-- Restore com NuGetAudit=false; auditoria online de vulnerabilidades nao realizada.
-- Nao foi instalado o servico nem efetuada gravacao real.

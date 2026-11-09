@@ -14,9 +14,10 @@ public sealed class RecordingOptions
     public int MaximumStartAgeSeconds { get; set; } = 60;
 }
 
-// PascalCase fields deliberately match the complete MA v319 configuration.
+// PascalCase fields deliberately match the complete MA configuration.
 public sealed class MachineRecordingConfiguration
 {
+    public string MachineName { get; set; } = "";
     public bool Enabled { get; set; }
     public long Revision { get; set; }
     public string RecordingsDirectory { get; set; } = "recordings";
@@ -46,6 +47,7 @@ public sealed class MachineRecordingConfiguration
 
     public void Validate()
     {
+        if (MachineName is null || MachineName.Length > 128 || MachineName.Any(char.IsControl)) throw new ArgumentException("Indique um nome de máquina válido.");
         if (Cameras is null || AudioRtspProfiles is null || Preferences is null) throw new ArgumentException("Configuração incompleta.");
         if (AudioDevice is null || AudioDeviceName is null || AudioRtspUrl is null || AudioRtspUsername is null) throw new ArgumentException("Campos de áudio inválidos.");
         if (Mode is not ("AUDIO" or "VIDEO" or "VIDEO_AUDIO")) throw new ArgumentException("Modo inválido.");
@@ -86,7 +88,7 @@ public sealed class MachineRecordingConfiguration
         {
             foreach (var property in properties)
             {
-                // v319 stores this non-secret deletion policy alongside display preferences.
+                // MA stores this non-secret deletion policy alongside display preferences.
                 var policy = property.Key.Equals("RequirePasswordForDeletion", StringComparison.OrdinalIgnoreCase)
                     && property.Value is JsonValue value && value.TryGetValue<bool>(out _);
                 if ((!policy && property.Key.Contains("Password", StringComparison.OrdinalIgnoreCase)) || ContainsCredentials(property.Value)) return true;
@@ -143,23 +145,24 @@ public sealed class RecordingConfigurationStore
         protector = protection.CreateProtector("MachiningMonitor.Recording.v10");
     }
 
-    private string FileName(string machine) => Path.Combine(directory, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(machine))) + ".json");
+    private string FileName(Guid machine) => Path.Combine(directory, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(machine.ToString("D")))) + ".json");
 
-    public MachineRecordingConfiguration Read(string machine, bool reveal = false)
+    public MachineRecordingConfiguration Read(Guid machine, bool reveal = false)
     {
         lock (gate)
         {
             var path = FileName(machine);
-            var config = File.Exists(path) ? JsonSerializer.Deserialize<MachineRecordingConfiguration>(File.ReadAllText(path), Json)! : new();
+            var config = File.Exists(path) ? JsonSerializer.Deserialize<MachineRecordingConfiguration>(File.ReadAllText(path), Json)! : new() { MachineName = machine.ToString("D") };
             Transform(config, value => reveal ? protector.Unprotect(value) : null);
             return config;
         }
     }
 
-    public MachineRecordingConfiguration Save(string machine, MachineRecordingConfiguration config)
+    public MachineRecordingConfiguration Save(Guid machine, MachineRecordingConfiguration config)
     {
         lock (gate)
         {
+            if (machine == Guid.Empty || string.IsNullOrWhiteSpace(config.MachineName)) throw new ArgumentException("Indique o GUID e o nome da máquina.");
             var old = Read(machine, true);
             config = JsonSerializer.Deserialize<MachineRecordingConfiguration>(JsonSerializer.Serialize(config, Json), Json)!;
             if (config.Revision != old.Revision) throw new ConfigurationConflictException();
@@ -172,7 +175,7 @@ public sealed class RecordingConfigurationStore
         }
     }
 
-    public MachineRecordingConfiguration ForSourceCheck(string machine, MachineRecordingConfiguration draft)
+    public MachineRecordingConfiguration ForSourceCheck(Guid machine, MachineRecordingConfiguration draft)
     {
         var config = JsonSerializer.Deserialize<MachineRecordingConfiguration>(JsonSerializer.Serialize(draft, Json), Json)!;
         config.Validate();

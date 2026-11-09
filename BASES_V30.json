@@ -1,7 +1,0 @@
-{
-  "Version": 30,
-  "FullBase": "MachiningMonitor_Servico_v29_Evento_Inicio_Completo.zip",
-  "BaseSha256": "fbd940c5bfae54b2f699254b4b27ce9963143b5e01531bece83852355781a1a3",
-  "PowerShellReference": 319,
-  "SimulatorContext": "One varied initial context per simulation; no mid-recording changes"
-}

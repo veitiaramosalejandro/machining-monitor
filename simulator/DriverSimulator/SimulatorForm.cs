@@ -7,6 +7,7 @@ public sealed class SimulatorForm : Form
 {
     private readonly TextBox address = new() { Dock = DockStyle.Fill, AccessibleName = "Endereço do serviço" };
     private readonly TextBox machine = new() { Dock = DockStyle.Fill, AccessibleName = "Máquina" };
+    private readonly TextBox machineName = new() { Dock = DockStyle.Fill, AccessibleName = "Nome da máquina" };
     private readonly TextBox key = new() { Dock = DockStyle.Fill, UseSystemPasswordChar = true, AccessibleName = "Chave do Driver" };
     private readonly TextBox program = new() { Dock = DockStyle.Fill, AccessibleName = "Programa" };
     private readonly Button start = new() { Text = "Iniciar gravação", AutoSize = true, Padding = new Padding(12, 6, 12, 6) };
@@ -33,7 +34,7 @@ public sealed class SimulatorForm : Form
         root.Controls.Add(new Label { Text = "DriverSimulator", Font = new Font("Segoe UI", 18, FontStyle.Bold), AutoSize = true }, 0, 0);
         root.Controls.Add(new Label { Text = "Simula o início e o fim do programa. A gravação das fontes configuradas é real.", AutoSize = true, Margin = new Padding(3, 0, 3, 12) }, 0, 1);
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145)); fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        AddField("Endereço do serviço", address); AddField("Máquina", machine); AddField("Chave do Driver", key); AddField("Programa", program);
+        AddField("Endereço do serviço", address); AddField("MachineId (GUID)", machine); AddField("Nome da máquina", machineName); AddField("Chave do Driver", key); AddField("Programa", program);
         root.Controls.Add(fields, 0, 2);
         var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Margin = new Padding(0, 12, 0, 10) };
         buttons.Controls.AddRange([start, stop]); root.Controls.Add(buttons, 0, 3);
@@ -41,13 +42,13 @@ public sealed class SimulatorForm : Form
         elapsed.Margin = new Padding(3, 0, 3, 8); root.Controls.Add(elapsed, 0, 5); root.Controls.Add(log, 0, 6); Controls.Add(root);
         try
         {
-            var settings = SimulatorSettings.Load(); address.Text = settings.ServiceUrl; machine.Text = settings.Machine; program.Text = settings.Program;
+            var settings = SimulatorSettings.Load(); address.Text = settings.ServiceUrl; machine.Text = settings.Machine; machineName.Text = settings.MachineName; program.Text = settings.Program;
             try { key.Text = settings.ReadKey(); } catch (Exception error) when (error is System.Security.Cryptography.CryptographicException or FormatException) { Write("Não foi possível ler a chave guardada. Introduza-a novamente."); }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         { address.Text = "https://localhost:7243"; program.Text = "SIMULATION.NC"; Write("Não foi possível carregar as definições guardadas."); }
         loading = false;
-        foreach (var input in new[] { address, machine, key, program }) input.TextChanged += (_, _) => { if (!loading) { saveTimer.Stop(); saveTimer.Start(); } };
+        foreach (var input in new[] { address, machine, machineName, key, program }) input.TextChanged += (_, _) => { if (!loading) { saveTimer.Stop(); saveTimer.Start(); } };
         saveTimer.Tick += (_, _) => { saveTimer.Stop(); SaveSettings(); };
         start.Click += async (_, _) => await StartRecording(); stop.Click += async (_, _) => await StopRecording();
         pollTimer.Tick += async (_, _) => await Poll(); pollTimer.Start();
@@ -66,7 +67,7 @@ public sealed class SimulatorForm : Form
     // Save preferences and the protected key only. Sessions and pending events are not saved; this is not a durable message queue.
     private void SaveSettings()
     {
-        try { new SimulatorSettings { ServiceUrl = address.Text.Trim(), Machine = machine.Text.Trim(), Program = program.Text }.Save(key.Text.Trim()); }
+        try { new SimulatorSettings { ServiceUrl = address.Text.Trim(), Machine = machine.Text.Trim(), MachineName = machineName.Text.Trim(), Program = program.Text }.Save(key.Text.Trim()); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
         { Write("Não foi possível guardar as definições. Verifique a permissão da pasta do DriverSimulator em ProgramData."); }
     }
@@ -84,11 +85,11 @@ public sealed class SimulatorForm : Form
         busy = true; UpdateControls(); status.ForeColor = Color.FromArgb(0,110,100); status.Text = "A enviar o início…";
         try
         {
-            if (session is null || session.Finished) { session?.Dispose(); session = null; session = new(address.Text, machine.Text, key.Text.Trim(), program.Text); endedAt = null; lastStatus = ""; }
+            if (session is null || session.Finished) { session?.Dispose(); session = null; session = new(address.Text, Guid.Parse(machine.Text.Trim()), key.Text.Trim(), program.Text, machineName.Text.Trim()); endedAt = null; lastStatus = ""; }
             SaveSettings(); await session.StartAsync();
             Write($"Início aceite: {session.ProgramName} ({session.ExecutionId})"); status.Text = "Pedido de início aceite. A confirmar o estado da gravação…";
         }
-        catch (Exception error) when (error is ArgumentException or HttpRequestException or TaskCanceledException)
+        catch (Exception error) when (error is ArgumentException or FormatException or HttpRequestException or TaskCanceledException)
         {
             status.ForeColor = Color.FromArgb(180,83,9);
             status.Text = error is TaskCanceledException ? "O serviço não respondeu a tempo. Pode repetir o início ou enviar o fim." : error.Message;

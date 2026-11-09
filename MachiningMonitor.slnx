@@ -2,5 +2,4 @@
   <Project Path="contracts/MachiningMonitor.Contracts/MachiningMonitor.Contracts.csproj" />
   <Project Path="service/MachiningMonitor.Service/MachiningMonitor.Service.csproj" />
   <Project Path="simulator/DriverSimulator/DriverSimulator.csproj" />
-  <Project Path="tests/MachiningMonitor.Checks/MachiningMonitor.Checks.csproj" />
 </Solution>

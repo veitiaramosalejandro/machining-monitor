@@ -1,8 +1,0 @@
-{
-  "Version": 14,
-  "FullBase": "MachiningMonitor_Servico_v13_Audio_ProgramData_Completo.zip",
-  "BaseSha256": "79e82cfded9d47afdc2c8a6ad6a704c645c2edf6366054c14db59d7278f3e6c5",
-  "PowerShellReference": 319,
-  "UserSecretsId": "MachiningMonitor-Service-Development",
-  "DataProtectionPurpose": "MachiningMonitor.Recording.v10"
-}

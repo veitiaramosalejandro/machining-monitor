@@ -1,7 +1,0 @@
-{
-  "Version": 29,
-  "FullBase": "MachiningMonitor_Servico_v28_Contexto_Simulado_Completo.zip",
-  "BaseSha256": "94d5e6be0caf7e6fd8967b7142373f2d6989d4f765ec52e71cf93656856413e0",
-  "PowerShellReference": 319,
-  "ExecutionStartAnnotation": "Original triggering event at playback zero"
-}
