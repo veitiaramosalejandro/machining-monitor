@@ -1,5 +1,4 @@
 namespace MachiningMonitor.Service.Recording;
-
 public static class RecordingPage
 {
     public const string Html = """"

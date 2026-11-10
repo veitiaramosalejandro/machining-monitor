@@ -1,6 +1,5 @@
 // Module: ApiDocumentation.cs
 // Embeds a development-only HTML and JavaScript console for sending requests and polling delivery receipts.
-
 namespace MachiningMonitor.Service;
 
 /// <summary>Provides a self-contained development API console without remote scripts or persistent key storage.</summary>

@@ -1,6 +1,5 @@
 // Module: EventRecord.cs
 // Stores complete event fields as SQL columns while common source metadata remains in Messages.
-
 using MachiningMonitor.Contracts;
 
 namespace MachiningMonitor.Service.Persistence;

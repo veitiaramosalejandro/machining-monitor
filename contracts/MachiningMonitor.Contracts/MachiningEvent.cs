@@ -1,6 +1,5 @@
 // Module: MachiningEvent.cs
 // Defines the typed occurrence payload, including measurements, adjustments, state, and quality changes.
-
 namespace MachiningMonitor.Contracts;
 
 /// <summary>

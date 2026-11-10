@@ -26,3 +26,13 @@ pasta, identidade das pistas e blocos ja concluidos, com os intervalos registado
 Na conclusao, um estado completed pode incluir falhas parciais. Ler a informacao
 final e verificar os ficheiros. Uma gravacao que tenha video valido nao e rotulada
 integralmente como apenas audio, mesmo que termine com uma continuacao so de audio.
+
+PASTAS DAS GRAVACOES
+As novas gravacoes usam a pasta base, o MachineName da configuracao guardada
+e uma subpasta com data/hora local: <base>\<MachineName>\yyyyMMdd_HHmmss.
+O GUID continua a ser a identidade interna da maquina. Renomear a maquina
+afeta apenas as proximas gravacoes. O historico conserva os caminhos originais.
+Caracteres invalidos em nomes Windows sao substituidos por underscore; nomes
+reservados recebem um prefixo underscore. Gravacoes existentes nao sao movidas
+nem sobrepostas. Nomes iguais (ou equivalentes depois da limpeza) partilham
+a pasta e a protecao contra duas gravacoes no mesmo segundo.

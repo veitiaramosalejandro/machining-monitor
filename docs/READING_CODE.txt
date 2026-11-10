@@ -1,0 +1,58 @@
+GUIA DE LEITURA DO CODIGO
+
+Os comentarios de codigo estao em ingles. Todos os metodos e construtores
+explicitos C# incluem summary XML, incluindo os projetos de testes que estao fora
+da solucao. As funcoes locais usam comentarios Summary convencionais porque nao
+sao membros documentaveis pelo compilador C#. Os blocos XML ficam separados do
+item anterior por uma linha em branco. Os nomes de protocolos e caminhos de API
+podem incluir numeros; os comentarios nao dependem de numeros de publicacao.
+
+FLUXO DE ARRANQUE
+Program.cs cria o host, carrega PersistentSettings, regista autenticacao,
+persistencia e workers, e define os endpoints. RecordingTools resolve o FFmpeg
+incluido na publicacao durante a configuracao das opcoes. A resolucao ocorre
+antes da validacao de arranque e nao depende do diretorio System32.
+
+FLUXO DO DRIVER
+RecordingExecution conserva contexto e eventos serializados. StartAsync envia
+contexto/inicio e espera pelo estado recording. StopAsync envia o fim e aguarda
+a finalizacao. Repeticoes usam os mesmos IDs e sequencias. Um HTTP 202 confirma
+aceitacao duravel, nao o inicio fisico da captura. A fila persistente de producao
+continua a ser responsabilidade do Driver; este exemplo guarda dados em memoria.
+
+RECECAO E DADOS
+ApiSecurity autentica e restringe maquinas. ContractValidator rejeita payloads
+invalidos. LocalInbox garante a rececao SQLite e deduplicacao. DeliveryWorker e
+SqlStore fazem a entrega SQL posterior sem tornar a captura dependente do SQL.
+WebAdministration trata as sessoes da pagina, contas, GUIDs e chaves dos Drivers.
+
+GRAVACAO
+RecordingWorker trata eventos de inicio/fim, verifica a idade e a configuracao,
+reserva a execucao no RecordingJournal e inicia FFmpeg. RecordingSources verifica
+media real. CaptureArguments cria argumentos separados sem passar por uma shell.
+RecordingPaths utiliza o nome configurado para pastas novas e o GUID para validar
+a identidade. CaptureLog interpreta progresso e deteta fontes paradas.
+
+FALHAS E FINALIZACAO
+RecordingContinuation reduz as fontes de acordo com a politica selecionada e
+mantem partes e offsets na mesma linha temporal. FinishAsync para o processo,
+fecha o monitor, calcula duracoes e escreve o estado terminal. RecordingArtifacts
+exporta contexto, eventos, diagnosticos e tempos. MediaDuration le WAV/MP4 sem
+confundir duracao de audio e video. Falhas parciais mantem os media ja produzidos.
+
+SIMULADOR
+SimulatorForm controla a interface; SimulationSession conserva a identidade e os
+payloads de uma execucao e consulta estado/notificacoes. SimulatedContext mostra
+como preencher os campos CNC. SimulatorSettings protege a chave com DPAPI do
+utilizador Windows. A captura do simulador e feita pelo servico e e real.
+
+CONFIGURACAO E SEGREDOS
+RecordingConfigurationStore distingue leitura interna decifrada e snapshots
+publicos sem palavras-passe. Revision impede gravar sobre alteracoes concorrentes.
+Null preserva a palavra-passe do mesmo endpoint; vazio remove-a. A finalidade do
+Data Protection e fixa e as chaves DPAPI dependem da identidade Windows.
+
+TESTES E MIGRACOES EF
+As pastas tests/ permanecem fora de MachiningMonitor.slnx, mas podem ser compiladas
+pelos seus csproj. Persistence/Migrations pertence ao esquema SQL e continua
+necessario. Nao confundir com a antiga ferramenta de migracao local retirada.

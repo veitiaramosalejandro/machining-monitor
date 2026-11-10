@@ -1,6 +1,5 @@
 // Module: MessageEnvelope.cs
 // Canonicalizes transport payloads and attaches immutable identity, receipt metadata, and a deduplication hash.
-
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -43,26 +42,37 @@ public sealed class MessageEnvelope
         if (contract is MachiningContext context)
         {
             result.SchemaVersion = context.SchemaVersion;
-            result.MessageId = context.ContextId; result.Kind = "context"; result.MachineId = context.MachineId;
-            result.DriverSessionId = context.DriverSessionId; result.Sequence = context.Sequence;
-            result.ExecutionId = context.ExecutionId; result.OccurredAtUtc = context.OccurredAtUtc;
+            result.MessageId = context.ContextId;
+            result.Kind = "context";
+            result.MachineId = context.MachineId;
+            result.DriverSessionId = context.DriverSessionId;
+            result.Sequence = context.Sequence;
+            result.ExecutionId = context.ExecutionId;
+            result.OccurredAtUtc = context.OccurredAtUtc;
         }
         else
         {
             var item = (MachiningEvent)contract;
             result.SchemaVersion = item.SchemaVersion;
-            result.MessageId = item.EventId; result.Kind = "event"; result.MachineId = item.MachineId;
-            result.DriverSessionId = item.DriverSessionId; result.Sequence = item.Sequence;
-            result.ExecutionId = item.ExecutionId; result.OccurredAtUtc = item.OccurredAtUtc;
+            result.MessageId = item.EventId;
+            result.Kind = "event";
+            result.MachineId = item.MachineId;
+            result.DriverSessionId = item.DriverSessionId;
+            result.Sequence = item.Sequence;
+            result.ExecutionId = item.ExecutionId;
+            result.OccurredAtUtc = item.OccurredAtUtc;
         }
+
         return result;
     }
 
     /// <summary>Recognizes identical payloads across optional-field additions without rewriting the original stored message or hash.</summary>
     public bool HasEquivalentPayload(MessageEnvelope other)
     {
-        if (Kind != other.Kind) return false;
-        if (PayloadHash == other.PayloadHash) return true;
+        if (Kind != other.Kind)
+            return false;
+        if (PayloadHash == other.PayloadHash)
+            return true;
         try
         {
             var type = Kind == "context" ? typeof(MachiningContext) : typeof(MachiningEvent);
@@ -70,6 +80,9 @@ public sealed class MessageEnvelope
             var incoming = JsonSerializer.Serialize(JsonSerializer.Deserialize(other.Payload, type, Json), type, Json);
             return string.Equals(original, incoming, StringComparison.Ordinal);
         }
-        catch (JsonException) { return false; }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 }

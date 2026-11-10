@@ -1,42 +1,30 @@
-VALIDACAO DA SOLUCAO SIMPLIFICADA
+VALIDACAO DA PUBLICACAO E DOCUMENTACAO
 
-A solucao foi reduzida a Contracts, Service e DriverSimulator.
-Os testes foram preservados fora da solucao. A ferramenta e o script de migracao
-local foram retirados; os dados persistentes e a logica de gravacao nao mudaram.
-Compilacao Release da solucao simplificada: zero avisos e zero erros.
-Compilacao separada de MachineIdentity.Checks sem a ferramenta: passou.
-Os resultados abaixo correspondem a validacao funcional do pacote anterior.
+Solucao e projeto MachiningMonitor.Checks compilados sem avisos nem erros.
+Publicacao Windows x64 independente criada, incluindo runtime, FFmpeg, FFprobe,
+licencas e todos os scripts de instalacao com os respetivos auxiliares.
 
-VALIDACAO DO PACOTE
+241 metodos/construtores explicitos C# com sumario XML, incluindo os metodos dos
+projetos de teste e as declaracoes nativas do auxiliar de instalacao.
+23 funcoes locais com comentario Summary. A revisao dos comentarios e formatacao
+foi verificada pela arvore sintatica: os tokens de codigo nao foram alterados.
+As alteracoes funcionais sao a resolucao/empacotamento dos executaveis e os testes.
 
-Compilacao da solucao em Release: sem avisos nem erros.
-Publicacao do servico: documentos e scripts com nomes atuais incluidos.
-
-Testes executados em diretorios temporarios, sem alterar ProgramData real:
-- 164 verificacoes de gravacao, com fontes RTSP sinteticas, MediaMTX e FFmpeg reais.
-- 102 verificacoes de administracao web.
+Resultados em dados temporarios isolados:
+- 168 verificacoes de gravacao, incluindo RTSP/FFmpeg reais e SQL indisponivel.
+- 102 verificacoes da administracao web.
 - 68 verificacoes do DriverSimulator.
-- 19 verificacoes da lista de execucoes recentes.
-- 7 verificacoes de anotacao do inicio de execucao.
-- 217 assercoes gerais de contratos, fila, HTTP e persistencia local.
-- Migracao de identidade, preservacao dos originais, chave protegida, modelos SQL
-  e compilacao do exemplo de integracao do Driver.
-- Sintaxe JavaScript, alteracoes nao guardadas e precedencia das opcoes de gravacao.
-- Limpeza de ficheiros legados: -WhatIf, eliminacao e preservacao de configuracoes,
-  documentos atuais e .git, num exemplo isolado no Windows PowerShell 5.1.
-- Verificacao visual da pagina: opcoes agrupadas a direita, fallback por baixo.
+- 19 verificacoes da lista recente.
+- 7 verificacoes da anotacao do inicio.
+- 217 assercoes gerais de contratos, inbox, HTTP e persistencia.
+- Resolucao dos executaveis inclui teste de mover a publicacao, ignorar o caminho
+  externo antigo e rejeitar uma publicacao sem ffprobe.exe.
+- Teste do EXE independente publicado a arrancar com diretorio de trabalho
+  System32 e dados isolados, mantendo um FFmpegPath externo obsoleto na configuracao.
+- ffmpeg.exe -version e ffprobe.exe -version executados na pasta publicada.
+- Scripts analisados em Windows PowerShell 5.1; preparacao de outro PC e backups
+  de metadados testados com ficheiros ficticios e sem copiar gravacoes.
 
-Cenarios de fallback verificados: camera indisponivel no inicio; camera perdida
-com audio a funcionar durante a captura; falha do audio com politica especifica;
-politica geral de continuidade e interrupcao quando nao restam fontes disponiveis.
-A correcao permite continuar apenas audio durante a captura quando a opcao
-especifica esta ativa, mesmo com a politica geral desativada.
-
-RecordingExecution tem comentarios XML em ingles nos campos, construtor,
-metodos publicos/privados, parametros, retornos e tratamento das falhas.
-Os ficheiros de texto usam CRLF; scripts PowerShell usam UTF-8 com BOM.
-
-Limites: nao foi usado hardware CNC real, nem instalado um servico Windows.
-A integracao com um servidor SQL real nao foi executada; os testes de gravacao
-foram executados com SQL indisponivel, mantendo a persistencia SQLite local.
-As bases, chaves, configuracoes e gravacoes reais do utilizador nao foram alteradas.
+Limites: nenhum servico Windows foi instalado ou reconfigurado no PC real.
+Nao foram alterados ProgramData, certificados, chaves, configuracoes ou gravacoes
+reais do utilizador. A integracao com um servidor SQL real nao foi executada.

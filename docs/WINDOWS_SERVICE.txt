@@ -4,9 +4,12 @@ Machining Monitor - servico Windows e logs
    win-x64 e Self-contained (para Windows x64). Copiar toda a publicacao
    para uma pasta definitiva, por exemplo C:\Services\MachiningMonitor.
    Nao executar em simultaneo a consola e o servico com os mesmos dados.
+   A publicacao inclui Tools\FFmpeg com ffmpeg.exe e ffprobe.exe. Copiar essa
+   pasta tambem; nao e necessario instalar os executaveis em C:\Tools.
 
 2. Confirmar C:\ProgramData\MachiningMonitor\appsettings.Local.json:
-   SQL, Urls/Kestrel, certificado HTTPS e caminhos de FFmpeg e gravacoes.
+   SQL, Urls/Kestrel, certificado HTTPS e pasta das gravacoes. O FFmpeg incluido
+   e resolvido pela pasta do EXE e sobrepoe os caminhos externos antigos.
    launchSettings.json e User Secrets do Visual Studio nao se aplicam
    normalmente ao servico em Production. Nao usar o certificado HTTPS de
    desenvolvimento como configuracao do servico.
@@ -26,6 +29,9 @@ Machining Monitor - servico Windows e logs
    acesso ao SQL e a chave privada do certificado HTTPS.
    A pasta persistente existente pode exigir atribuicao de permissoes a
    conta dedicada. O script nao altera ACLs nem credenciais existentes.
+   Como alternativa, Install-MachiningMonitorHttpsService.ps1 automatiza ACLs,
+   HTTPS, firewall e o direito de logon; usa o FFmpeg da propria publicacao.
+   PUBLICATION.txt explica a publicacao e os scripts incluidos.
    Credenciais protegidas com DPAPI podem precisar de ser reintroduzidas
    ao mudar a conta Windows. Preservar data\keys e web-administration.json.
 

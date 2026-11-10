@@ -1,6 +1,5 @@
 // Module: MachiningContext.cs
 // Defines the complete CNC context snapshot exchanged between the Driver and the ingestion service.
-
 namespace MachiningMonitor.Contracts;
 
 /// <summary>

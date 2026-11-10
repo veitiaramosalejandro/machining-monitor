@@ -1,6 +1,5 @@
 // Module: LocalInbox.cs
 // Implements the exclusive, crash-recoverable SQLite inbox, durable acknowledgments, and delivery state lookup.
-
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
@@ -31,7 +30,6 @@ public sealed class LocalInbox : IDisposable
         capacity = config.MaximumPendingMessages;
         var directory = Path.GetFullPath(config.DataDirectory, AppContext.BaseDirectory);
         Directory.CreateDirectory(directory);
-
         // Only one process may deliver from this inbox. Local storage must not be a network share.
         lease = new FileStream(Path.Combine(directory, "inbox.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         connectionString = new SqliteConnectionStringBuilder
@@ -67,7 +65,11 @@ public sealed class LocalInbox : IDisposable
                 """;
             command.ExecuteNonQuery();
         }
-        catch { lease.Dispose(); throw; }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Opens a local SQLite connection with FULL synchronization so acknowledged commits are flushed durably.</summary>
@@ -82,7 +84,11 @@ public sealed class LocalInbox : IDisposable
             command.ExecuteNonQuery();
             return connection;
         }
-        catch { connection.Dispose(); throw; }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Atomically deduplicates or stores a message before acknowledging it; conflicts and capacity failures leave it unaccepted.</summary>
@@ -105,16 +111,20 @@ public sealed class LocalInbox : IDisposable
                 if (reader.Read())
                 {
                     var original = Read(reader);
-                    if (original.Message.MessageId != message.MessageId || original.Message.Kind != message.Kind ||
-                        !original.Message.HasEquivalentPayload(message) || reader.Read())
+                    if (original.Message.MessageId != message.MessageId || original.Message.Kind != message.Kind || !original.Message.HasEquivalentPayload(message) || reader.Read())
                         throw new IdentityConflictException();
-                    return original with { Duplicate = true };
+                    return original with
+                    {
+                        Duplicate = true
+                    };
                 }
             }
+
             using var count = connection.CreateCommand();
             count.Transaction = transaction;
             count.CommandText = "SELECT COUNT(*) FROM Inbox WHERE State <> 'stored';";
-            if (Convert.ToInt64(count.ExecuteScalar(), CultureInfo.InvariantCulture) >= capacity) throw new InboxFullException();
+            if (Convert.ToInt64(count.ExecuteScalar(), CultureInfo.InvariantCulture) >= capacity)
+                throw new InboxFullException();
             using var insert = connection.CreateCommand();
             insert.Transaction = transaction;
             insert.CommandText = """
@@ -124,7 +134,7 @@ public sealed class LocalInbox : IDisposable
                 """;
             AddIdentity(insert, message);
             insert.Parameters.AddWithValue("$kind", message.Kind);
-            insert.Parameters.AddWithValue("$execution", (object?)message.ExecutionId ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$execution", (object? )message.ExecutionId ?? DBNull.Value);
             insert.Parameters.AddWithValue("$occurred", message.OccurredAtUtc.ToString("O"));
             insert.Parameters.AddWithValue("$received", message.ReceivedAtUtc.ToString("O"));
             insert.Parameters.AddWithValue("$client", message.ClientName);
@@ -134,7 +144,10 @@ public sealed class LocalInbox : IDisposable
             transaction.Commit();
             return new(message, "queued", false);
         }
-        finally { gate.Release(); }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     /// <summary>Looks up a retained receipt by message ID, returning null when the local inbox has no such record.</summary>
@@ -157,25 +170,31 @@ public sealed class LocalInbox : IDisposable
         command.Parameters.AddWithValue("$limit", limit);
         using var reader = command.ExecuteReader();
         var messages = new List<MessageEnvelope>();
-        while (reader.Read()) messages.Add(Read(reader).Message);
+        while (reader.Read())
+            messages.Add(Read(reader).Message);
         return messages;
     }
 
     /// <summary>Feeds local recording independently of SQL connectivity, including already delivered messages.</summary>
     public List<(long Ordinal, MessageEnvelope Message)> ReadAfter(long ordinal, int limit)
     {
-        using var connection = Open(); using var command = connection.CreateCommand();
+        using var connection = Open();
+        using var command = connection.CreateCommand();
         command.CommandText = "SELECT * FROM Inbox WHERE Ordinal > $after ORDER BY Ordinal LIMIT $limit";
-        command.Parameters.AddWithValue("$after", ordinal); command.Parameters.AddWithValue("$limit", limit);
-        using var reader = command.ExecuteReader(); var messages = new List<(long, MessageEnvelope)>();
-        while (reader.Read()) messages.Add((reader.GetInt64(reader.GetOrdinal("Ordinal")), Read(reader).Message));
+        command.Parameters.AddWithValue("$after", ordinal);
+        command.Parameters.AddWithValue("$limit", limit);
+        using var reader = command.ExecuteReader();
+        var messages = new List<(long, MessageEnvelope)>();
+        while (reader.Read())
+            messages.Add((reader.GetInt64(reader.GetOrdinal("Ordinal")), Read(reader).Message));
         return messages;
     }
 
     /// <summary>Marks a retained message stored after SQL confirmation, or blocked after an identity conflict.</summary>
     public void SetState(Guid id, string state)
     {
-        if (state is not ("stored" or "blocked")) throw new ArgumentException("Invalid delivery state.", nameof(state));
+        if (state is not ("stored" or "blocked"))
+            throw new ArgumentException("Invalid delivery state.", nameof(state));
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = "UPDATE Inbox SET State=$state WHERE MessageId=$id;";
@@ -191,10 +210,17 @@ public sealed class LocalInbox : IDisposable
         using var command = connection.CreateCommand();
         var names = machines.Select((_, index) => "$m" + index).ToArray();
         command.CommandText = $"SELECT State,COUNT(*) FROM Inbox WHERE MachineId IN ({string.Join(',', names)}) GROUP BY State;";
-        for (var i = 0; i < machines.Length; i++) command.Parameters.AddWithValue(names[i], machines[i].ToString("D"));
+        for (var i = 0; i < machines.Length; i++)
+            command.Parameters.AddWithValue(names[i], machines[i].ToString("D"));
         using var reader = command.ExecuteReader();
-        var result = new Dictionary<string, long> { ["queued"] = 0, ["stored"] = 0, ["blocked"] = 0 };
-        while (reader.Read()) result[reader.GetString(0)] = reader.GetInt64(1);
+        var result = new Dictionary<string, long>
+        {
+            ["queued"] = 0,
+            ["stored"] = 0,
+            ["blocked"] = 0
+        };
+        while (reader.Read())
+            result[reader.GetString(0)] = reader.GetInt64(1);
         return result;
     }
 
@@ -210,20 +236,16 @@ public sealed class LocalInbox : IDisposable
     /// <summary>Reconstructs the immutable envelope and delivery receipt from the current SQLite result row.</summary>
     private static LocalReceipt Read(SqliteDataReader reader)
     {
-
         // Reads a non-null text column by its database name.
+        // Summary: Reads a required string column from the current SQLite row by its explicit column name.
         string Text(string name) => reader.GetString(reader.GetOrdinal(name));
-        return new(new MessageEnvelope
-        {
-            MessageId = Guid.Parse(Text("MessageId")), Kind = Text("Kind"), MachineId = Guid.Parse(Text("MachineId")),
-            DriverSessionId = Guid.Parse(Text("DriverSessionId")), Sequence = reader.GetInt64(reader.GetOrdinal("Sequence")),
-            ExecutionId = reader.IsDBNull(reader.GetOrdinal("ExecutionId")) ? null : Text("ExecutionId"),
-            OccurredAtUtc = DateTimeOffset.Parse(Text("OccurredAtUtc"), CultureInfo.InvariantCulture),
-            ReceivedAtUtc = DateTimeOffset.Parse(Text("ReceivedAtUtc"), CultureInfo.InvariantCulture),
-            ClientName = Text("ClientName"), PayloadHash = Text("PayloadHash"), Payload = Text("Payload")
-        }, Text("State"), false);
+        return new(new MessageEnvelope { MessageId = Guid.Parse(Text("MessageId")), Kind = Text("Kind"), MachineId = Guid.Parse(Text("MachineId")), DriverSessionId = Guid.Parse(Text("DriverSessionId")), Sequence = reader.GetInt64(reader.GetOrdinal("Sequence")), ExecutionId = reader.IsDBNull(reader.GetOrdinal("ExecutionId")) ? null : Text("ExecutionId"), OccurredAtUtc = DateTimeOffset.Parse(Text("OccurredAtUtc"), CultureInfo.InvariantCulture), ReceivedAtUtc = DateTimeOffset.Parse(Text("ReceivedAtUtc"), CultureInfo.InvariantCulture), ClientName = Text("ClientName"), PayloadHash = Text("PayloadHash"), Payload = Text("Payload") }, Text("State"), false);
     }
 
     /// <summary>Releases the process-exclusive inbox lease and the in-process acceptance gate.</summary>
-    public void Dispose() { lease.Dispose(); gate.Dispose(); }
+    public void Dispose()
+    {
+        lease.Dispose();
+        gate.Dispose();
+    }
 }

@@ -1,6 +1,5 @@
 // Module: ContextRecord.cs
 // Stores complete context fields as SQL columns while common source metadata remains in Messages.
-
 using MachiningMonitor.Contracts;
 
 namespace MachiningMonitor.Service.Persistence;

@@ -1,6 +1,5 @@
 // Module: QualityAssessmentSource.cs
 // Defines whether quality was assessed live, during recording review, or automatically by the system.
-
 using System.Text.Json.Serialization;
 
 namespace MachiningMonitor.Contracts;
@@ -14,8 +13,8 @@ namespace MachiningMonitor.Contracts;
 [JsonConverter(typeof(JsonStringEnumConverter<QualityAssessmentSource>))]
 public enum QualityAssessmentSource
 {
-    Unknown = 0,         // Unspecified assessment source; not valid for a quality assessment.
-    LiveOperator = 1,    // An operator changed the quality rating during machining.
+    Unknown = 0, // Unspecified assessment source; not valid for a quality assessment.
+    LiveOperator = 1, // An operator changed the quality rating during machining.
     RecordingReview = 2, // A reviewer changed the quality rating while analysing a recording.
-    System = 3          // The system changed the quality rating automatically, for example using AI output.
+    System = 3 // The system changed the quality rating automatically, for example using AI output.
 }
