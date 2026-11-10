@@ -22,22 +22,31 @@ public sealed class RecordingExecution
 {
     /// <summary>Uses camelCase JSON properties; enum converters are supplied by the shared contracts.</summary>
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
     /// <summary>Caller-owned HTTP connection settings and authentication; this class does not dispose the client.</summary>
     private readonly HttpClient http;
+
     /// <summary>Immutable snapshot linking the permanent machine, Driver session, context and program execution.</summary>
     private readonly MachiningContext context;
+
     /// <summary>Caller-provided counter shared with every message producer in the same machine/Driver session.</summary>
     private readonly Func<long> nextSequence;
+
     /// <summary>Context serialized once so uncertain deliveries can be retried with identical content.</summary>
     private readonly string contextJson;
+
     /// <summary>Start event cached on the first attempt; null means no start event has been prepared.</summary>
     private string? startJson;
+
     /// <summary>End event cached on the first stop attempt; preparing it prevents restarting this execution.</summary>
     private string? endJson;
+
     /// <summary>True only after the context POST returned success; says nothing about actual media capture.</summary>
     private bool contextAccepted;
+
     /// <summary>Records a start attempt even if its acknowledgment is lost, permitting a subsequent end request.</summary>
     private bool startAttempted;
+
     /// <summary>Fixes normal completion versus abortion for all retries of this execution's end.</summary>
     private bool? abortedEnd;
 
@@ -194,8 +203,10 @@ public sealed class RecordingStatus
 {
     /// <summary>Service lifecycle state, such as starting, recording, stopping, completed, aborted or failed.</summary>
     public string State { get; set; } = "";
+
     /// <summary>Optional diagnostic text, including partial source failures even when completion succeeds.</summary>
     public string? Detail { get; set; }
+
     /// <summary>Recorded duration in seconds reported by the service; this is not the Driver's HTTP wait duration.</summary>
     public double DurationSeconds { get; set; }
 }
