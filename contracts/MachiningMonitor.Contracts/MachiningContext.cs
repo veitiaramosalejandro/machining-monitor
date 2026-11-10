@@ -14,131 +14,131 @@ namespace MachiningMonitor.Contracts;
 public sealed class MachiningContext
 {
     /// <summary>Transport schema identifier expected by the ingestion API. Preserve it when retrying the same message.</summary>
-    public int SchemaVersion { get; init; } = 6;
+    public int SchemaVersion { get; set; } = 6;
 
     /// <summary>Unique identifier of this complete context snapshot. Generate once and preserve it when retrying; events reference this snapshot.</summary>
-    public required Guid ContextId { get; init; }
+    public required Guid ContextId { get; set; }
 
     /// <summary>Permanent, non-empty machine GUID. It may be the GUID used to identify the machine resource in SolidSET. Reuse across programs, Driver sessions and machine renames; never derive it from MachineName.</summary>
-    public required Guid MachineId { get; init; }
+    public required Guid MachineId { get; set; }
 
     /// <summary>Non-empty identifier of the Driver session. Reuse during that session; do not create a new session for each event.</summary>
-    public required Guid DriverSessionId { get; init; }
+    public required Guid DriverSessionId { get; set; }
 
     /// <summary>Positive, monotonically increasing message number within the machine/Driver session, shared by contexts and events. Preserve it on retries.</summary>
-    public required long Sequence { get; init; }
+    public long Sequence { get; set; }
 
     /// <summary>Actual time when the snapshot became valid or the event occurred, with zero UTC offset. Do not replace it with the retry time.</summary>
-    public required DateTimeOffset OccurredAtUtc { get; init; }
+    public required DateTimeOffset OccurredAtUtc { get; set; }
 
     /// <summary>Identifier shared by all messages of one program execution. Required for execution and quality events; null when no execution applies.</summary>
-    public string? ExecutionId { get; init; }
+    public string? ExecutionId { get; set; }
 
     /// <summary>Actual CNC program name at this snapshot; null when unknown. This is a display/context value, not the execution identity.</summary>
-    public string? ProgramName { get; init; }
+    public string? ProgramName { get; set; }
 
     /// <summary>Actual CNC program path, if available; null when unknown. The service does not execute or read this path.</summary>
-    public string? ProgramPath { get; init; }
+    public string? ProgramPath { get; set; }
 
     /// <summary>Human-readable machine name at this snapshot; null when unknown. The name may change while the permanent MachineId remains unchanged.</summary>
-    public string? MachineName { get; init; }
+    public string? MachineName { get; set; }
 
     /// <summary>Operator identifier or name reported by the Driver; null when unknown.</summary>
-    public string? Operator { get; init; }
+    public string? Operator { get; set; }
 
     /// <summary>Work order or job associated with the program; null when unknown.</summary>
-    public string? Work { get; init; }
+    public string? Work { get; set; }
 
     /// <summary>Workpiece reference or part number; null when unknown.</summary>
-    public string? Part { get; init; }
+    public string? Part { get; set; }
 
     /// <summary>Normalized workpiece material category; null when unknown. Other requires PartMaterialDesignation.</summary>
-    public WorkpieceMaterial? PartMaterial { get; init; }
+    public WorkpieceMaterial? PartMaterial { get; set; }
 
     /// <summary>The exact material grade or original workpiece material designation, when available.</summary>
-    public string? PartMaterialDesignation { get; init; }
+    public string? PartMaterialDesignation { get; set; }
 
     /// <summary>Operation name or description supplied by the CNC/Driver; null when unknown.</summary>
-    public string? Operation { get; init; }
+    public string? Operation { get; set; }
 
     /// <summary>The machining strategy associated with this context, such as roughing or finishing.</summary>
-    public string? Strategy { get; init; }
+    public string? Strategy { get; set; }
 
     /// <summary>Actual tool reference or number, such as T01; null when unknown. This is not ToolType.</summary>
-    public string? Tool { get; init; }
+    public string? Tool { get; set; }
 
     /// <summary>Normalized tool geometry/type; null when unknown. Other requires ToolTypeDesignation.</summary>
-    public ToolType? ToolType { get; init; }
+    public ToolType? ToolType { get; set; }
 
     /// <summary>Original or more specific tool type designation; null when unknown; required when ToolType is Other.</summary>
-    public string? ToolTypeDesignation { get; init; }
+    public string? ToolTypeDesignation { get; set; }
 
     /// <summary>Normalized cutting-tool material; null when unknown. Other requires ToolMaterialDesignation.</summary>
-    public ToolMaterial? ToolMaterial { get; init; }
+    public ToolMaterial? ToolMaterial { get; set; }
 
     /// <summary>The cutting material grade or original designation, not the tool coating.</summary>
-    public string? ToolMaterialDesignation { get; init; }
+    public string? ToolMaterialDesignation { get; set; }
 
     /// <summary>Tool height or length reported by the Driver, in millimetres; non-negative when supplied, null when unknown.</summary>
-    public double? ToolHeightMm { get; init; }
+    public double? ToolHeightMm { get; set; }
 
     /// <summary>Tool diameter in millimetres; non-negative when supplied, null when unknown.</summary>
-    public double? ToolDiameterMm { get; init; }
+    public double? ToolDiameterMm { get; set; }
 
     /// <summary>The tool cutting corner radius, in millimetres; null when unknown.</summary>
-    public double? ToolCornerRadiusMm { get; init; }
+    public double? ToolCornerRadiusMm { get; set; }
 
     /// <summary>The number of cutting teeth, flutes, or knives on the tool; null when unknown.</summary>
-    public int? ToolTeethCount { get; init; }
+    public int? ToolTeethCount { get; set; }
 
     /// <summary>The remaining tool use/life percentage, from 0 to 100; null when unknown.</summary>
-    public double? ToolRemainingUsePercent { get; init; }
+    public double? ToolRemainingUsePercent { get; set; }
 
     /// <summary>The accumulated tool usage at program start, in minutes; not elapsed time since recording started.</summary>
-    public double? ToolUsageTimeAtProgramStartMinutes { get; init; }
+    public double? ToolUsageTimeAtProgramStartMinutes { get; set; }
 
     /// <summary>The XY stock allowance, in millimetres; null when unknown.</summary>
-    public double? StockXYMm { get; init; }
+    public double? StockXYMm { get; set; }
 
     /// <summary>The Z stock allowance, in millimetres; null when unknown.</summary>
-    public double? StockZMm { get; init; }
+    public double? StockZMm { get; set; }
 
     /// <summary>The XY machining increment, in millimetres; null when unknown.</summary>
-    public double? IncrementXYMm { get; init; }
+    public double? IncrementXYMm { get; set; }
 
     /// <summary>The Z machining increment, in millimetres; null when unknown.</summary>
-    public double? IncrementZMm { get; init; }
+    public double? IncrementZMm { get; set; }
 
     /// <summary>Programmed spindle speed before override, in revolutions per minute; non-negative when supplied, null when unknown.</summary>
-    public double? ProgrammedSpindleRpm { get; init; }
+    public double? ProgrammedSpindleRpm { get; set; }
 
     /// <summary>Spindle override percentage; 100 means 100 percent. In an event, applies to SpindleAdjusted; null when unknown/not applicable.</summary>
-    public double? SpindleOverridePercent { get; init; }
+    public double? SpindleOverridePercent { get; set; }
 
     /// <summary>The commanded spindle speed after adjustment, in rpm; not measured speed.</summary>
-    public double? AdjustedSpindleRpm { get; init; }
+    public double? AdjustedSpindleRpm { get; set; }
 
     /// <summary>Programmed feed rate before override, in millimetres per minute; non-negative when supplied, null when unknown.</summary>
-    public double? ProgrammedFeedMmPerMin { get; init; }
+    public double? ProgrammedFeedMmPerMin { get; set; }
 
     /// <summary>Feed override percentage; 100 means 100 percent. In an event, applies to FeedAdjusted; null when unknown/not applicable.</summary>
-    public double? FeedOverridePercent { get; init; }
+    public double? FeedOverridePercent { get; set; }
 
     /// <summary>The commanded feed rate after adjustment, in mm/min; not measured feed.</summary>
-    public double? AdjustedFeedMmPerMin { get; init; }
+    public double? AdjustedFeedMmPerMin { get; set; }
 
     /// <summary>The machine-reported actual spindle speed at the snapshot time, in rpm.</summary>
-    public double? ActualSpindleRpm { get; init; }
+    public double? ActualSpindleRpm { get; set; }
 
     /// <summary>The machine-reported actual feed rate at the snapshot time, in mm/min.</summary>
-    public double? ActualFeedMmPerMin { get; init; }
+    public double? ActualFeedMmPerMin { get; set; }
 
     /// <summary>The spindle load/power signal (S Power), as a controller-reported percentage.</summary>
-    public double? SPowerPercent { get; init; }
+    public double? SPowerPercent { get; set; }
 
     /// <summary>The central axis or W channel load/power signal (W Power), as a controller-reported percentage.</summary>
-    public double? WPowerPercent { get; init; }
+    public double? WPowerPercent { get; set; }
 
     /// <summary>Additional Driver context notes; null when absent. Do not include API keys, passwords or other secrets.</summary>
-    public string? Notes { get; init; }
+    public string? Notes { get; set; }
 }
