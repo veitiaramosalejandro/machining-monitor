@@ -2,14 +2,17 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>52.0.0</Version>
+    <Version>54.0.0</Version>
     <UserSecretsId>MachiningMonitor-Service-Development</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <None Remove="Tools/FFmpeg/**/*" />
+    <Content Remove="Tools/FFmpeg/**/*" />
+    <Content Include="Tools/FFmpeg/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../docs/MIGRATION.txt" Link="MIGRATION.txt" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../scripts/Install-MachiningMonitorService.ps1" Link="scripts/Install-MachiningMonitorService.ps1" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../scripts/Uninstall-MachiningMonitorService.ps1" Link="scripts/Uninstall-MachiningMonitorService.ps1" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../scripts/*" Link="scripts/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../docs/WINDOWS_SERVICE.txt" Link="WINDOWS_SERVICE.txt" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../docs/PUBLICATION.txt" Link="PUBLICATION.txt" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="../../contracts/MachiningMonitor.Contracts/MachiningMonitor.Contracts.csproj" />
     <Content Include="../../database/001_CreateMachiningMonitor.sql" Link="database/001_CreateMachiningMonitor.sql" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.12" />
@@ -23,5 +26,8 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
   </ItemGroup>
+  <Target Name="ValidateBundledCaptureTools" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/Tools/FFmpeg/ffmpeg.exe') Or !Exists('$(MSBuildProjectDirectory)/Tools/FFmpeg/ffprobe.exe')" Text="Restore Tools/FFmpeg/ffmpeg.exe and ffprobe.exe from the complete source package before building or publishing." />
+  </Target>
 </Project>
 

@@ -1,6 +1,5 @@
 // Module: Program.cs
 // Runs contract, inbox, real HTTP, and optional isolated SQL integration checks with temporary service processes.
-
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
@@ -30,38 +29,75 @@ internal static class Program
     /// <summary>Counts a successful assertion or fails immediately with the scenario description.</summary>
     private static void Check(bool condition, string description)
     {
-        if (!condition) throw new InvalidOperationException("CHECK FAILED: " + description);
+        if (!condition)
+            throw new InvalidOperationException("CHECK FAILED: " + description);
         assertions++;
     }
 
     /// <summary>Creates a valid typed context fixture with an optional identity or source sequence override.</summary>
     private static MachiningContext Context(long sequence = 1, Guid? id = null) => new()
     {
-        ContextId = id ?? Guid.NewGuid(), MachineId = Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46"), DriverSessionId = Session, Sequence = sequence,
-        OccurredAtUtc = At, ProgramName = "TEST.NC", PartMaterial = WorkpieceMaterial.StainlessSteel,
-        PartMaterialDesignation = "AISI 316L", ToolType = ToolType.EndMill, ToolMaterial = ToolMaterial.CementedCarbide,
-        Strategy = "Roughing", ToolCornerRadiusMm = 0.5, ToolRemainingUsePercent = 80,
-        ToolUsageTimeAtProgramStartMinutes = 125.5, StockXYMm = 0.3, StockZMm = 0.2,
-        IncrementXYMm = 2, IncrementZMm = 0.5, ExecutionId = "test-cycle", ProgramPath = "programs/TEST.NC",
-        MachineName = "Machine 01", Operator = "operator-1", Work = "order-12", Part = "part-1", Operation = "Milling",
-        Tool = "T01", ToolTypeDesignation = "Four-flute end mill", ToolMaterialDesignation = "Carbide grade",
-        ToolHeightMm = 75, ToolDiameterMm = 10, ToolTeethCount = 4,
-        ProgrammedSpindleRpm = 1200, SpindleOverridePercent = 90, AdjustedSpindleRpm = 1080,
-        ProgrammedFeedMmPerMin = 500, FeedOverridePercent = 90, AdjustedFeedMmPerMin = 450,
-        ActualSpindleRpm = 1078, ActualFeedMmPerMin = 448, SPowerPercent = 58, WPowerPercent = 32,
-        Notes = new string('N', 5000)
+        ContextId = id ?? Guid.NewGuid(),
+        MachineId = Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46"),
+        DriverSessionId = Session,
+        Sequence = sequence,
+        OccurredAtUtc = At,
+        ProgramName = "TEST.NC",
+        PartMaterial = WorkpieceMaterial.StainlessSteel,
+        PartMaterialDesignation = "AISI 316L",
+        ToolType = ToolType.EndMill,
+        ToolMaterial = ToolMaterial.CementedCarbide,
+        Strategy = "Roughing",
+        ToolCornerRadiusMm = 0.5,
+        ToolRemainingUsePercent = 80,
+        ToolUsageTimeAtProgramStartMinutes = 125.5,
+        StockXYMm = 0.3,
+        StockZMm = 0.2,
+        IncrementXYMm = 2,
+        IncrementZMm = 0.5,
+        ExecutionId = "test-cycle",
+        ProgramPath = "programs/TEST.NC",
+        MachineName = "Machine 01",
+        Operator = "operator-1",
+        Work = "order-12",
+        Part = "part-1",
+        Operation = "Milling",
+        Tool = "T01",
+        ToolTypeDesignation = "Four-flute end mill",
+        ToolMaterialDesignation = "Carbide grade",
+        ToolHeightMm = 75,
+        ToolDiameterMm = 10,
+        ToolTeethCount = 4,
+        ProgrammedSpindleRpm = 1200,
+        SpindleOverridePercent = 90,
+        AdjustedSpindleRpm = 1080,
+        ProgrammedFeedMmPerMin = 500,
+        FeedOverridePercent = 90,
+        AdjustedFeedMmPerMin = 450,
+        ActualSpindleRpm = 1078,
+        ActualFeedMmPerMin = 448,
+        SPowerPercent = 58,
+        WPowerPercent = 32,
+        Notes = new string ('N', 5000)
     };
 
     /// <summary>Creates an event fixture through JSON serialization, allowing valid or intentionally invalid field combinations.</summary>
-    private static MachiningEvent Event(EventOccurrence occurrence, EventCategory category, params (string, object?)[] fields)
+    private static MachiningEvent Event(EventOccurrence occurrence, EventCategory category, params (string, object? )[] fields)
     {
         var value = new Dictionary<string, object?>
         {
-            ["schemaVersion"] = 6, ["eventId"] = Guid.NewGuid(), ["machineId"] = "78c7a098-fefd-c793-9861-23dd53362c46",
-            ["driverSessionId"] = Session, ["sequence"] = 2, ["occurredAtUtc"] = At,
-            ["executionId"] = "test-cycle", ["category"] = category, ["occurrence"] = occurrence
+            ["schemaVersion"] = 6,
+            ["eventId"] = Guid.NewGuid(),
+            ["machineId"] = "78c7a098-fefd-c793-9861-23dd53362c46",
+            ["driverSessionId"] = Session,
+            ["sequence"] = 2,
+            ["occurredAtUtc"] = At,
+            ["executionId"] = "test-cycle",
+            ["category"] = category,
+            ["occurrence"] = occurrence
         };
-        foreach (var (name, item) in fields) value[name] = item;
+        foreach (var(name, item)in fields)
+            value[name] = item;
         return JsonSerializer.Deserialize<MachiningEvent>(JsonSerializer.Serialize(value, MessageEnvelope.Json), MessageEnvelope.Json)!;
     }
 
@@ -88,7 +124,8 @@ internal static class Program
             }.ConnectionString;
             try
             {
-                if (connection is not null) await CheckSqlAsync(connection);
+                if (connection is not null)
+                    await CheckSqlAsync(connection);
                 await CheckHttpAsync(root, args.FirstOrDefault() ?? FindServiceDll(), connection);
             }
             finally
@@ -96,18 +133,24 @@ internal static class Program
                 if (connection is not null)
                 {
                     var name = new SqlConnectionStringBuilder(connection).InitialCatalog;
-                    if (!name.StartsWith("MachiningMonitor_Test_", StringComparison.Ordinal)) throw new InvalidOperationException("Unsafe test database name.");
+                    if (!name.StartsWith("MachiningMonitor_Test_", StringComparison.Ordinal))
+                        throw new InvalidOperationException("Unsafe test database name.");
                     SqlConnection.ClearAllPools();
                     await using var db = new MonitorDbContext(new DbContextOptionsBuilder<MonitorDbContext>().UseSqlServer(connection).Options);
                     await db.Database.EnsureDeletedAsync();
                 }
             }
+
             Console.WriteLine($"PASS: {assertions} assertions. SQL integration: {(connection is null ? "SKIPPED (set MACHININGMONITOR_TEST_SQL)" : "PASSED in isolated test database")}.");
             return 0;
         }
-        catch (Exception exception) { Console.Error.WriteLine(exception); Console.Error.WriteLine("Check artifacts: " + root); return 1; }
-
-        // Temporary artifacts are retained for diagnostics; only the isolated SQL database is removed.
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine(exception);
+            Console.Error.WriteLine("Check artifacts: " + root);
+            return 1;
+        }
+    // Temporary artifacts are retained for diagnostics; only the isolated SQL database is removed.
     }
 
     /// <summary>Checks occurrence rules, enum values, units, quality sources, and optional tool tooth counts against validation.</summary>
@@ -124,22 +167,48 @@ internal static class Program
         Check(ContractValidator.Validate(Event(EventOccurrence.ActualSpindleSpeedChanged, EventCategory.Adjustment, ("actualSpindleRpm", 100))).Count > 0, "reject mismatched category");
         Check(ContractValidator.Validate(Event(EventOccurrence.MachineStateChanged, EventCategory.MachineState, ("state", MachineState.Unknown))).Count == 0, "explicit unknown machine state");
         Check(ContractValidator.Validate(Event(EventOccurrence.MachineStateChanged, EventCategory.MachineState, ("state", 999))).Count > 0, "reject undefined enum number");
-        Check(ContractValidator.Validate(Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality,
-            ("classification", QualityClassification.Unclassified), ("classificationSource", QualityAssessmentSource.System), ("classifiedAtUtc", At))).Count == 0, "system can clear quality");
-        Check(ContractValidator.Validate(Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality,
-            ("classification", QualityClassification.Acceptable), ("previousClassification", QualityClassification.Acceptable),
-            ("classificationSource", QualityAssessmentSource.LiveOperator), ("classifiedAtUtc", At))).Count > 0, "reject unchanged quality");
+        Check(ContractValidator.Validate(Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality, ("classification", QualityClassification.Unclassified), ("classificationSource", QualityAssessmentSource.System), ("classifiedAtUtc", At))).Count == 0, "system can clear quality");
+        Check(ContractValidator.Validate(Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality, ("classification", QualityClassification.Acceptable), ("previousClassification", QualityClassification.Acceptable), ("classificationSource", QualityAssessmentSource.LiveOperator), ("classifiedAtUtc", At))).Count > 0, "reject unchanged quality");
         Check(ContractValidator.Validate(Event(EventOccurrence.SPowerChanged, EventCategory.Measurement, ("sPowerPercent", 12), ("occurredAtUtc", At.ToOffset(TimeSpan.FromHours(1))))).Count > 0, "UTC offset validation");
-        var missingDesignation = new MachiningContext { ContextId = Guid.NewGuid(), MachineId = Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46"), DriverSessionId = Session, Sequence = 1, OccurredAtUtc = At, PartMaterial = WorkpieceMaterial.Other };
+        var missingDesignation = new MachiningContext
+        {
+            ContextId = Guid.NewGuid(),
+            MachineId = Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46"),
+            DriverSessionId = Session,
+            Sequence = 1,
+            OccurredAtUtc = At,
+            PartMaterial = WorkpieceMaterial.Other
+        };
         Check(ContractValidator.Validate(missingDesignation).ContainsKey("PartMaterialDesignation"), "Other material needs designation");
-        var nonFinite = new MachiningContext { ContextId = Guid.NewGuid(), MachineId = Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46"), DriverSessionId = Session, Sequence = 1, OccurredAtUtc = At, ActualSpindleRpm = double.NaN };
+        var nonFinite = new MachiningContext
+        {
+            ContextId = Guid.NewGuid(),
+            MachineId = Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46"),
+            DriverSessionId = Session,
+            Sequence = 1,
+            OccurredAtUtc = At,
+            ActualSpindleRpm = double.NaN
+        };
         Check(ContractValidator.Validate(nonFinite).Count > 0, "reject non-finite measurements");
-        foreach (var count in new int?[] { null, 1, 4, 0, -1 })
+        foreach (var count in new int? []
+        {
+            null,
+            1,
+            4,
+            0,
+            -1
+        }
+
+        )
         {
             var toolContext = new MachiningContext
             {
-                ContextId = Guid.NewGuid(), MachineId = Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46"), DriverSessionId = Session,
-                Sequence = 1, OccurredAtUtc = At, ToolTeethCount = count
+                ContextId = Guid.NewGuid(),
+                MachineId = Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46"),
+                DriverSessionId = Session,
+                Sequence = 1,
+                OccurredAtUtc = At,
+                ToolTeethCount = count
             };
             Check(ContractValidator.Validate(toolContext).Count == 0 == (count is null or > 0), "tool teeth count validation: " + count);
             var roundTrip = JsonSerializer.Deserialize<MachiningContext>(JsonSerializer.Serialize(toolContext, MessageEnvelope.Json), MessageEnvelope.Json)!;
@@ -156,22 +225,34 @@ internal static class Program
         Check(fields.EnumerateObject().Count() == 27, "27 source MA context fields inventoried");
         foreach (var field in fields.EnumerateObject())
             foreach (var target in field.Value.EnumerateArray())
-                Check(typeof(MachiningContext).GetProperty(target.GetString()!) is not null, "MA context field mapped: " + field.Name);
-
+                Check(typeof(MachiningContext).GetProperty(target.GetString()!)is not null, "MA context field mapped: " + field.Name);
         var sample = Context();
         var json = JsonSerializer.Serialize(sample, MessageEnvelope.Json);
         var restored = JsonSerializer.Deserialize<MachiningContext>(json, MessageEnvelope.Json)!;
-        Check(restored.Strategy == "Roughing" && restored.ToolUsageTimeAtProgramStartMinutes == 125.5,
-            "strategy and minute-based usage survive JSON round trip");
-        Check(restored.StockXYMm == 0.3 && restored.StockZMm == 0.2 && restored.IncrementXYMm == 2 && restored.IncrementZMm == 0.5,
-            "stock and increments preserve millimetre values");
-        Check(restored.ToolCornerRadiusMm == 0.5 && restored.ToolRemainingUsePercent == 80,
-            "tool corner radius and remaining life survive JSON round trip");
+        Check(restored.Strategy == "Roughing" && restored.ToolUsageTimeAtProgramStartMinutes == 125.5, "strategy and minute-based usage survive JSON round trip");
+        Check(restored.StockXYMm == 0.3 && restored.StockZMm == 0.2 && restored.IncrementXYMm == 2 && restored.IncrementZMm == 0.5, "stock and increments preserve millimetre values");
+        Check(restored.ToolCornerRadiusMm == 0.5 && restored.ToolRemainingUsePercent == 80, "tool corner radius and remaining life survive JSON round trip");
         Check(ContractValidator.Validate(sample).Count == 0, "complete MA context is valid");
-        var newNumericFields = new[] { "ToolCornerRadiusMm", "ToolUsageTimeAtProgramStartMinutes", "StockXYMm", "StockZMm", "IncrementXYMm", "IncrementZMm" };
+        var newNumericFields = new[]
+        {
+            "ToolCornerRadiusMm",
+            "ToolUsageTimeAtProgramStartMinutes",
+            "StockXYMm",
+            "StockZMm",
+            "IncrementXYMm",
+            "IncrementZMm"
+        };
         foreach (var field in newNumericFields)
         {
-            foreach (double? value in new double?[] { null, 0, 1.25, -1 })
+            foreach (double? value in new double? []
+            {
+                null,
+                0,
+                1.25,
+                -1
+            }
+
+            )
             {
                 var data = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json, MessageEnvelope.Json)!;
                 var key = JsonNamingPolicy.CamelCase.ConvertName(field);
@@ -180,21 +261,29 @@ internal static class Program
                 Check(ContractValidator.Validate(changed).ContainsKey(field) == (value < 0), "MA non-negative boundary: " + field + " = " + value);
             }
         }
-        foreach (double? value in new double?[] { null, 0, 100, -1, 100.1 })
+
+        foreach (double? value in new double? []
+        {
+            null,
+            0,
+            100,
+            -1,
+            100.1
+        }
+
+        )
         {
             var data = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json, MessageEnvelope.Json)!;
             data["toolRemainingUsePercent"] = JsonSerializer.SerializeToElement(value);
             var changed = JsonSerializer.Deserialize<MachiningContext>(JsonSerializer.Serialize(data), MessageEnvelope.Json)!;
             Check(ContractValidator.Validate(changed).ContainsKey("ToolRemainingUsePercent") == (value is < 0 or > 100), "remaining tool life bounds");
         }
+
         var omitted = Context();
         using var legacyJson = JsonDocument.Parse(JsonSerializer.Serialize(omitted, MessageEnvelope.Json));
-        var older = legacyJson.RootElement.EnumerateObject().Where(p => p.Name != "strategy" &&
-            !newNumericFields.Select(JsonNamingPolicy.CamelCase.ConvertName).Contains(p.Name) && p.Name != "toolRemainingUsePercent")
-            .ToDictionary(p => p.Name, p => p.Value.Clone());
+        var older = legacyJson.RootElement.EnumerateObject().Where(p => p.Name != "strategy" && !newNumericFields.Select(JsonNamingPolicy.CamelCase.ConvertName).Contains(p.Name) && p.Name != "toolRemainingUsePercent").ToDictionary(p => p.Name, p => p.Value.Clone());
         var oldContext = JsonSerializer.Deserialize<MachiningContext>(JsonSerializer.Serialize(older), MessageEnvelope.Json)!;
-        Check(ContractValidator.Validate(oldContext).Count == 0 && oldContext.Strategy is null && oldContext.StockXYMm is null,
-            "older contexts may omit all newly added fields");
+        Check(ContractValidator.Validate(oldContext).Count == 0 && oldContext.Strategy is null && oldContext.StockXYMm is null, "older contexts may omit all newly added fields");
     }
 
     /// <summary>Verifies durable acceptance, concurrent retries, exclusive ownership, capacity, identity conflicts, and restart recovery.</summary>
@@ -207,23 +296,56 @@ internal static class Program
             var receipts = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => inbox.AcceptAsync(message, default)));
             Check(receipts.Count(x => !x.Duplicate) == 1, "concurrent retries accepted exactly once");
             Check(inbox.Pending(10).Count == 1, "one durable pending message");
-            try { using var second = new LocalInbox(options); Check(false, "exclusive inbox lease"); }
-            catch (IOException) { Check(true, "exclusive inbox lease"); }
-            try { await inbox.AcceptAsync(MessageEnvelope.Create(Context(2), "checks"), default); Check(false, "capacity"); }
-            catch (InboxFullException) { Check(true, "capacity limit"); }
-            try { await inbox.AcceptAsync(MessageEnvelope.Create(Context(1), "checks"), default); Check(false, "sequence conflict"); }
-            catch (IdentityConflictException) { Check(true, "source sequence conflict"); }
-            try { await inbox.AcceptAsync(MessageEnvelope.Create(Context(2, message.MessageId), "checks"), default); Check(false, "id conflict"); }
-            catch (IdentityConflictException) { Check(true, "message ID conflict"); }
+            try
+            {
+                using var second = new LocalInbox(options);
+                Check(false, "exclusive inbox lease");
+            }
+            catch (IOException)
+            {
+                Check(true, "exclusive inbox lease");
+            }
+
+            try
+            {
+                await inbox.AcceptAsync(MessageEnvelope.Create(Context(2), "checks"), default);
+                Check(false, "capacity");
+            }
+            catch (InboxFullException)
+            {
+                Check(true, "capacity limit");
+            }
+
+            try
+            {
+                await inbox.AcceptAsync(MessageEnvelope.Create(Context(1), "checks"), default);
+                Check(false, "sequence conflict");
+            }
+            catch (IdentityConflictException)
+            {
+                Check(true, "source sequence conflict");
+            }
+
+            try
+            {
+                await inbox.AcceptAsync(MessageEnvelope.Create(Context(2, message.MessageId), "checks"), default);
+                Check(false, "id conflict");
+            }
+            catch (IdentityConflictException)
+            {
+                Check(true, "message ID conflict");
+            }
+
             inbox.SetState(message.MessageId, "stored");
             await inbox.AcceptAsync(MessageEnvelope.Create(Context(2), "checks"), default);
         }
+
         using var reopened = new LocalInbox(options);
         Check(reopened.Find(message.MessageId)?.State == "stored", "delivery status survives restart");
         Check((await reopened.AcceptAsync(message, default)).Duplicate, "deduplication survives restart");
         Check(reopened.Pending(10).Count == 1, "pending message survives restart");
         using var upgradeInbox = new LocalInbox(Options.Create(new IngestionOptions { DataDirectory = path + "-upgrade" }));
-        var (legacy, current) = LegacyContextRetry();
+        var(legacy, current) = LegacyContextRetry();
         await upgradeInbox.AcceptAsync(legacy, default);
         Check((await upgradeInbox.AcceptAsync(current, default)).Duplicate, "optional field additions preserve local retry identity");
         Check(upgradeInbox.Find(legacy.MessageId)!.Message.Payload == legacy.Payload, "legacy payload is never overwritten on retry");
@@ -234,13 +356,28 @@ internal static class Program
     {
         var context = new MachiningContext
         {
-            ContextId = Guid.NewGuid(), MachineId = Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46"), DriverSessionId = Guid.NewGuid(),
-            Sequence = 1, OccurredAtUtc = At
+            ContextId = Guid.NewGuid(),
+            MachineId = Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46"),
+            DriverSessionId = Guid.NewGuid(),
+            Sequence = 1,
+            OccurredAtUtc = At
         };
         var legacy = MessageEnvelope.Create(context, "checks");
         var current = MessageEnvelope.Create(context, "checks");
         var fields = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(legacy.Payload, MessageEnvelope.Json)!;
-        foreach (var name in new[] { "strategy", "toolCornerRadiusMm", "toolRemainingUsePercent", "toolUsageTimeAtProgramStartMinutes", "stockXYMm", "stockZMm", "incrementXYMm", "incrementZMm" })
+        foreach (var name in new[]
+        {
+            "strategy",
+            "toolCornerRadiusMm",
+            "toolRemainingUsePercent",
+            "toolUsageTimeAtProgramStartMinutes",
+            "stockXYMm",
+            "stockZMm",
+            "incrementXYMm",
+            "incrementZMm"
+        }
+
+        )
             fields.Remove(name);
         legacy.Payload = JsonSerializer.Serialize(fields);
         legacy.PayloadHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(legacy.Payload)));
@@ -250,8 +387,16 @@ internal static class Program
     /// <summary>Selects the contract-specific fields; shared source metadata is stored in Messages and exposed through read views.</summary>
     private static IEnumerable<System.Reflection.PropertyInfo> SpecificContractProperties(Type type)
     {
-        var shared = new[] { "SchemaVersion", "MachineId", "DriverSessionId", "Sequence", "ExecutionId", "OccurredAtUtc",
-            type == typeof(MachiningContext) ? "ContextId" : "EventId" };
+        var shared = new[]
+        {
+            "SchemaVersion",
+            "MachineId",
+            "DriverSessionId",
+            "Sequence",
+            "ExecutionId",
+            "OccurredAtUtc",
+            type == typeof(MachiningContext) ? "ContextId" : "EventId"
+        };
         return type.GetProperties().Where(x => !shared.Contains(x.Name));
     }
 
@@ -259,12 +404,19 @@ internal static class Program
     private static void ValidateSqlColumnCoverage()
     {
         using var db = new DesignTimeDbContextFactory().CreateDbContext([]);
-        foreach (var (contract, entity) in new[] { (typeof(MachiningContext), typeof(ContextRecord)), (typeof(MachiningEvent), typeof(EventRecord)) })
+        foreach (var(contract, entity)in new[]
+        {
+            (typeof(MachiningContext), typeof(ContextRecord)),
+            (typeof(MachiningEvent), typeof(EventRecord))
+        }
+
+        )
         {
             foreach (var field in SpecificContractProperties(contract))
-                Check(db.Model.FindEntityType(entity)!.FindProperty(field.Name) is not null, "SQL column for " + contract.Name + "." + field.Name);
+                Check(db.Model.FindEntityType(entity)!.FindProperty(field.Name)is not null, "SQL column for " + contract.Name + "." + field.Name);
         }
-        Check(db.Model.FindEntityType(typeof(MessageEnvelope))!.FindProperty("SchemaVersion") is not null, "SQL schema version column");
+
+        Check(db.Model.FindEntityType(typeof(MessageEnvelope))!.FindProperty("SchemaVersion")is not null, "SQL schema version column");
         AssertSqlFields(Context(), ContextRecord.FromContract(Context()));
     }
 
@@ -285,26 +437,14 @@ internal static class Program
         var contextMessage = MessageEnvelope.Create(context, "upgrade-checks");
         var events = new[]
         {
-            Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality, ("sequence", 2001),
-                ("classification", QualityClassification.Unclassified), ("previousClassification", QualityClassification.Good),
-                ("classificationSource", QualityAssessmentSource.RecordingReview), ("classifiedAtUtc", At.AddHours(1)),
-                ("classifiedBy", "reviewer-1"), ("message", new string('Q', 5000))),
-            Event(EventOccurrence.MachineStateChanged, EventCategory.MachineState, ("sequence", 2002),
-                ("state", MachineState.Running), ("previousState", MachineState.Idle)),
-            Event(EventOccurrence.SpindleAdjusted, EventCategory.Adjustment, ("sequence", 2003),
-                ("spindleOverridePercent", 90), ("previousSpindleOverridePercent", 100),
-                ("adjustedSpindleRpm", 1080), ("previousAdjustedSpindleRpm", 1200)),
-            Event(EventOccurrence.FeedAdjusted, EventCategory.Adjustment, ("sequence", 2004),
-                ("feedOverridePercent", 90), ("previousFeedOverridePercent", 100),
-                ("adjustedFeedMmPerMin", 450), ("previousAdjustedFeedMmPerMin", 500)),
-            Event(EventOccurrence.ActualSpindleSpeedChanged, EventCategory.Measurement, ("sequence", 2005),
-                ("actualSpindleRpm", 1078), ("previousActualSpindleRpm", 1198)),
-            Event(EventOccurrence.ActualFeedRateChanged, EventCategory.Measurement, ("sequence", 2006),
-                ("actualFeedMmPerMin", 448), ("previousActualFeedMmPerMin", 498)),
-            Event(EventOccurrence.SPowerChanged, EventCategory.Measurement, ("sequence", 2007),
-                ("sPowerPercent", 125), ("previousSPowerPercent", 100)),
-            Event(EventOccurrence.WPowerChanged, EventCategory.Measurement, ("sequence", 2008),
-                ("wPowerPercent", 32), ("previousWPowerPercent", 0)),
+            Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality, ("sequence", 2001), ("classification", QualityClassification.Unclassified), ("previousClassification", QualityClassification.Good), ("classificationSource", QualityAssessmentSource.RecordingReview), ("classifiedAtUtc", At.AddHours(1)), ("classifiedBy", "reviewer-1"), ("message", new string ('Q', 5000))),
+            Event(EventOccurrence.MachineStateChanged, EventCategory.MachineState, ("sequence", 2002), ("state", MachineState.Running), ("previousState", MachineState.Idle)),
+            Event(EventOccurrence.SpindleAdjusted, EventCategory.Adjustment, ("sequence", 2003), ("spindleOverridePercent", 90), ("previousSpindleOverridePercent", 100), ("adjustedSpindleRpm", 1080), ("previousAdjustedSpindleRpm", 1200)),
+            Event(EventOccurrence.FeedAdjusted, EventCategory.Adjustment, ("sequence", 2004), ("feedOverridePercent", 90), ("previousFeedOverridePercent", 100), ("adjustedFeedMmPerMin", 450), ("previousAdjustedFeedMmPerMin", 500)),
+            Event(EventOccurrence.ActualSpindleSpeedChanged, EventCategory.Measurement, ("sequence", 2005), ("actualSpindleRpm", 1078), ("previousActualSpindleRpm", 1198)),
+            Event(EventOccurrence.ActualFeedRateChanged, EventCategory.Measurement, ("sequence", 2006), ("actualFeedMmPerMin", 448), ("previousActualFeedMmPerMin", 498)),
+            Event(EventOccurrence.SPowerChanged, EventCategory.Measurement, ("sequence", 2007), ("sPowerPercent", 125), ("previousSPowerPercent", 100)),
+            Event(EventOccurrence.WPowerChanged, EventCategory.Measurement, ("sequence", 2008), ("wPowerPercent", 32), ("previousWPowerPercent", 0)),
             Event(EventOccurrence.AlarmRaised, EventCategory.Alarm, ("sequence", 2009), ("code", "ALARM-1"), ("message", "Test alarm"))
         };
         await using (var sql = new SqlConnection(connection))
@@ -317,7 +457,9 @@ internal static class Program
                 await SeedLegacyMessageAsync(sql, MessageEnvelope.Create(item, "upgrade-checks"), EventRecord.FromContract(item));
             }
         }
-        await using (var upgrade = new MonitorDbContext(options)) await upgrade.Database.MigrateAsync();
+
+        await using (var upgrade = new MonitorDbContext(options))
+            await upgrade.Database.MigrateAsync();
         await using var db = new MonitorDbContext(options);
         AssertSqlFields(context, await db.Contexts.AsNoTracking().SingleAsync(x => x.MessageId == context.ContextId));
         Check((await db.Messages.SingleAsync(x => x.MessageId == context.ContextId)).Payload == contextMessage.Payload, "upgrade preserves original JSON");
@@ -329,6 +471,7 @@ internal static class Program
             await AssertViewFieldsAsync(sql, context);
             await AssertViewFieldsAsync(sql, events[0]);
         }
+
         var count = await db.Messages.CountAsync();
         await db.Database.MigrateAsync();
         await db.Database.MigrateAsync();
@@ -339,14 +482,55 @@ internal static class Program
     /// <summary>Inserts a committed message using only the columns present in the original deployed schema.</summary>
     private static async Task SeedLegacyMessageAsync(SqlConnection connection, MessageEnvelope message, object projection)
     {
-        var messageColumns = new[] { "MessageId", "Kind", "MachineId", "DriverSessionId", "Sequence", "ExecutionId", "OccurredAtUtc", "ReceivedAtUtc", "ClientName", "PayloadHash", "Payload" };
-        var rowColumns = projection is ContextRecord
-            ? new[] { "MessageId", "ProgramName", "Part", "Tool", "PartMaterial", "ToolType", "ToolMaterial" }
-            : new[] { "MessageId", "ContextId", "Category", "Occurrence", "State", "Classification", "ClassificationSource", "ActualSpindleRpm", "ActualFeedMmPerMin", "SPowerPercent", "WPowerPercent" };
+        var messageColumns = new[]
+        {
+            "MessageId",
+            "Kind",
+            "MachineId",
+            "DriverSessionId",
+            "Sequence",
+            "ExecutionId",
+            "OccurredAtUtc",
+            "ReceivedAtUtc",
+            "ClientName",
+            "PayloadHash",
+            "Payload"
+        };
+        var rowColumns = projection is ContextRecord ? new[]
+        {
+            "MessageId",
+            "ProgramName",
+            "Part",
+            "Tool",
+            "PartMaterial",
+            "ToolType",
+            "ToolMaterial"
+        }
+
+        : new[]
+        {
+            "MessageId",
+            "ContextId",
+            "Category",
+            "Occurrence",
+            "State",
+            "Classification",
+            "ClassificationSource",
+            "ActualSpindleRpm",
+            "ActualFeedMmPerMin",
+            "SPowerPercent",
+            "WPowerPercent"
+        };
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        foreach (var (prefix, value, columns) in new[] { ("m", (object)message, messageColumns), ("r", projection, rowColumns) })
+        foreach (var(prefix, value, columns)in new[]
+        {
+            ("m", (object)message, messageColumns),
+            ("r", projection, rowColumns)
+        }
+
+        )
         {
             foreach (var name in columns)
             {
@@ -354,9 +538,9 @@ internal static class Program
                 command.Parameters.AddWithValue("@" + prefix + name, cell is Enum enumeration ? Convert.ToInt32(enumeration) : cell ?? DBNull.Value);
             }
         }
+
         var table = projection is ContextRecord ? "Contexts" : "Events";
-        command.CommandText = $"INSERT INTO ma.Messages ({string.Join(',', messageColumns.Select(x => $"[{x}]"))}) VALUES ({string.Join(',', messageColumns.Select(x => "@m" + x))});" +
-            $"INSERT INTO ma.[{table}] ({string.Join(',', rowColumns.Select(x => $"[{x}]"))}) VALUES ({string.Join(',', rowColumns.Select(x => "@r" + x))});";
+        command.CommandText = $"INSERT INTO ma.Messages ({string.Join(',', messageColumns.Select(x => $"[{x}]"))}) VALUES ({string.Join(',', messageColumns.Select(x => "@m" + x))});" + $"INSERT INTO ma.[{table}] ({string.Join(',', rowColumns.Select(x => $"[{x}]"))}) VALUES ({string.Join(',', rowColumns.Select(x => "@r" + x))});";
         await command.ExecuteNonQueryAsync();
         await transaction.CommitAsync();
     }
@@ -369,8 +553,12 @@ internal static class Program
         await sql.OpenAsync();
         foreach (var batch in Regex.Split(script, @"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase))
         {
-            if (string.IsNullOrWhiteSpace(batch)) continue;
-            using var command = new SqlCommand(batch, sql) { CommandTimeout = 60 };
+            if (string.IsNullOrWhiteSpace(batch))
+                continue;
+            using var command = new SqlCommand(batch, sql)
+            {
+                CommandTimeout = 60
+            };
             await command.ExecuteNonQueryAsync();
         }
     }
@@ -388,9 +576,11 @@ internal static class Program
         foreach (var field in contract.GetType().GetProperties())
         {
             var expected = field.GetValue(contract);
-            if (expected is Enum enumeration) expected = Convert.ToInt32(enumeration);
+            if (expected is Enum enumeration)
+                expected = Convert.ToInt32(enumeration);
             var actual = reader[field.Name];
-            if (actual == DBNull.Value) actual = null;
+            if (actual == DBNull.Value)
+                actual = null;
             Check(Equals(actual, expected), "read view field: " + field.Name);
         }
     }
@@ -400,14 +590,19 @@ internal static class Program
     {
         var fresh = new SqlConnectionStringBuilder(connection);
         fresh.InitialCatalog += "_Fresh";
-        if (!Regex.IsMatch(fresh.InitialCatalog, @"^MachiningMonitor_Test_[a-zA-Z0-9_]+$")) throw new InvalidOperationException("Unsafe database name.");
-        var master = new SqlConnectionStringBuilder(connection) { InitialCatalog = "master" };
+        if (!Regex.IsMatch(fresh.InitialCatalog, @"^MachiningMonitor_Test_[a-zA-Z0-9_]+$"))
+            throw new InvalidOperationException("Unsafe database name.");
+        var master = new SqlConnectionStringBuilder(connection)
+        {
+            InitialCatalog = "master"
+        };
         await using (var sql = new SqlConnection(master.ConnectionString))
         {
             await sql.OpenAsync();
             using var command = new SqlCommand($"CREATE DATABASE [{fresh.InitialCatalog}]", sql);
             await command.ExecuteNonQueryAsync();
         }
+
         var options = new DbContextOptionsBuilder<MonitorDbContext>().UseSqlServer(fresh.ConnectionString).Options;
         try
         {
@@ -422,8 +617,16 @@ internal static class Program
             await using var sql = new SqlConnection(fresh.ConnectionString);
             await sql.OpenAsync();
             await AssertViewFieldsAsync(sql, context);
-            try { await RunSqlScriptAsync(fresh.ConnectionString, "001_CreateMachiningMonitor.sql"); Check(false, "creation requires an empty database"); }
-            catch (SqlException exception) when (exception.Number == 50000) { Check(true, "creation script rejects a populated database before modifying it"); }
+            try
+            {
+                await RunSqlScriptAsync(fresh.ConnectionString, "001_CreateMachiningMonitor.sql");
+                Check(false, "creation requires an empty database");
+            }
+            catch (SqlException exception)when (exception.Number == 50000)
+            {
+                Check(true, "creation script rejects a populated database before modifying it");
+            }
+
             Check(await db.Messages.CountAsync() == 1, "re-execution preserves existing data");
         }
         finally
@@ -440,7 +643,8 @@ internal static class Program
         await CheckSchemaUpgradeAsync(connection);
         await CheckFreshSqlScriptAsync(connection);
         var options = new DbContextOptionsBuilder<MonitorDbContext>().UseSqlServer(connection).Options;
-        await using (var db = new MonitorDbContext(options)) await db.Database.MigrateAsync();
+        await using (var db = new MonitorDbContext(options))
+            await db.Database.MigrateAsync();
         await using var baseline = new MonitorDbContext(options);
         var originalMessageCount = await baseline.Messages.CountAsync();
         var originalContextCount = await baseline.Contexts.CountAsync();
@@ -457,16 +661,22 @@ internal static class Program
         Check(await verify.Contexts.CountAsync() == originalContextCount + 1 && await verify.Events.CountAsync() == originalEventCount + 1, "atomic SQL projections");
         Check((await verify.Events.SingleAsync(x => x.MessageId == item.MessageId)).SPowerPercent == 125, "SQL preserves power measurement");
         Check((await verify.Messages.SingleAsync(x => x.MessageId == context.MessageId)).Payload == context.Payload, "full context payload preserved");
-        AssertSqlFields(JsonSerializer.Deserialize<MachiningContext>(context.Payload, MessageEnvelope.Json)!,
-            await verify.Contexts.AsNoTracking().SingleAsync(x => x.MessageId == context.MessageId));
-        try { await store.StoreAsync(MessageEnvelope.Create(Context(), "checks"), default); Check(false, "SQL sequence conflict"); }
-        catch (IdentityConflictException) { Check(true, "SQL identity conflict"); }
-        var (legacy, current) = LegacyContextRetry();
+        AssertSqlFields(JsonSerializer.Deserialize<MachiningContext>(context.Payload, MessageEnvelope.Json)!, await verify.Contexts.AsNoTracking().SingleAsync(x => x.MessageId == context.MessageId));
+        try
+        {
+            await store.StoreAsync(MessageEnvelope.Create(Context(), "checks"), default);
+            Check(false, "SQL sequence conflict");
+        }
+        catch (IdentityConflictException)
+        {
+            Check(true, "SQL identity conflict");
+        }
+
+        var(legacy, current) = LegacyContextRetry();
         await store.StoreAsync(legacy, default);
         await store.StoreAsync(current, default);
         Check(await verify.Messages.CountAsync(x => x.MessageId == legacy.MessageId) == 1, "optional field additions preserve SQL retry identity");
-        Check((await verify.Messages.AsNoTracking().SingleAsync(x => x.MessageId == legacy.MessageId)).Payload == legacy.Payload,
-            "SQL retains the original legacy context payload");
+        Check((await verify.Messages.AsNoTracking().SingleAsync(x => x.MessageId == legacy.MessageId)).Payload == legacy.Payload, "SQL retains the original legacy context payload");
     }
 
     /// <summary>Exercises real HTTP authentication, validation, receipts, outage acceptance, process restart, and optional SQL recovery.</summary>
@@ -475,57 +685,89 @@ internal static class Program
         var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var otherKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var data = Path.Combine(root, "http-inbox");
-        var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port; listener.Stop();
-        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}"), Timeout = TimeSpan.FromSeconds(20) };
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        using var http = new HttpClient
+        {
+            BaseAddress = new Uri($"http://127.0.0.1:{port}"),
+            Timeout = TimeSpan.FromSeconds(20)
+        };
         var queued = MessageEnvelope.Create(Context(11), "checks");
         using (var process = StartService(dll, data, port, key, otherKey, ""))
         {
             try
             {
-            await WaitForService(http, process);
-            using (var noKey = await http.GetAsync("/api/v6/messages/" + queued.MessageId)) Check(noKey.StatusCode == HttpStatusCode.Unauthorized, "HTTP authentication");
-            http.DefaultRequestHeaders.Add("X-Api-Key", key);
-            using (var response = await http.PostAsync("/api/v6/contexts", Body(queued.Payload))) Check(response.StatusCode == HttpStatusCode.Accepted, "HTTP acknowledges local persistence during SQL outage");
-            using (var response = await http.PostAsync("/api/v6/contexts", Body(queued.Payload)))
-                Check(response.StatusCode == HttpStatusCode.Accepted && (await response.Content.ReadAsStringAsync()).Contains("\"duplicate\":true", StringComparison.Ordinal), "HTTP duplicate acknowledgment");
-            var conflict = MessageEnvelope.Create(Context(12, queued.MessageId), "checks");
-            using (var response = await http.PostAsync("/api/v6/contexts", Body(conflict.Payload))) Check(response.StatusCode == HttpStatusCode.Conflict, "HTTP conflicting ID");
-            using (var response = await http.PostAsync("/api/v6/events", Body("{}"))) Check(response.StatusCode == HttpStatusCode.BadRequest, "HTTP missing required fields");
-            using (var response = await http.PostAsync("/api/v6/contexts", Body(queued.Payload.TrimEnd('}') + ",\"misspelledField\":1}"))) Check(response.StatusCode == HttpStatusCode.BadRequest, "HTTP rejects unknown properties");
-            var systemEvent = Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality, ("sequence", 13),
-                ("classification", QualityClassification.Acceptable), ("classificationSource", QualityAssessmentSource.System), ("classifiedAtUtc", At));
-            using (var response = await http.PostAsJsonAsync("/api/v6/events", systemEvent, MessageEnvelope.Json)) Check(response.StatusCode == HttpStatusCode.Forbidden, "quality source authorization");
-            var wrongMachine = queued.Payload.Replace("78c7a098-fefd-c793-9861-23dd53362c46", "edca5c4b-a479-2486-8d92-2d6b5ae79817", StringComparison.Ordinal);
-            using (var response = await http.PostAsync("/api/v6/contexts", Body(wrongMachine))) Check(response.StatusCode == HttpStatusCode.Forbidden, "machine authorization");
-            using (var response = await http.GetAsync("/openapi/v1.json")) Check(response.IsSuccessStatusCode && (await response.Content.ReadAsStringAsync()).Contains("/api/v6/events", StringComparison.Ordinal), "OpenAPI generation");
-            using (var response = await http.GetAsync("/docs")) Check(response.IsSuccessStatusCode, "interactive development documentation");
-            using (var response = await http.GetAsync("/health/ready")) Check(response.StatusCode == HttpStatusCode.ServiceUnavailable, "SQL outage is visible in readiness");
-            http.DefaultRequestHeaders.Remove("X-Api-Key"); http.DefaultRequestHeaders.Add("X-Api-Key", otherKey);
-            using (var response = await http.GetAsync("/api/v6/messages/" + queued.MessageId)) Check(response.StatusCode == HttpStatusCode.NotFound, "receipt isolation by machine");
-            var authorizedAi = Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality, ("machineId", "edca5c4b-a479-2486-8d92-2d6b5ae79817"), ("sequence", 14),
-                ("classification", QualityClassification.VeryPoor), ("classificationSource", QualityAssessmentSource.System), ("classifiedAtUtc", At));
-            using (var response = await http.PostAsJsonAsync("/api/v6/events", authorizedAi, MessageEnvelope.Json)) Check(response.StatusCode == HttpStatusCode.Accepted, "authorized AI classification event");
-            process.Kill(entireProcessTree: true); await process.WaitForExitAsync();
+                await WaitForService(http, process);
+                using (var noKey = await http.GetAsync("/api/v6/messages/" + queued.MessageId))
+                    Check(noKey.StatusCode == HttpStatusCode.Unauthorized, "HTTP authentication");
+                http.DefaultRequestHeaders.Add("X-Api-Key", key);
+                using (var response = await http.PostAsync("/api/v6/contexts", Body(queued.Payload)))
+                    Check(response.StatusCode == HttpStatusCode.Accepted, "HTTP acknowledges local persistence during SQL outage");
+                using (var response = await http.PostAsync("/api/v6/contexts", Body(queued.Payload)))
+                    Check(response.StatusCode == HttpStatusCode.Accepted && (await response.Content.ReadAsStringAsync()).Contains("\"duplicate\":true", StringComparison.Ordinal), "HTTP duplicate acknowledgment");
+                var conflict = MessageEnvelope.Create(Context(12, queued.MessageId), "checks");
+                using (var response = await http.PostAsync("/api/v6/contexts", Body(conflict.Payload)))
+                    Check(response.StatusCode == HttpStatusCode.Conflict, "HTTP conflicting ID");
+                using (var response = await http.PostAsync("/api/v6/events", Body("{}")))
+                    Check(response.StatusCode == HttpStatusCode.BadRequest, "HTTP missing required fields");
+                using (var response = await http.PostAsync("/api/v6/contexts", Body(queued.Payload.TrimEnd('}') + ",\"misspelledField\":1}")))
+                    Check(response.StatusCode == HttpStatusCode.BadRequest, "HTTP rejects unknown properties");
+                var systemEvent = Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality, ("sequence", 13), ("classification", QualityClassification.Acceptable), ("classificationSource", QualityAssessmentSource.System), ("classifiedAtUtc", At));
+                using (var response = await http.PostAsJsonAsync("/api/v6/events", systemEvent, MessageEnvelope.Json))
+                    Check(response.StatusCode == HttpStatusCode.Forbidden, "quality source authorization");
+                var wrongMachine = queued.Payload.Replace("78c7a098-fefd-c793-9861-23dd53362c46", "edca5c4b-a479-2486-8d92-2d6b5ae79817", StringComparison.Ordinal);
+                using (var response = await http.PostAsync("/api/v6/contexts", Body(wrongMachine)))
+                    Check(response.StatusCode == HttpStatusCode.Forbidden, "machine authorization");
+                using (var response = await http.GetAsync("/openapi/v1.json"))
+                    Check(response.IsSuccessStatusCode && (await response.Content.ReadAsStringAsync()).Contains("/api/v6/events", StringComparison.Ordinal), "OpenAPI generation");
+                using (var response = await http.GetAsync("/docs"))
+                    Check(response.IsSuccessStatusCode, "interactive development documentation");
+                using (var response = await http.GetAsync("/health/ready"))
+                    Check(response.StatusCode == HttpStatusCode.ServiceUnavailable, "SQL outage is visible in readiness");
+                http.DefaultRequestHeaders.Remove("X-Api-Key");
+                http.DefaultRequestHeaders.Add("X-Api-Key", otherKey);
+                using (var response = await http.GetAsync("/api/v6/messages/" + queued.MessageId))
+                    Check(response.StatusCode == HttpStatusCode.NotFound, "receipt isolation by machine");
+                var authorizedAi = Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality, ("machineId", "edca5c4b-a479-2486-8d92-2d6b5ae79817"), ("sequence", 14), ("classification", QualityClassification.VeryPoor), ("classificationSource", QualityAssessmentSource.System), ("classifiedAtUtc", At));
+                using (var response = await http.PostAsJsonAsync("/api/v6/events", authorizedAi, MessageEnvelope.Json))
+                    Check(response.StatusCode == HttpStatusCode.Accepted, "authorized AI classification event");
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
             }
-            finally { if (!process.HasExited) process.Kill(entireProcessTree: true); await process.WaitForExitAsync(); }
+            finally
+            {
+                if (!process.HasExited)
+                    process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+            }
         }
-        http.DefaultRequestHeaders.Remove("X-Api-Key"); http.DefaultRequestHeaders.Add("X-Api-Key", key);
+
+        http.DefaultRequestHeaders.Remove("X-Api-Key");
+        http.DefaultRequestHeaders.Add("X-Api-Key", key);
         using (var process = StartService(dll, data, port, key, otherKey, sql ?? ""))
         {
             try
             {
                 await WaitForService(http, process);
-                using (var response = await http.GetAsync("/api/v6/messages/" + queued.MessageId)) Check(response.IsSuccessStatusCode, "HTTP receipt survives process termination");
+                using (var response = await http.GetAsync("/api/v6/messages/" + queued.MessageId))
+                    Check(response.IsSuccessStatusCode, "HTTP receipt survives process termination");
                 if (sql is not null)
                 {
                     var delivered = false;
                     for (var i = 0; i < 60; i++)
                     {
                         var receipt = await http.GetFromJsonAsync<JsonElement>("/api/v6/messages/" + queued.MessageId);
-                        if (receipt.GetProperty("status").GetString() == "stored") { delivered = true; break; }
+                        if (receipt.GetProperty("status").GetString() == "stored")
+                        {
+                            delivered = true;
+                            break;
+                        }
+
                         await Task.Delay(500);
                     }
+
                     Check(delivered, "automatic SQL delivery after restart and reconnection");
                     using var response = await http.PostAsync("/api/v6/contexts", Body(queued.Payload));
                     Check(response.StatusCode == HttpStatusCode.OK, "stored retry returns HTTP 200");
@@ -533,7 +775,12 @@ internal static class Program
                     Check(await verify.Messages.CountAsync(x => x.MessageId == queued.MessageId) == 1, "exactly one SQL message after reconnect");
                 }
             }
-            finally { if (!process.HasExited) process.Kill(entireProcessTree: true); await process.WaitForExitAsync(); }
+            finally
+            {
+                if (!process.HasExited)
+                    process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+            }
         }
     }
 
@@ -543,7 +790,13 @@ internal static class Program
     /// <summary>Starts a hidden, isolated development service with temporary machine scopes, keys, inbox, port, and diagnostic logs.</summary>
     private static Process StartService(string dll, string data, int port, string key, string otherKey, string sql)
     {
-        var info = new ProcessStartInfo("dotnet") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        var info = new ProcessStartInfo("dotnet")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
         info.ArgumentList.Add(dll);
         info.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         info.Environment["DOTNET_ENVIRONMENT"] = "Development";
@@ -553,7 +806,13 @@ internal static class Program
         Directory.CreateDirectory(data + "-settings");
         info.Environment["MACHININGMONITOR_HOME"] = data + "-settings";
         info.Environment["Ingestion__DeliveryIntervalSeconds"] = "1";
-        foreach (var (index, name, apiKey, machine, source) in new[] { (0, "checks", key, "78c7a098-fefd-c793-9861-23dd53362c46", "LiveOperator"), (1, "ai-checks", otherKey, "edca5c4b-a479-2486-8d92-2d6b5ae79817", "System") })
+        foreach (var(index, name, apiKey, machine, source)in new[]
+        {
+            (0, "checks", key, "78c7a098-fefd-c793-9861-23dd53362c46", "LiveOperator"),
+            (1, "ai-checks", otherKey, "edca5c4b-a479-2486-8d92-2d6b5ae79817", "System")
+        }
+
+        )
         {
             var prefix = $"Security__Clients__{index}__";
             info.Environment[prefix + "Name"] = name;
@@ -561,12 +820,24 @@ internal static class Program
             info.Environment[prefix + "MachineIds__0"] = machine;
             info.Environment[prefix + "QualitySources__0"] = source;
         }
+
         var process = Process.Start(info)!;
         var logs = new StringBuilder();
         var logPath = data + ".log";
-        process.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (logs) File.AppendAllText(logPath, e.Data + Environment.NewLine); };
-        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (logs) File.AppendAllText(logPath, e.Data + Environment.NewLine); };
-        process.BeginOutputReadLine(); process.BeginErrorReadLine();
+        process.OutputDataReceived += (_, e) =>
+        {
+            if (e.Data is not null)
+                lock (logs)
+                    File.AppendAllText(logPath, e.Data + Environment.NewLine);
+        };
+        process.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data is not null)
+                lock (logs)
+                    File.AppendAllText(logPath, e.Data + Environment.NewLine);
+        };
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
         return process;
     }
 
@@ -575,11 +846,21 @@ internal static class Program
     {
         for (var i = 0; i < 100; i++)
         {
-            if (process.HasExited) throw new InvalidOperationException("Service exited before HTTP startup.");
-            try { using var response = await http.GetAsync("/health/live"); if (response.IsSuccessStatusCode) return; }
-            catch (HttpRequestException) { }
+            if (process.HasExited)
+                throw new InvalidOperationException("Service exited before HTTP startup.");
+            try
+            {
+                using var response = await http.GetAsync("/health/live");
+                if (response.IsSuccessStatusCode)
+                    return;
+            }
+            catch (HttpRequestException)
+            {
+            }
+
             await Task.Delay(100);
         }
+
         throw new TimeoutException("Service HTTP startup timed out.");
     }
 
@@ -590,16 +871,17 @@ internal static class Program
         while (directory is not null)
         {
             var path = Path.Combine(directory.FullName, "service", "MachiningMonitor.Service", "bin", "Debug", "net10.0", "MachiningMonitor.Service.dll");
-            if (File.Exists(path)) return path;
+            if (File.Exists(path))
+                return path;
             directory = directory.Parent;
         }
+
         throw new FileNotFoundException("Build the service and pass its DLL path as the first argument.");
     }
 
     /// <summary>Supplies independent SQL contexts using the isolated test database options.</summary>
     private sealed class TestFactory(DbContextOptions<MonitorDbContext> options) : IDbContextFactory<MonitorDbContext>
     {
-
         /// <summary>Creates a fresh SQL context so each storage operation has its own change tracker and connection lifetime.</summary>
         public MonitorDbContext CreateDbContext() => new(options);
     }

@@ -4,6 +4,10 @@ Aplicação de aquisição de eventos CNC e gravação automática de câmaras/�
 com página de configuração e DriverSimulator. Pode ser executada pela consola
 do Visual Studio ou como serviço Windows.
 
+O serviço inclui FFmpeg e FFprobe em `Tools/FFmpeg`, copiados automaticamente
+para a compilação e publicação. Não é necessário manter `C:\Tools\FFmpeg\bin`.
+Ver `docs/PUBLICATION.txt` e `docs/READING_CODE.txt` para publicar e acompanhar o código.
+
 Abrir `MachiningMonitor.slnx` e escolher `MachiningMonitor.Service` como projeto
 de arranque. Para abrir também o simulador, usar **Depurar → Iniciar nova instância**
 no projeto `DriverSimulator`, mantendo a consola do serviço em execução.

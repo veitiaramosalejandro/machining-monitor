@@ -1,0 +1,80 @@
+PUBLICACAO COM FFMPEG INCLUIDO
+
+A solucao inclui os executaveis estaticos ffmpeg.exe e ffprobe.exe em:
+  service\MachiningMonitor.Service\Tools\FFmpeg
+
+O Visual Studio e dotnet publish copiam essa pasta para a publicacao:
+  MachiningMonitor.Service.exe
+  Tools\FFmpeg\ffmpeg.exe
+  Tools\FFmpeg\ffprobe.exe
+  Tools\FFmpeg\FFmpeg-LICENSE.txt
+  Tools\FFmpeg\FFmpeg-README.txt
+  scripts\...
+
+Nao e necessario instalar FFmpeg, alterar o PATH ou manter C:\Tools\FFmpeg\bin.
+Os ficheiros de licenca e a origem da distribuicao acompanham os executaveis.
+Nao eliminar a pasta Tools ao copiar a publicacao para o servidor.
+
+PUBLICAR
+No projeto MachiningMonitor.Service, Publicar > Pasta > Release > win-x64 >
+Self-contained / Independente. Manter Single file e Trimming desativados.
+Alternativamente, executar scripts/Publish-MachiningMonitor.ps1 com a raiz da
+solucao e uma pasta de saida nova fora dela. O SDK precisa de acesso aos pacotes
+NuGet na primeira publicacao para esse runtime; o destino nao necessita do SDK.
+
+O projeto verifica a presenca dos dois executaveis antes de compilar/publicar.
+Tools/FFmpeg deve continuar no repositorio ou ser restaurado a partir do pacote
+completo antes da compilacao. O .gitignore nao exclui esta pasta Tools.
+
+COMO O SERVICO RESOLVE O EXECUTAVEL
+Recording.UseBundledFFmpeg e true por omissao. RecordingTools.Configure resolve
+Tools/FFmpeg a partir de AppContext.BaseDirectory, nao da pasta de trabalho do
+servico Windows. Uma configuracao antiga FFmpegPath em ProgramData, por exemplo
+C:\Tools\FFmpeg\bin\ffmpeg.exe, e ignorada enquanto esse modo estiver ativo.
+Nao e necessario apagar as configuracoes, chaves ou bases de dados existentes.
+
+Uma instalacao externa so e usada deliberadamente com UseBundledFFmpeg=false e
+FFmpegPath explicito. Essa alternativa e para ambientes geridos/testes; nao e
+necessaria na instalacao Windows normal.
+
+ATUALIZAR UM SERVICO EXISTENTE
+1. Terminar a gravacao e parar: Stop-Service MachiningMonitor.
+2. Publicar o projeto e copiar TODO o resultado para a pasta instalada.
+3. Manter C:\ProgramData\MachiningMonitor, a conta do servico e o certificado.
+4. Iniciar: Start-Service MachiningMonitor.
+5. Testar a disponibilidade e um inicio/fim de gravacao pelo DriverSimulator.
+
+Se o caminho instalado continuar igual, nao reinstalar nem recriar certificado.
+Nao se inicia em simultaneo a consola do Visual Studio com os mesmos dados.
+
+INSTALAR NOUTRO PC
+Copiar a publicacao completa e preparar os dados da maquina conforme MIGRATION.txt
+e WINDOWS_SERVICE.txt. Os executaveis de captura ja viajam com o servico.
+Os scripts de HTTPS agora tambem sao incluidos na publicacao, com os auxiliares.
+New-MachiningMonitorCertificate cria o certificado no destino. O instalador
+Install-MachiningMonitorHttpsService deixa de exigir FFmpegPath externo; usa
+automaticamente a pasta Tools/FFmpeg da instalacao. O parametro antigo continua
+aceite para compatibilidade, mas um caminho externo e ignorado nesse instalador.
+
+A copia da publicacao nao substitui a configuracao de HTTPS, a confianca nos
+clientes, as permissoes e a reintroducao de segredos quando muda a conta/PC.
+O certificado autoassinado e criado no destino e a sua parte publica e distribuida
+pelos clientes. O emissor RTSP de audio permanece um componente independente.
+
+EXEMPLO DE PRIMEIRA INSTALACAO HTTPS
+Executar na pasta scripts publicada, como administrador. Criar o certificado
+com New-MachiningMonitorCertificate.ps1 e usar o manifesto resultante:
+
+$p = @{
+  ServiceCredential = (Get-Credential)
+  ExistingDataOwner = 'DOMINIO\conta-original'
+  CertificateManifest = 'C:\Temp\MM-certificado\certificate.json'
+  RecordingsDirectory = 'D:\_PMM\Gravações em bruto PMM'
+  MachineId = '98e5b9ba-dec0-4726-b36e-c7dcfb9f1fb9'
+}
+.\Install-MachiningMonitorHttpsService.ps1 @p -WhatIf
+.\Install-MachiningMonitorHttpsService.ps1 @p -Start
+
+No novo PC, Prepare-NewComputer.ps1 deve preparar a copia para a conta de destino;
+nesse caso omitir ExistingDataOwner. Reintroduzir segredos das fontes e reativar
+a gravacao apos instalar. O GUID e os hashes dos Drivers mantem-se.

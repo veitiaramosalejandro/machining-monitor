@@ -1,6 +1,5 @@
 // Module: Configuration.cs
 // Defines inbox operation settings and the authorized application, machine, and quality-source configuration.
-
 using MachiningMonitor.Contracts;
 
 namespace MachiningMonitor.Service;
