@@ -69,6 +69,31 @@ public sealed class RecordingJournal
         return connection;
     }
 
+    /// <summary>Moves machine-scoped history to the replacement identity while retaining recording folders and raw event provenance.</summary>
+    public void ChangeIdentity(Guid source, Guid destination, Action commit)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        foreach (var table in new[] { "Executions", "HiddenRecentExecutions", "Contexts", "RecordingMessages", "RecordingNotifications" })
+        {
+            using var check = connection.CreateCommand();
+            check.Transaction = transaction;
+            check.CommandText = $"SELECT COUNT(*) FROM {table} WHERE Machine=$destination";
+            check.Parameters.AddWithValue("$destination", destination.ToString("D"));
+            if ((long)check.ExecuteScalar()! > 0) throw new ArgumentException("O MachineId de destino ainda tem histórico associado a outra máquina.");
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = table == "Executions"
+                ? "UPDATE Executions SET Machine=$destination, Payload=json_set(Payload, '$.MachineId', $destination) WHERE Machine=$source"
+                : $"UPDATE {table} SET Machine=$destination WHERE Machine=$source";
+            command.Parameters.AddWithValue("$source", source.ToString("D"));
+            command.Parameters.AddWithValue("$destination", destination.ToString("D"));
+            command.ExecuteNonQuery();
+        }
+        commit();
+        transaction.Commit();
+    }
+
     public long Cursor
     {
         get

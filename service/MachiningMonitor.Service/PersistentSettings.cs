@@ -2,6 +2,8 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace MachiningMonitor.Service;
 // Machine-specific settings and durable state live outside the deployed solution.
@@ -12,7 +14,15 @@ public static class PersistentSettings
     /// <summary>Loads machine-wide settings independently of the published executable and the Visual Studio working directory.</summary>
     public static void Configure(ConfigurationManager configuration)
     {
-        // Preserve the first effective settings once, then make the persistent file authoritative for later starts.
+        // Development User Secrets may contain obsolete example clients such as CNC-01.
+        // They are not installation settings and must never be copied into a new persistent store.
+        // Remove their JSON source before reading the effective initial settings; explicit local
+        // files and environment settings remain supported, and existing persistent data stays authoritative.
+        foreach (var source in configuration.Sources.OfType<Microsoft.Extensions.Configuration.Json.JsonConfigurationSource>()
+            .Where(source => string.Equals(Path.GetFileName(source.Path), "secrets.json", StringComparison.OrdinalIgnoreCase)).ToArray())
+            configuration.Sources.Remove(source);
+
+        // Preserve the first effective installation settings once, then make the persistent file authoritative for later starts.
         var directory = new DirectoryInfo(Root);
         if (!directory.Exists)
         {
@@ -39,7 +49,7 @@ public static class PersistentSettings
         var data = Path.Combine(Root, "data");
         if (!File.Exists(file))
         {
-            // Read the previous effective settings, including development User Secrets.
+            // Read explicit installation settings, excluding unrelated development User Secrets.
             // Do not export unrelated environment variables or command-line values.
             var snapshot = new JsonObject();
             foreach (var section in new[]
@@ -76,6 +86,41 @@ public static class PersistentSettings
 
             snapshot["Ingestion"] ??= new JsonObject();
             snapshot["Ingestion"]!["DataDirectory"] = data;
+            if (!configuration.GetSection("Security:Clients").GetChildren().Any())
+            {
+                // A clean installation needs a valid administrator before it can import a machine through the page.
+                // The plaintext bootstrap key is never logged; only authorized Windows operators can read its local file.
+                var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+                var security = snapshot["Security"] as JsonObject ?? new JsonObject();
+                foreach (var property in security.ToArray().Where(p => p.Key.Equals("Clients", StringComparison.OrdinalIgnoreCase)))
+                    security.Remove(property.Key);
+                security["Clients"] = new JsonArray(new JsonObject { ["Name"] = "InitialAdministrator", ["CanConfigureRecording"] = true, ["KeySha256"] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))), ["MachineIds"] = new JsonArray(), ["QualitySources"] = new JsonArray() });
+                snapshot["Security"] = security;
+                var keyFile = Path.Combine(Root, "initial-access-key.txt");
+                using (File.Create(keyFile))
+                {
+                }
+
+                if (OperatingSystem.IsWindows())
+                {
+                    // Protect the file itself even if an operator previously created an empty data directory with broad ACLs.
+                    var keyAcl = new FileSecurity();
+                    keyAcl.SetAccessRuleProtection(true, false);
+                    foreach (var sid in new[]
+                    {
+                        WindowsIdentity.GetCurrent().User!,
+                        new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+                        new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null)
+                    }
+
+                    )
+                        keyAcl.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, AccessControlType.Allow));
+                    FileSystemAclExtensions.SetAccessControl(new FileInfo(keyFile), keyAcl);
+                }
+
+                File.WriteAllText(keyFile, key);
+            }
+
             var temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllText(temporary, snapshot.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             File.Move(temporary, file, overwrite: false);

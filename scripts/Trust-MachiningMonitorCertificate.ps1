@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess)]
-param([Parameter(Mandatory)][string]$CertificatePath, [Parameter(Mandatory)][string]$ExpectedThumbprint)
+param([string]$CertificatePath = 'C:\MachiningMonitor\Certificate\MachiningMonitor.cer', [Parameter(Mandatory)][string]$ExpectedThumbprint)
 . "$PSScriptRoot\Common.ps1"
 $path = (Resolve-Path -LiteralPath $CertificatePath).Path
 if ([IO.Path]::GetExtension($path) -ne '.cer') { throw 'Forneca apenas o ficheiro publico .cer, nao um PFX.' }

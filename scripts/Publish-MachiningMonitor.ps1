@@ -14,5 +14,5 @@ if ($PSCmdlet.ShouldProcess($output, 'Publicar servico independente win-x64')) {
         & dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:PublishTrimmed=false -o $output
         if ($LASTEXITCODE -ne 0) { throw 'A publicacao falhou.' }
     } finally { Pop-Location }
-    Write-Host "Copie TODO o conteudo de $output para C:\Services\MachiningMonitor no destino."
+    Write-Host "Copie TODO o conteudo de $output para C:\MachiningMonitor\Service no destino."
 }

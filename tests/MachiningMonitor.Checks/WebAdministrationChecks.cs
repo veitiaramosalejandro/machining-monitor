@@ -335,6 +335,7 @@ internal static class WebAdministrationChecks
             emptyList = await admin.GetFromJsonAsync<JsonElement>("/api/recording/machines");
             Check(emptyList.GetProperty("machines").GetArrayLength() == 0, "deleted inherited machine does not return after restart");
             Check((await driver.PostAsJsonAsync("/api/v6/events", Event(Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46")))).StatusCode == HttpStatusCode.Forbidden, "legacy scope stays revoked after restart");
+            Check((await admin.PostAsJsonAsync("/api/recording/deleted-machine/78c7a098-fefd-c793-9861-23dd53362c46/release", new { confirm = true })).IsSuccessStatusCode, "deleted inherited identifier explicitly released before reuse");
             var recreated = await admin.PostAsJsonAsync("/api/recording/machines", new { machineName = "Test machine", machineId = "78c7a098-fefd-c793-9861-23dd53362c46" });
             Check(recreated.IsSuccessStatusCode, "deleted inherited identifier can be recreated as managed machine");
             Check((await driver.PostAsJsonAsync("/api/v6/events", Event(Guid.Parse("78c7a098-fefd-c793-9861-23dd53362c46")))).StatusCode == HttpStatusCode.Forbidden, "recreation never restores old legacy Driver grant");

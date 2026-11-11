@@ -227,10 +227,10 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
         }
 
         // Serialize this durable reservation against removal of the machine from administrator permissions.
-        if (!administration.ReserveStart(item.MachineId, () => journal.Save(execution)))
+        if (!administration.ReserveStart(item.MachineId, () => journal.Save(execution), () => !config.Enabled || configurations.Read(item.MachineId).Enabled))
         {
             execution.State = "disabled";
-            execution.Detail = "Machine removed from the service.";
+            execution.Detail = "Máquina removida ou gravação desativada antes do arranque.";
             journal.Save(execution);
             return;
         }

@@ -1,30 +1,34 @@
-VALIDACAO DA PUBLICACAO E DOCUMENTACAO
+INTEGRACAO DO MACHININGCONTEXT FORNECIDO PELA EQUIPA
 
-Solucao e projeto MachiningMonitor.Checks compilados sem avisos nem erros.
-Publicacao Windows x64 independente criada, incluindo runtime, FFmpeg, FFprobe,
-licencas e todos os scripts de instalacao com os respetivos auxiliares.
+MachiningContext.cs foi copiado sem alterar o conteudo do ficheiro fornecido.
+Compilacao Release da solucao: zero avisos e zero erros.
+Teste focado: setters alteraveis, serializacao/deserializacao e validacao de
+Sequence positivo passaram. A remocao de required nao remove a validacao HTTP.
+Os resultados de regressao abaixo correspondem ao pacote anterior.
 
-241 metodos/construtores explicitos C# com sumario XML, incluindo os metodos dos
-projetos de teste e as declaracoes nativas do auxiliar de instalacao.
-23 funcoes locais com comentario Summary. A revisao dos comentarios e formatacao
-foi verificada pela arvore sintatica: os tokens de codigo nao foram alterados.
-As alteracoes funcionais sao a resolucao/empacotamento dos executaveis e os testes.
+VALIDACAO DA CONFIGURACAO PORTATIL E PRIMEIRO ARRANQUE
 
-Resultados em dados temporarios isolados:
-- 168 verificacoes de gravacao, incluindo RTSP/FFmpeg reais e SQL indisponivel.
-- 102 verificacoes da administracao web.
+Compilacao da solucao e dos testes sem avisos nem erros.
+42 verificacoes reais de HTTP e persistencia para primeiro arranque e transferencia:
+- Preparacao de dados sem copiar ProgramData e sem criar chaves DPAPI no instalador.
+- Arranque direto em producao sem pasta persistente anterior.
+- Chave administrativa inicial local, nao incluida em logs ou exportacoes.
+- Exportacao sem passwords, hashes, chaves, credenciais em URLs ou preferencias.
+- Preservacao do GUID, camaras, sincronizacao, ganhos e preferencias nao secretas.
+- Pre-visualizacao sem gravacao; nova maquina; confirmacao e revisao para substituir.
+- Nova chave do Driver, rejeicao da chave anterior e bloqueio de importacao ativa.
+- Rollback do ficheiro de configuracao se a persistencia da autorizacao falhar.
+
+Regressao funcional:
+- 168 verificacoes de gravacao com RTSP e FFmpeg reais, com SQL indisponivel.
+- 102 verificacoes de administracao web.
 - 68 verificacoes do DriverSimulator.
-- 19 verificacoes da lista recente.
-- 7 verificacoes da anotacao do inicio.
-- 217 assercoes gerais de contratos, inbox, HTTP e persistencia.
-- Resolucao dos executaveis inclui teste de mover a publicacao, ignorar o caminho
-  externo antigo e rejeitar uma publicacao sem ffprobe.exe.
-- Teste do EXE independente publicado a arrancar com diretorio de trabalho
-  System32 e dados isolados, mantendo um FFmpegPath externo obsoleto na configuracao.
-- ffmpeg.exe -version e ffprobe.exe -version executados na pasta publicada.
-- Scripts analisados em Windows PowerShell 5.1; preparacao de outro PC e backups
-  de metadados testados com ficheiros ficticios e sem copiar gravacoes.
+- 19 verificacoes da lista recente e 7 de anotacoes de inicio.
+- 217 assercoes gerais de contratos, fila e persistencia.
+- JavaScript: alteracoes nao guardadas, exportacao apenas dos dados guardados,
+  cancelamento, tamanho/JSON invalidos, confirmacao e apresentacao da nova chave.
+- Revisao visual das opcoes e do dialogo de importacao numa pagina de teste isolada.
 
-Limites: nenhum servico Windows foi instalado ou reconfigurado no PC real.
-Nao foram alterados ProgramData, certificados, chaves, configuracoes ou gravacoes
-reais do utilizador. A integracao com um servidor SQL real nao foi executada.
+252 metodos/construtores C# com sumario XML. Funcoes locais documentadas.
+Nao foi instalado um servico Windows nem alterado ProgramData real do utilizador.
+Nao foram criados ou removidos certificados reais. SQL real nao foi utilizado.

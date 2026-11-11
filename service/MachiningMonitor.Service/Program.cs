@@ -13,14 +13,22 @@ using MachiningMonitor.Service.Recording;
 
 var initializeDatabase = args.Contains("--initialize-database", StringComparer.Ordinal);
 var writeSqlScript = args.Contains("--write-sql-script", StringComparer.Ordinal);
-var hostArgs = args.Where(x => x is not ("--initialize-database" or "--write-sql-script")).ToArray();
-var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = hostArgs, ContentRootPath = AppContext.BaseDirectory });
+var prepareLocalData = args.Contains("--prepare-local-data", StringComparer.Ordinal);
+var hostArgs = args.Where(x => x is not ("--initialize-database" or "--write-sql-script" or "--prepare-local-data")).ToArray();
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = hostArgs, ContentRootPath = AppContext.BaseDirectory, EnvironmentName = prepareLocalData ? Environments.Production : null });
 // A service may have a different working directory from the executable directory.
 builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.Local.json"), optional: true).AddEnvironmentVariables();
 if (!writeSqlScript)
     PersistentSettings.Configure(builder.Configuration);
 if (!writeSqlScript)
     MachineIdentityUpgrade.Validate(builder.Configuration);
+if (prepareLocalData)
+{
+    // The installer prepares settings without starting workers or creating a DPAPI key ring under the installer account.
+    Console.WriteLine("Local data prepared: " + PersistentSettings.Root);
+    return;
+}
+
 builder.Services.AddWindowsService(options => options.ServiceName = "MachiningMonitor");
 builder.Services.AddSystemd();
 builder.Logging.ClearProviders();

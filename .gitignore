@@ -6,3 +6,5 @@
 data/
 **/appsettings.Local.json
 **/*.user
+tests/
+LEIA-ME_v*.txt

@@ -302,6 +302,68 @@ public sealed class RecordingConfigurationStore
         }
     }
 
+    /// <summary>Replaces portable settings without merging old secrets and restores the original file if grant persistence fails.</summary>
+    public MachineRecordingConfiguration Import(Guid machine, MachineRecordingConfiguration config, long? expectedRevision, Action commitGrant)
+    {
+        lock (gate)
+        {
+            var path = FileName(machine);
+            var original = File.Exists(path) ? File.ReadAllText(path) : null;
+            var old = Read(machine);
+            if (expectedRevision.HasValue && old.Revision != expectedRevision.Value)
+                throw new ConfigurationConflictException();
+            var imported = RecordingConfigurationTransfer.Prepare(RecordingConfigurationTransfer.Export(machine, config));
+            imported.Revision = old.Revision + 1;
+            AtomicFile.Write(path, JsonSerializer.Serialize(imported, Json));
+            try
+            {
+                commitGrant();
+            }
+            catch
+            {
+                if (original is null)
+                    File.Delete(path);
+                else
+                    AtomicFile.Write(path, original);
+                throw;
+            }
+
+            return Read(machine);
+        }
+    }
+
+    /// <summary>Copies protected source settings to a new identity, rolling back if administration persistence fails.</summary>
+    public void ChangeIdentity(Guid source, Guid destination, Action commit, MachineRecordingConfiguration? draft = null)
+    {
+        lock (gate)
+        {
+            var target = FileName(destination);
+            if (File.Exists(target)) throw new ArgumentException("Já existem dados de configuração para este MachineId.");
+            var old = Read(source, true);
+            var config = draft is null ? old : JsonSerializer.Deserialize<MachineRecordingConfiguration>(JsonSerializer.Serialize(draft, Json), Json)!;
+            if (config.Revision != old.Revision) throw new ConfigurationConflictException();
+            config.Validate();
+            if (draft is not null) MergePasswords(config, old);
+            config.Revision++;
+            Transform(config, value => protector.Protect(value));
+            AtomicFile.Write(target, JsonSerializer.Serialize(config, Json));
+            var sourcePath = FileName(source);
+            var original = File.Exists(sourcePath) ? File.ReadAllText(sourcePath) : null;
+            try
+            {
+                // Release the former ID only after its settings and history have moved.
+                if (original is not null) File.Delete(sourcePath);
+                commit();
+            }
+            catch
+            {
+                if (original is not null) AtomicFile.Write(sourcePath, original);
+                File.Delete(target);
+                throw;
+            }
+        }
+    }
+
     /// <summary>Combines a validated unsaved draft with retained endpoint passwords for a temporary availability check.</summary>
     public MachineRecordingConfiguration ForSourceCheck(Guid machine, MachineRecordingConfiguration draft)
     {

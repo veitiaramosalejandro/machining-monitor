@@ -99,6 +99,50 @@ public static class RecordingEndpoints
                 return Results.Problem(statusCode: 403, title: "Permissão de configuração necessária.");
             return Results.Ok(store.Read(machine));
         });
+        app.MapGet("/api/recording/configuration-export/{machine}", (Guid machine, HttpContext http, RecordingConfigurationStore store) =>
+        {
+            if (!Authorized(http, machine))
+                return Results.StatusCode(403);
+            return Results.Ok(RecordingConfigurationTransfer.Export(machine, store.Read(machine)));
+        });
+        app.MapPost("/api/recording/configuration-export/{machine}", (Guid machine, MachineRecordingConfiguration draft, HttpContext http) =>
+        {
+            if (!Authorized(http, machine)) return Results.StatusCode(403);
+            try { draft.Validate(); return Results.Ok(RecordingConfigurationTransfer.Export(machine, draft)); }
+            catch (ArgumentException error) { return Results.Problem(statusCode: 400, title: error.Message); }
+        });
+        app.MapPost("/api/recording/configuration-import/preview", (RecordingConfigurationFile file, HttpContext http, RecordingConfigurationStore store) =>
+        {
+            var client = ApiSecurity.Client(http);
+            if (!client.CanConfigureRecording)
+                return Results.StatusCode(403);
+            try
+            {
+                var draft = RecordingConfigurationTransfer.Prepare(file);
+                var exists = client.MachineIds.Contains(file.MachineId);
+                if (exists) draft.MachineName = store.Read(file.MachineId).MachineName;
+                return Results.Ok(new { machineId = file.MachineId, machineName = draft.MachineName, exists, revision = exists ? (long? )store.Read(file.MachineId).Revision : null, recordingsDirectory = draft.RecordingsDirectory, cameraCount = draft.Cameras.Count, audioProfileCount = draft.AudioRtspProfiles.Count });
+            }
+            catch (Exception error)when (error is ArgumentException or System.Text.Json.JsonException or UriFormatException)
+            {
+                return Results.Problem(statusCode: 400, title: "O ficheiro de configuração é inválido ou incompatível.");
+            }
+        });
+        app.MapPost("/api/recording/configuration-import", (RecordingConfigurationImport request, HttpContext http, WebAdministration administration, RecordingConfigurationStore store, RecordingJournal journal) =>
+        {
+            try
+            {
+                return administration.ImportConfiguration(http, request, store, journal);
+            }
+            catch (ConfigurationConflictException)
+            {
+                return Results.Problem(statusCode: 409, title: "A configuração mudou. Reveja a importação antes de substituir.");
+            }
+            catch (Exception error)when (error is ArgumentException or System.Text.Json.JsonException or UriFormatException)
+            {
+                return Results.Problem(statusCode: 400, title: "O ficheiro de configuração é inválido ou incompatível.");
+            }
+        });
         app.MapPost("/api/recording/check-sources/{machine}", async (Guid machine, MachineRecordingConfiguration config, HttpContext http, RecordingConfigurationStore store, RecordingJournal journal, Microsoft.Extensions.Options.IOptions<RecordingOptions> options, CancellationToken token) =>
         {
             if (!Authorized(http, machine))
