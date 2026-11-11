@@ -2,16 +2,17 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory)][System.Management.Automation.PSCredential]$ServiceCredential,
-    [Parameter(Mandatory)][string]$CertificateManifest,
+    [string]$CertificateManifest = 'C:\MachiningMonitor\Certificate\certificate.json',
     [string]$FFmpegPath,
-    [Parameter(Mandatory)][string]$RecordingsDirectory,
-    [Parameter(Mandatory)][Guid]$MachineId,
-    [string]$InstallDirectory = 'C:\Services\MachiningMonitor',
+    [string]$RecordingsDirectory,
+    [Guid]$MachineId,
+    [string]$InstallDirectory = 'C:\MachiningMonitor\Service',
     [string]$DataHome = 'C:\ProgramData\MachiningMonitor',
     [string]$ExistingDataOwner,
     [ValidateRange(1,65535)][int]$Port = 7243,
     [string[]]$RemoteAddress = @('LocalSubnet'),
     [switch]$ConfigureOnly,
+    [switch]$InitialSetup,
     [switch]$Start
 )
 . "$PSScriptRoot\Common.ps1"
@@ -22,11 +23,17 @@ if ($FFmpegPath -and [IO.Path]::GetFullPath($FFmpegPath) -ne $bundled) {
 }
 $FFmpegPath = $bundled
 $homePath = Get-FullDirectory $DataHome
+if (-not $RecordingsDirectory) {
+    if ($InitialSetup) { $RecordingsDirectory = 'C:\MachiningMonitor\Recordings' }
+    else { throw 'Indique -RecordingsDirectory para a maquina existente, ou -InitialSetup para uma instalacao nova.' }
+}
 $recordings = Get-FullDirectory $RecordingsDirectory
 $data = Get-FullDirectory (Join-Path $homePath 'data')
 $exe = Join-Path $install 'MachiningMonitor.Service.exe'
 $settingsPath = Join-Path $homePath 'appsettings.Local.json'
-foreach ($file in @($exe, $settingsPath, $FFmpegPath, $CertificateManifest)) {
+$bootstrapNeeded = -not (Test-Path -LiteralPath $settingsPath)
+if ($bootstrapNeeded -and -not $InitialSetup) { throw 'ProgramData nao existe. Numa instalacao nova use -InitialSetup, sem copiar dados de outro PC.' }
+foreach ($file in @($exe, $FFmpegPath, $CertificateManifest)) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Ficheiro em falta: $file" }
 }
 if ([IO.Path]::GetFileName($FFmpegPath) -ne 'ffmpeg.exe') { throw 'Indique o caminho completo de ffmpeg.exe.' }
@@ -41,13 +48,19 @@ if ($existing) {
     if (-not $ConfigureOnly) { throw 'O servico ja existe. Para reconfigurar HTTPS, pare-o e use -ConfigureOnly.' }
     if ($existing.PathName -notin @($exe, ('"' + $exe + '"')) -or (Resolve-AccountSid $existing.StartName).Value -ne $sid.Value) { throw 'Caminho ou conta diferentes do servico existente.' }
 } elseif ($ConfigureOnly) { throw '-ConfigureOnly exige um servico ja instalado.' }
-$settings = Read-Json $settingsPath
-if ($MachineId -eq [Guid]::Empty) { throw 'MachineId nao pode ser vazio.' }
-$hasher = [Security.Cryptography.SHA256]::Create()
-try { $configName = ([BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($MachineId.ToString('D'))))).Replace('-','') + '.json' } finally { $hasher.Dispose() }
-$configPath = Join-Path (Get-FullDirectory (Join-Path $data 'recording-config')) $configName
-if (-not (Test-Path -LiteralPath $configPath)) { throw 'Configuracao da maquina nao encontrada. Confirme MachineId e a copia de ProgramData.' }
-$machineConfig = Read-Json $configPath
+$settings = $(if ($bootstrapNeeded) { [pscustomobject]@{ Ingestion=[pscustomobject]@{DataDirectory=$data}; Recording=[pscustomobject]@{} } } else { Read-Json $settingsPath })
+$machineConfig = $null
+if ($InitialSetup) {
+    $configDirectory = Join-Path $data 'recording-config'
+    if ((Test-Path -LiteralPath $configDirectory) -and @(Get-ChildItem -LiteralPath $configDirectory -Filter '*.json' -File).Count -gt 0) { throw '-InitialSetup destina-se a uma instalacao sem maquinas configuradas.' }
+} else {
+    if ($MachineId -eq [Guid]::Empty) { throw 'MachineId nao pode ser vazio.' }
+    $hasher = [Security.Cryptography.SHA256]::Create()
+    try { $configName = ([BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($MachineId.ToString('D'))))).Replace('-','') + '.json' } finally { $hasher.Dispose() }
+    $configPath = Join-Path (Get-FullDirectory (Join-Path $data 'recording-config')) $configName
+    if (-not (Test-Path -LiteralPath $configPath)) { throw 'Configuracao da maquina nao encontrada. Confirme MachineId ou use -InitialSetup para importar pela pagina numa instalacao nova.' }
+    $machineConfig = Read-Json $configPath
+}
 if ($settings.Ingestion.DataDirectory -and [IO.Path]::GetFullPath($settings.Ingestion.DataDirectory) -ne $data) { throw 'Ingestion.DataDirectory deve apontar para DataHome\data. Ajuste a copia primeiro.' }
 $identityPath = Join-Path $homePath 'deployment-identity.json'
 if (Test-Path -LiteralPath $identityPath) {
@@ -77,7 +90,16 @@ foreach ($variable in 'MACHININGMONITOR_HOME','ASPNETCORE_URLS','DOTNET_URLS','A
 if ($homePath -ne [IO.Path]::GetFullPath((Join-Path $env:ProgramData 'MachiningMonitor'))) { throw 'Este instalador usa a pasta padrao ProgramData\MachiningMonitor.' }
 if ($PSCmdlet.ShouldProcess($exe, ('Configurar HTTPS, permissoes, firewall e servico como ' + $account))) {
     Assert-Administrator
-    $backup = Backup-Metadata $homePath
+    if ($bootstrapNeeded) {
+        # Prepare only host settings; the real Windows service account will create its own DPAPI key ring at startup.
+        $previousHome = $env:MACHININGMONITOR_HOME
+        try {
+            $env:MACHININGMONITOR_HOME = $homePath
+            & $exe --prepare-local-data
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $settingsPath)) { throw 'Falhou a criacao dos dados locais iniciais.' }
+        } finally { $env:MACHININGMONITOR_HOME = $previousHome }
+        $settings = Read-Json $settingsPath
+    }
     New-Item -ItemType Directory -Path $recordings -Force | Out-Null
     # Only these configuration fields change; SQL, API hashes and other settings are retained.
     Set-Field $settings.Ingestion 'DataDirectory' $data
@@ -88,9 +110,11 @@ if ($PSCmdlet.ShouldProcess($exe, ('Configurar HTTPS, permissoes, firewall e ser
     } } }
     $settings.PSObject.Properties.Remove('Urls')
     Write-Json $settingsPath $settings
-    Set-Field $machineConfig 'RecordingsDirectory' $recordings
-    Set-Field $machineConfig 'Revision' ([long]$machineConfig.Revision + 1)
-    Write-Json $configPath $machineConfig
+    if ($machineConfig) {
+        Set-Field $machineConfig 'RecordingsDirectory' $recordings
+        Set-Field $machineConfig 'Revision' ([long]$machineConfig.Revision + 1)
+        Write-Json $configPath $machineConfig
+    }
     Grant-Directory $install $sid 'ReadAndExecute'
     Grant-Directory $homePath $sid 'Modify'
     Grant-Directory $recordings $sid 'Modify'
@@ -113,8 +137,10 @@ if ($PSCmdlet.ShouldProcess($exe, ('Configurar HTTPS, permissoes, firewall e ser
     } else {
         New-NetFirewallRule -Name $ruleName -DisplayName ('MachiningMonitor HTTPS ' + $Port) -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -Profile Domain,Private -RemoteAddress $RemoteAddress | Out-Null
     }
-    Write-Json $identityPath ([ordered]@{Computer=$env:COMPUTERNAME; AccountSid=$sid.Value; Account=$account; ConfiguredAtUtc=[DateTime]::UtcNow.ToString('o'); Backup=$backup})
-    Write-Host "Servico configurado. Pasta das proximas gravacoes da maquina $MachineId : $recordings"
+    Write-Json $identityPath ([ordered]@{Computer=$env:COMPUTERNAME; AccountSid=$sid.Value; Account=$account; ConfiguredAtUtc=[DateTime]::UtcNow.ToString('o')})
+    if ($InitialSetup) {
+        Write-Host "Servico preparado sem copiar ProgramData. Consulte a chave inicial em $homePath\initial-access-key.txt, entre na pagina e importe a configuracao."
+    } else { Write-Host "Servico configurado. Pasta das proximas gravacoes da maquina $MachineId : $recordings" }
     Write-Host 'Os caminhos das gravacoes historicas nao foram alterados nem os ficheiros movidos.'
     if ($Start) {
         Start-Service MachiningMonitor

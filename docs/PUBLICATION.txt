@@ -48,8 +48,10 @@ Se o caminho instalado continuar igual, nao reinstalar nem recriar certificado.
 Nao se inicia em simultaneo a consola do Visual Studio com os mesmos dados.
 
 INSTALAR NOUTRO PC
-Copiar a publicacao completa e preparar os dados da maquina conforme MIGRATION.txt
-e WINDOWS_SERVICE.txt. Os executaveis de captura ja viajam com o servico.
+Copiar a publicacao completa, criar o certificado e usar o instalador HTTPS com
+-InitialSetup. Importar depois a maquina pela pagina, conforme CONFIGURATION_TRANSFER.txt.
+Nao e necessario copiar ProgramData nem executar Prepare-NewComputer nesse fluxo.
+Os executaveis de captura ja viajam com o servico.
 Os scripts de HTTPS agora tambem sao incluidos na publicacao, com os auxiliares.
 New-MachiningMonitorCertificate cria o certificado no destino. O instalador
 Install-MachiningMonitorHttpsService deixa de exigir FFmpegPath externo; usa

@@ -24,6 +24,7 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
         public string Owner { get; set; } = "";
         public List<Machine> Machines { get; set; } = [];
         public List<Guid> DeletedMachines { get; set; } = [];
+        public List<Guid> ReleasedMachineIds { get; set; } = [];
     }
 
     public sealed record Machine(Guid Id, string Owner, string DriverName, string KeySha256, string? ProtectedDriverKey = null);
@@ -206,6 +207,8 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
                 return Results.Problem(statusCode: 400, title: "O MachineId não pode ser um GUID vazio.");
             if (Clients().Any(c => c.MachineIds.Contains(id)))
                 return Results.Problem(statusCode: 409, title: "Já existe uma máquina com este MachineId.");
+            if (state.DeletedMachines.Contains(id) && !state.ReleasedMachineIds.Contains(id))
+                return Results.Problem(statusCode: 409, title: "Confirme primeiro a reutilização deste MachineId eliminado.");
             var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             var name = "Driver-" + Guid.NewGuid().ToString("N");
             var config = configurations.Read(id);
@@ -219,17 +222,112 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
         }
     }
 
+    /// <summary>Imports portable settings and creates a fresh local Driver key after permission, activity and revision checks.</summary>
+    public IResult ImportConfiguration(HttpContext http, RecordingConfigurationImport request, RecordingConfigurationStore configurations, RecordingJournal journal)
+    {
+        var client = ApiSecurity.Client(http);
+        if (!client.CanConfigureRecording)
+            return Results.StatusCode(403);
+        var config = RecordingConfigurationTransfer.Prepare(request.File);
+        var machine = request.File.MachineId;
+        lock (gate)
+        {
+            if (journal.All([machine]).Any(e => e.State is "starting" or "recording" or "stopping"))
+                return Results.Problem(statusCode: 409, title: "Termine a gravação antes de importar configurações.");
+            if (state.DeletedMachines.Contains(machine) && !state.ReleasedMachineIds.Contains(machine) && !state.Machines.Any(m => m.Id == machine))
+                return Results.Problem(statusCode: 409, title: "Este MachineId pertence a uma máquina eliminada. Não foi reativada pela importação.");
+            var existing = state.Machines.FirstOrDefault(m => m.Id == machine && m.Owner == client.Name);
+            if (Clients().Any(c => c.MachineIds.Contains(machine)) && existing is null)
+                return Results.Problem(statusCode: 403, title: "Não é possível importar configurações para este MachineId com este acesso.");
+            if (existing is not null && (!request.ConfirmReplace || !request.ExpectedRevision.HasValue))
+                return Results.Problem(statusCode: 409, title: "Confirme a substituição da configuração existente.");
+            if (existing is null && (request.ConfirmReplace || request.ExpectedRevision.HasValue))
+                return Results.Problem(statusCode: 409, title: "A lista de máquinas mudou. Reveja a importação.");
+            if (existing is not null) config.MachineName = configurations.Read(machine).MachineName;
+            // Destination authentication is newly generated; no source verifier or ciphertext is trusted.
+            var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            var next = Clone();
+            var entry = new Machine(machine, client.Name, existing?.DriverName ?? "Driver-" + Guid.NewGuid().ToString("N"), Digest(key), Protect(machine, key));
+            if (existing is null)
+                next.Machines.Add(entry);
+            else
+                next.Machines[next.Machines.FindIndex(m => m.Id == machine)] = entry;
+            var saved = configurations.Import(machine, config, request.ExpectedRevision, () => Save(next));
+            return Results.Ok(new { machineId = machine, machineName = saved.MachineName, driverKey = key, created = existing is null });
+        }
+    }
+
+    public IResult ChangeIdentity(HttpContext http, Guid machine, NewIdentity request, RecordingConfigurationStore configurations, RecordingJournal journal)
+    {
+        var client = ApiSecurity.Client(http);
+        if (!client.CanConfigureRecording || !ApiSecurity.CanAccess(client, machine)) return Results.StatusCode(403);
+        lock (gate)
+        {
+            var entry = state.Machines.FirstOrDefault(m => m.Id == machine && m.Owner == client.Name);
+            if (entry is null) return Results.Problem(statusCode: 409, title: "Esta máquina tem identidade definida no ficheiro do serviço.");
+            var id = request.MachineId;
+            if (id == machine) return Results.Ok(new { machineId = id, configuration = request.Configuration is null ? configurations.Read(machine) : configurations.Save(machine, request.Configuration) });
+            if (id == Guid.Empty) return Results.Problem(statusCode: 400, title: "Indique um MachineId válido.");
+            if (Clients().Any(c => c.MachineIds.Contains(id)) || (state.DeletedMachines.Contains(id) && !state.ReleasedMachineIds.Contains(id))) return Results.Problem(statusCode: 409, title: "Este MachineId já está em utilização ou pertence a uma máquina eliminada.");
+            if (journal.All([machine]).Any(e => e.State is "starting" or "recording" or "stopping")) return Results.Problem(statusCode: 409, title: "Termine a gravação antes de alterar o MachineId.");
+            var key = entry.ProtectedDriverKey is null ? null : protection.CreateProtector("MachiningMonitor.DriverKeys.v1", machine.ToString("D")).Unprotect(entry.ProtectedDriverKey);
+            var next = Clone();
+            next.Machines[next.Machines.FindIndex(m => m.Id == machine)] = entry with { Id = id, ProtectedDriverKey = key is null ? null : Protect(id, key) };
+            var previous = Clone();
+            configurations.ChangeIdentity(machine, id, () =>
+            {
+                try { journal.ChangeIdentity(machine, id, () => Save(next)); }
+                catch { Save(previous); throw; }
+            }, request.Configuration);
+            return Results.Ok(new { machineId = id, configuration = configurations.Read(id) });
+        }
+    }
+
+    public IResult IdentityAvailability(HttpContext http, Guid machine)
+    {
+        if (!ApiSecurity.Client(http).CanConfigureRecording) return Results.StatusCode(403);
+        lock (gate) return Results.Ok(new { deleted = state.DeletedMachines.Contains(machine) && !state.ReleasedMachineIds.Contains(machine) && !state.Machines.Any(m => m.Id == machine) });
+    }
+
+    public sealed record ReleaseIdentityRequest(bool Confirm);
+    public IResult ReleaseDeletedIdentity(HttpContext http, Guid machine, ReleaseIdentityRequest request, RecordingConfigurationStore configurations, RecordingJournal journal)
+    {
+        var client = ApiSecurity.Client(http);
+        if (!client.CanConfigureRecording || state.Owner != client.Name) return Results.StatusCode(403);
+        lock (gate)
+        {
+            if (!request.Confirm) return Results.Problem(statusCode: 400, title: "Confirme a reutilização do MachineId eliminado.");
+            if (state.Machines.Any(m => m.Id == machine) || Clients().Any(c => c.MachineIds.Contains(machine))) return Results.Problem(statusCode: 409, title: "Este MachineId está em utilização.");
+            if (!state.DeletedMachines.Contains(machine)) return Results.Problem(statusCode: 409, title: "Este MachineId não pertence a uma máquina eliminada.");
+            if (state.ReleasedMachineIds.Contains(machine)) return Results.Ok(new { released = machine });
+            if (journal.All([machine]).Any(e => e.State is "starting" or "recording" or "stopping")) return Results.Problem(statusCode: 409, title: "Ainda existe uma gravação ativa com este MachineId.");
+            var archive = Guid.NewGuid();
+            var previous = Clone();
+            var next = Clone();
+            next.DeletedMachines.Add(archive);
+            next.ReleasedMachineIds.Add(machine);
+            configurations.ChangeIdentity(machine, archive, () =>
+            {
+                try { journal.ChangeIdentity(machine, archive, () => Save(next)); }
+                catch { Save(previous); throw; }
+            });
+            return Results.Ok(new { released = machine, archivedMachineId = archive });
+        }
+    }
+
+    public sealed record NewIdentity(Guid MachineId, MachineRecordingConfiguration? Configuration = null);
+
     /// <summary>Encrypts the recoverable Driver key with a purpose bound to this permanent machine GUID.</summary>
     private string Protect(Guid machine, string key) => protection.CreateProtector("MachiningMonitor.DriverKeys.v1", machine.ToString("D")).Protect(key);
     // Serialize start reservation with removal so queued events cannot restart a removed machine.
 
     /// <summary>Runs the recording-start reservation while serializing it against machine deletion.</summary>
-    public bool ReserveStart(Guid machine, Action reserve)
+    public bool ReserveStart(Guid machine, Action reserve, Func<bool>? configurationStillCurrent = null)
     {
         // The callback persists the launch decision before another request can remove the machine grant.
         lock (gate)
         {
-            if (!Clients().Any(c => c.MachineIds.Contains(machine)))
+            if (!Clients().Any(c => c.MachineIds.Contains(machine)) || configurationStillCurrent?.Invoke() == false)
                 return false;
             reserve();
             return true;
@@ -294,6 +392,7 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
             configurations.Save(machine, config);
             var next = Clone();
             next.Machines.RemoveAll(m => m.Id == machine);
+            next.ReleasedMachineIds.Remove(machine);
             if (!next.DeletedMachines.Contains(machine))
                 next.DeletedMachines.Add(machine);
             Save(next);
@@ -359,6 +458,18 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
     public static void Map(WebApplication app)
     {
         // Keep configuration access separate from ingestion credentials and apply machine permission checks inside each operation.
+        app.MapGet("/api/recording/machine-id/{machine}", (Guid machine, HttpContext http, WebAdministration access) => access.IdentityAvailability(http, machine));
+        app.MapPost("/api/recording/deleted-machine/{machine}/release", (Guid machine, ReleaseIdentityRequest request, HttpContext http, WebAdministration access, RecordingConfigurationStore store, RecordingJournal journal) =>
+        {
+            try { return access.ReleaseDeletedIdentity(http, machine, request, store, journal); }
+            catch (ArgumentException error) { return Results.Problem(statusCode: 400, title: error.Message); }
+        });
+        app.MapPut("/api/recording/machines/{machine}/identity", (Guid machine, NewIdentity request, HttpContext http, WebAdministration access, RecordingConfigurationStore store, RecordingJournal journal) =>
+        {
+            try { return access.ChangeIdentity(http, machine, request, store, journal); }
+            catch (ConfigurationConflictException) { return Results.Problem(statusCode: 409, title: "A configuração mudou. Recarregue antes de guardar."); }
+            catch (ArgumentException error) { return Results.Problem(statusCode: 400, title: error.Message); }
+        });
         app.MapGet("/api/recording/machine-id", (HttpContext http) => ApiSecurity.Client(http).CanConfigureRecording ? Results.Ok(new { machineId = Guid.NewGuid() }) : Results.StatusCode(403));
         app.MapGet("/api/recording/access/status", (WebAdministration access) => Results.Ok(new { passwordEnabled = access.HasCredentials }));
         app.MapGet("/api/recording/access/current", (HttpContext http, WebAdministration access) => access.DeletionAccount(http));

@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 #Requires -RunAsAdministrator
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
-param([Parameter(Mandatory)][string]$ExecutablePath)
+param([string]$ExecutablePath = 'C:\MachiningMonitor\Service\MachiningMonitor.Service.exe')
 $ErrorActionPreference = 'Stop'
 $exe = [IO.Path]::GetFullPath($ExecutablePath)
 if ((Split-Path -Leaf $exe) -ne 'MachiningMonitor.Service.exe') { throw 'Indique o caminho completo do executavel instalado.' }

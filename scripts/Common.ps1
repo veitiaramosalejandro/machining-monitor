@@ -101,8 +101,19 @@ function Backup-Metadata([string]$DataHome) {
 .SYNOPSIS
 Resolves the requested service account to its permanent Windows SID.
 #>
+function Normalize-AccountName([string]$Account) {
+    $name = $Account.Trim()
+    if ([string]::IsNullOrWhiteSpace($name)) { throw 'Indique uma conta Windows valida.' }
+    if ($name.StartsWith('.\', [StringComparison]::Ordinal)) {
+        $name = $env:COMPUTERNAME + $name.Substring(1)
+    }
+    return $name
+}
 function Resolve-AccountSid([string]$Account) {
-    return (New-Object Security.Principal.NTAccount($Account)).Translate([Security.Principal.SecurityIdentifier])
+    # ServiceController/WMI may return .\MA even when the supplied credential uses PC\MA.
+    # Normalize every lookup, including the installed service and ExistingDataOwner.
+    $name = Normalize-AccountName $Account
+    return (New-Object Security.Principal.NTAccount($name)).Translate([Security.Principal.SecurityIdentifier])
 }
 <#
 .SYNOPSIS

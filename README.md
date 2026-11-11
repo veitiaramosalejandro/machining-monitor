@@ -8,6 +8,10 @@ O serviço inclui FFmpeg e FFprobe em `Tools/FFmpeg`, copiados automaticamente
 para a compilação e publicação. Não é necessário manter `C:\Tools\FFmpeg\bin`.
 Ver `docs/PUBLICATION.txt` e `docs/READING_CODE.txt` para publicar e acompanhar o código.
 
+A página permite exportar/importar as definições da máquina entre PCs, sem copiar
+ProgramData. Ver `docs/CONFIGURATION_TRANSFER.txt` para instalar com `-InitialSetup`,
+obter o acesso inicial e importar sem transportar palavras-passe ou chaves.
+
 Abrir `MachiningMonitor.slnx` e escolher `MachiningMonitor.Service` como projeto
 de arranque. Para abrir também o simulador, usar **Depurar → Iniciar nova instância**
 no projeto `DriverSimulator`, mantendo a consola do serviço em execução.

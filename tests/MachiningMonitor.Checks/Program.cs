@@ -109,6 +109,10 @@ internal static class Program
         try
         {
             ValidateContracts();
+            FreshSettingsChecks.Run(root);
+            await ConfigurationTransferChecks.Run(root, args.FirstOrDefault() ?? FindServiceDll());
+            if (args.Contains("--transfer-only"))
+                return 0;
             await RecordingChecks.Run(root, args.FirstOrDefault() ?? FindServiceDll());
             await WebAdministrationChecks.Run(root, args.FirstOrDefault() ?? FindServiceDll());
             await DriverSimulatorChecks.Run(root);
