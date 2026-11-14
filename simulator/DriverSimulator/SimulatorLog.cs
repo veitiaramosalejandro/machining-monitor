@@ -4,6 +4,10 @@ namespace DriverSimulator;
 // Convert service states into UI messages. The Driver must not treat these descriptions as its contract.
 public static class SimulatorLog
 {
+    /// <summary>Marks an actual service notification with its transport and stable ID so reception is visible in the log.</summary>
+    public static string ServiceConfirmation(string transport, SimulationNotification notification) =>
+        $"Serviço ({transport}, #{notification.Id}): {Describe(notification.State, notification.Detail)}";
+
     // Highlight warning states/details; this color rule does not control the execution lifecycle.
 
     /// <summary>Recognizes abnormal lifecycle states or partial-failure detail that should be highlighted as warnings.</summary>

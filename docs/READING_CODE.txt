@@ -56,3 +56,12 @@ TESTES E MIGRACOES EF
 As pastas tests/ permanecem fora de MachiningMonitor.slnx, mas podem ser compiladas
 pelos seus csproj. Persistence/Migrations pertence ao esquema SQL e continua
 necessario. Nao confundir com a antiga ferramenta de migracao local retirada.
+
+V66 - TCP BIDIRECIONAL COM TLS
+SocketProtocol.cs: envelopes, framing, limites e JSON partilhado.
+DriverSocketClient.cs: cliente do Driver, TLS, correlacao, leitura continua e reconexao.
+IngestionService.cs: aceitacao duravel comum aos endpoints HTTP e ao servidor TCP.
+DriverSocketServer.cs: listener TLS, autenticacao, permissoes, push e filas limitadas.
+SimulationSession.cs: seleciona HTTP/TLS pelo endereco e apresenta dados recebidos.
+SocketChecks.cs: testes reais com CA temporaria, HTTP/TCP e executaveis publicados.
+Ver TCP_TLS_PROTOCOL.txt para a especificacao do protocolo.

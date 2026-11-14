@@ -2,7 +2,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>65.0.0</Version>
+    <Version>68.0.0</Version>
     <UserSecretsId>MachiningMonitor-Service-Development</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
@@ -14,6 +14,10 @@
     <Content Include="../../docs/WINDOWS_SERVICE.txt" Link="WINDOWS_SERVICE.txt" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../docs/PUBLICATION.txt" Link="PUBLICATION.txt" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../docs/CONFIGURATION_TRANSFER.txt" Link="CONFIGURATION_TRANSFER.txt" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../docs/TCP_TLS_PROTOCOL.txt" Link="TCP_TLS_PROTOCOL.txt" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../LEIA-ME_v66.txt" Link="LEIA-ME_v66.txt" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../LEIA-ME_v67.txt" Link="LEIA-ME_v67.txt" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../LEIA-ME_v68.txt" Link="LEIA-ME_v68.txt" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="../../contracts/MachiningMonitor.Contracts/MachiningMonitor.Contracts.csproj" />
     <Content Include="../../database/001_CreateMachiningMonitor.sql" Link="database/001_CreateMachiningMonitor.sql" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.12" />

@@ -42,6 +42,24 @@ internal static class ConsoleSimulation
             return 1;
         }
 
+        if (baseUrl.StartsWith("tls://", StringComparison.OrdinalIgnoreCase))
+        {
+            // The TCP test uses the same session as the UI, receives push messages, and keeps the connection open during execution.
+            // The short period after completion allows the final service notification to be observed.
+            using var simulation = new SimulationSession(baseUrl, machine, key, programName, args.ElementAtOrDefault(4) ?? "");
+            simulation.SocketDataReceived += data => Console.WriteLine("TCP service data: " + data);
+            await simulation.StartAsync();
+            Console.WriteLine("TCP context and start durably accepted. Waiting for service notifications/data.");
+            for (var second = 0; second < holdSeconds + 5; second++)
+            {
+                if (second == holdSeconds) await simulation.StopAsync();
+                // Polling keeps connection recovery and lifecycle state current; only actual service messages are logged.
+                await simulation.StatusAsync();
+                foreach (var item in await simulation.NotificationsAsync()) Console.WriteLine(SimulatorLog.ServiceConfirmation(simulation.TransportName, item));
+                await Task.Delay(1000);
+            }
+            return 0;
+        }
         using var client = new HttpClient
         {
             BaseAddress = new Uri(baseUrl),
@@ -51,7 +69,7 @@ internal static class ConsoleSimulation
         var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         // These IDs are shared by the entire simulation. A real Driver keeps DriverSessionId for its session and increments Sequence across messages.
         var session = Guid.NewGuid();
-        var execution = "sim-" + Guid.NewGuid().ToString("N");
+        var execution = Guid.NewGuid().ToString("N");
         var contextId = Guid.NewGuid();
         var at = DateTimeOffset.UtcNow;
         var messages = new List<(string Path, object Payload)>

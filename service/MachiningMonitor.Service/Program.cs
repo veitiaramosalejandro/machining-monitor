@@ -69,6 +69,11 @@ if (initializeDatabase)
 builder.Services.AddOptions<SecurityOptions>().BindConfiguration("Security").Validate(ApiSecurity.IsValid, "Configure at least one named API client with a SHA-256 key hash, authorized machines and valid quality sources.").ValidateOnStart();
 builder.Services.AddSingleton<WebAdministration>();
 builder.Services.AddSingleton<LocalInbox>();
+builder.Services.AddSingleton<IngestionService>();
+// The same singleton serves the TCP worker and send endpoint, avoiding two independent listeners.
+builder.Services.Configure<DriverSocketOptions>(builder.Configuration.GetSection("DriverSocket"));
+builder.Services.AddSingleton<DriverSocketServer>();
+builder.Services.AddHostedService(provider => provider.GetRequiredService<DriverSocketServer>());
 var keyDirectory = Path.Combine(Path.GetFullPath(builder.Configuration["Ingestion:DataDirectory"] ?? Path.Combine(PersistentSettings.Root, "data"), AppContext.BaseDirectory), "keys");
 var protection = builder.Services.AddDataProtection().SetApplicationName("MachiningMonitor").PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
 if (OperatingSystem.IsWindows())
@@ -119,9 +124,9 @@ var api = app.MapGroup("/api/v6");
 app.MapRecordingEndpoints();
 WebAdministration.Map(app);
 // Receives a complete context snapshot through the shared durable acceptance pipeline.
-api.MapPost("/contexts", (MachiningContext context, HttpContext http, LocalInbox inbox, CancellationToken token) => ReceiveAsync(context, http, inbox, token)).WithName("ReceiveContext").WithSummary("Durably accept a complete CNC context snapshot.").Produces<MessageReceipt>(202).Produces<MessageReceipt>(200).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(409).ProducesProblem(503);
+api.MapPost("/contexts", (MachiningContext context, HttpContext http, IngestionService ingestion, CancellationToken token) => ReceiveAsync(context, http, ingestion, token)).WithName("ReceiveContext").WithSummary("Durably accept a complete CNC context snapshot.").Produces<MessageReceipt>(202).Produces<MessageReceipt>(200).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(409).ProducesProblem(503);
 // Receives a typed machining occurrence through the same validation and persistence pipeline.
-api.MapPost("/events", (MachiningEvent item, HttpContext http, LocalInbox inbox, CancellationToken token) => ReceiveAsync(item, http, inbox, token)).WithName("ReceiveEvent").WithSummary("Durably accept a CNC occurrence or quality change.").Produces<MessageReceipt>(202).Produces<MessageReceipt>(200).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(409).ProducesProblem(503);
+api.MapPost("/events", (MachiningEvent item, HttpContext http, IngestionService ingestion, CancellationToken token) => ReceiveAsync(item, http, ingestion, token)).WithName("ReceiveEvent").WithSummary("Durably accept a CNC occurrence or quality change.").Produces<MessageReceipt>(202).Produces<MessageReceipt>(200).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(409).ProducesProblem(503);
 // Returns a retained delivery receipt only when its machine belongs to the authenticated client.
 api.MapGet("/messages/{id:guid}", (Guid id, HttpContext http, LocalInbox inbox) =>
 {
@@ -137,46 +142,33 @@ if (app.Environment.IsDevelopment())
     app.MapGet("/docs", () => Results.Content(ApiDocumentation.Html, "text/html"));
 }
 
+// Live delivery only: 202 means queued to connected sockets, not durably delivered or executed.
+api.MapPost("/drivers/{machine:guid}/send", (Guid machine, System.Text.Json.JsonElement data, HttpContext http, DriverSocketServer sockets) =>
+{
+    // Only administrators explicitly authorized for this machine may originate data for the Driver.
+    var client = ApiSecurity.Client(http);
+    if (!client.CanConfigureRecording || !ApiSecurity.CanAccess(client, machine)) return Results.Problem(statusCode: 403, title: "An authorized machine administrator is required.");
+    if (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(data).Length > 65536) return Results.Problem(statusCode: 413, title: "Live data is limited to 64 KiB.");
+    var count = sockets.Send(machine, data);
+    return count == 0 ? Results.Problem(statusCode: 409, title: "No authenticated Driver is connected.") : Results.Json(new { connections = count, durable = false }, statusCode: 202);
+});
 await app.RunAsync();
 // Validates and authorizes a context or event, then returns a receipt only after durable local acceptance.
 // Converts identity conflicts, full capacity, and storage failures into explicit HTTP problem responses.
 // Summary: Validates the incoming contract, persists it in the local inbox and returns its durable receipt.
-static async Task<IResult> ReceiveAsync(object contract, HttpContext http, LocalInbox inbox, CancellationToken token)
+static async Task<IResult> ReceiveAsync(object contract, HttpContext http, IngestionService ingestion, CancellationToken token)
 {
-    var errors = ContractValidator.Validate(contract);
-    if (errors.Count > 0)
-        return Results.ValidationProblem(errors);
-    var envelope = MessageEnvelope.Create(contract, ApiSecurity.Client(http).Name);
-    var client = ApiSecurity.Client(http);
-    if (!ApiSecurity.CanAccess(client, envelope.MachineId))
-        return Results.Problem(statusCode: 403, title: "This client is not authorized for the requested machine.");
-    if (contract is MachiningEvent { ClassificationSource: { } source } && !client.QualitySources.Contains(source))
-        return Results.Problem(statusCode: 403, title: "This client is not authorized for this quality assessment source.");
-    try
+    // HTTP adapter: preserves status codes, receipt bodies, Location, and Retry-After used by existing Drivers.
+    var result = await ingestion.ReceiveAsync(contract, ApiSecurity.Client(http), token);
+    if (result.Errors is not null) return Results.ValidationProblem(result.Errors);
+    if (result.Receipt is not null)
     {
-        var result = await inbox.AcceptAsync(envelope, token);
-        if (result.State == "blocked")
-            return Results.Problem(statusCode: 409, title: "This message is blocked by an SQL identity conflict.");
-        var location = $"/api/v6/messages/{result.Message.MessageId}";
-        http.Response.Headers.Location = location;
-        return Results.Json(ToReceipt(result), statusCode: result.State == "stored" ? 200 : 202);
+        http.Response.Headers.Location = $"/api/v6/messages/{result.Receipt.MessageId}";
+        return Results.Json(result.Receipt, statusCode: result.Code);
     }
-    catch (IdentityConflictException)
-    {
-        return Results.Problem(statusCode: 409, title: "The message identifier or source sequence has already been used with different content.");
-    }
-    catch (InboxFullException)
-    {
-        http.Response.Headers.RetryAfter = "10";
-        return Results.Problem(statusCode: 503, title: "The local inbox is full. Retain this message and retry later.");
-    }
-    catch (Exception exception)when (exception is SqliteException or IOException or UnauthorizedAccessException)
-    {
-        http.Response.Headers.RetryAfter = "10";
-        return Results.Problem(statusCode: 503, title: "Durable local storage is unavailable. Retain this message and retry later.");
-    }
+    if (result.Code == 503) http.Response.Headers.RetryAfter = "10";
+    return Results.Problem(statusCode: result.Code, title: result.Title);
 }
-
 // Projects an internal inbox receipt into the public acknowledgment without exposing the CNC payload.
 // Summary: Maps local inbox acceptance state into the public acknowledgment returned to the Driver.
 static MessageReceipt ToReceipt(LocalReceipt receipt) => new(receipt.Message.MessageId, receipt.State, receipt.Duplicate, receipt.Message.ReceivedAtUtc);

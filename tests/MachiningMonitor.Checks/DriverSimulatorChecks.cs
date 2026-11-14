@@ -165,6 +165,8 @@ internal static class DriverSimulatorChecks
 
         using (var notificationSession = new SimulationSession($"http://127.0.0.1:{port}", Guid.Parse("c48a51d0-e640-bfcd-f6f9-01ef50f527a3"), fixtureKey, "HISTORY.NC"))
         {
+            var serviceMessages = new List<SimulationNotification>();
+            notificationSession.ServiceNotificationReceived += serviceMessages.Add;
             try
             {
                 await notificationSession.NotificationsAsync();
@@ -177,7 +179,12 @@ internal static class DriverSimulatorChecks
 
             var notices = await notificationSession.NotificationsAsync();
             Check(notices.Select(n => n.Detail).SequenceEqual(new[] { "First warning", "Second warning", "Final interruption" }), "notification retry retains earlier pages and same-state messages in order");
+            Check(serviceMessages.Select(n => n.Id).SequenceEqual(notices.Select(n => n.Id)), "UI receives each service notification once after a successful history read");
             Check((await notificationSession.NotificationsAsync()).Count == 0, "repeated notification polling does not duplicate history");
+            await notificationSession.StatusAsync();
+            await notificationSession.StatusAsync();
+            Check(serviceMessages.Count == 3, "status polling and empty history do not create duplicate service confirmations");
+            Check(SimulatorLog.ServiceConfirmation(notificationSession.TransportName, notices[0]).Contains("HTTP/HTTPS, #1", StringComparison.Ordinal), "service confirmation identifies transport and notification ID");
         }
 
         if (OperatingSystem.IsWindows())

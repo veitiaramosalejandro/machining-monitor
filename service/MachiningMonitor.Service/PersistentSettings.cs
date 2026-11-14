@@ -59,6 +59,7 @@ public static class PersistentSettings
                 "Recording",
                 "Ingestion",
                 "Kestrel",
+                "DriverSocket",
                 "Logging",
                 "AllowedHosts",
                 "Urls"

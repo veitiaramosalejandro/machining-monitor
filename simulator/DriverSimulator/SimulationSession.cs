@@ -1,3 +1,5 @@
+// Module: SimulationSession.cs
+// Preserves context and event identities across HTTP and TCP TLS, including retries.
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -8,6 +10,13 @@ namespace DriverSimulator;
 public sealed class SimulationSession : IDisposable
 {
     private readonly HttpClient client;
+    private readonly DriverSocketClient? sockets;
+    /// <summary>Delivers unsolicited service data to the UI without interpreting it as CNC commands.</summary>
+    public event Action<string>? SocketDataReceived;
+    /// <summary>Publishes only service-issued notifications, never states inferred from polling or local timers.</summary>
+    public event Action<SimulationNotification>? ServiceNotificationReceived;
+    /// <summary>Identifies how service confirmations reach this simulator session.</summary>
+    public string TransportName => sockets is null ? "HTTP/HTTPS" : "TCP/TLS";
     // Requests are serialized in memory: retries preserve IDs, sequence and original timestamps. A production Driver needs a durable disk queue.
     private readonly string contextJson;
     private string? startJson;
@@ -18,7 +27,7 @@ public sealed class SimulationSession : IDisposable
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     // ExecutionId links context, start, end and status queries. DriverSessionId identifies the Driver session; ContextId identifies its snapshot.
-    public string ExecutionId { get; } = "sim-" + Guid.NewGuid().ToString("N");
+    public string ExecutionId { get; } = Guid.NewGuid().ToString("N");
 
     private readonly Guid session = Guid.NewGuid();
     private readonly Guid context = Guid.NewGuid();
@@ -34,12 +43,12 @@ public sealed class SimulationSession : IDisposable
 
     // One instance per program execution. Validate the machine key; HTTPS uses the normal system certificate validation.
 
-    /// <summary>Prepares one simulated program execution, its HTTP client and immutable retry payloads.</summary>
+    /// <summary>Prepares an execution and selects HTTP/HTTPS or TLS sockets from the address scheme.</summary>
     public SimulationSession(string address, Guid machine, string key, string program, string machineName = "")
     {
         // Keep the same event identities after uncertain deliveries so retries cannot create duplicate executions.
-        if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.AbsolutePath is not ("/" or "/recording"))
-            throw new ArgumentException("Indique o endereço HTTP/HTTPS do serviço, por exemplo https://localhost:7243.");
+        if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https" or "tls") || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.AbsolutePath is not ("/" or "/recording"))
+            throw new ArgumentException("Indique https://localhost:7243 ou tls://localhost:7443.");
         Machine = machine;
         if (Machine == Guid.Empty)
             throw new ArgumentException("Indique o identificador da máquina.");
@@ -49,11 +58,13 @@ public sealed class SimulationSession : IDisposable
             throw new ArgumentException("Indique um nome de programa até 256 caracteres.");
         client = new HttpClient
         {
-            BaseAddress = new Uri(uri.GetLeftPart(UriPartial.Authority)),
+            BaseAddress = uri.Scheme == "tls" ? new Uri("https://localhost:7243") : new Uri(uri.GetLeftPart(UriPartial.Authority)),
             Timeout = TimeSpan.FromSeconds(10)
         };
         // Use the machine Driver key, not the administrative key. Never log this header.
         client.DefaultRequestHeaders.Add("X-Api-Key", key);
+        // Socket mode does not use the HTTP client for data or status; the key is sent only after the TLS handshake.
+        if (uri.Scheme == "tls") sockets = new DriverSocketClient(uri.Host, uri.Port > 0 ? uri.Port : 7443, key, machine, ExecutionId, Environment.GetEnvironmentVariable("MACHININGMONITOR_TLS_CA"));
         ProgramName = program.Trim();
         contextJson = JsonSerializer.Serialize(SimulatedContext.Create(Machine, ProgramName, session, context, ExecutionId, DateTimeOffset.UtcNow, machineName), Json);
     }
@@ -64,9 +75,21 @@ public sealed class SimulationSession : IDisposable
     private string Event(EventOccurrence occurrence, long sequence) => JsonSerializer.Serialize(new MachiningEvent { EventId = Guid.NewGuid(), MachineId = Machine, DriverSessionId = session, Sequence = sequence, OccurredAtUtc = DateTimeOffset.UtcNow, ExecutionId = ExecutionId, ContextId = context, Category = EventCategory.Execution, Occurrence = occurrence }, Json);
     // POST to the context or event ingestion endpoint. A 2xx response confirms HTTP acceptance, not physical capture startup or finalization.
 
-    /// <summary>Posts one cached context or event with the machine key and verifies durable HTTP acceptance.</summary>
+    /// <summary>Sends the immutable payload through the selected transport and requires durable acceptance acknowledgment.</summary>
     private async Task Send(string route, string json)
     {
+        if (sockets is not null)
+        {
+            // The TCP envelope adds correlation; the inner contract preserves the original IDs, sequences, and timestamps.
+            try
+            {
+                var reply = await sockets.RequestAsync(route == "contexts" ? "context" : "event", JsonSerializer.Deserialize<JsonElement>(json));
+                if (reply.Type != "receipt") throw new IOException("Missing durable socket receipt.");
+                return;
+            }
+            catch (Exception error) when (error is IOException or System.Net.Sockets.SocketException or System.Security.Authentication.AuthenticationException)
+            { throw new HttpRequestException(error.Message, error); }
+        }
         // A successful POST confirms ingestion only; separate status polling confirms actual media capture.
         using var response = await client.PostAsync("/api/v6/" + route, new StringContent(json, Encoding.UTF8, "application/json"));
         if (response.IsSuccessStatusCode)
@@ -127,6 +150,20 @@ public sealed class SimulationSession : IDisposable
     /// <summary>Fetches the actual recording lifecycle for this machine and execution, allowing for an initial missing journal entry.</summary>
     public async Task<ExecutionStatus?> StatusAsync()
     {
+        if (sockets is not null)
+        {
+            // The same connection retrieves the actual state without using the HTTP endpoint.
+            try
+            {
+                var socketResponse = await sockets.RequestAsync("status", new { executionId = ExecutionId });
+                var value = socketResponse.Payload.GetProperty("execution");
+                var status = value.ValueKind == JsonValueKind.Null ? null : value.Deserialize<ExecutionStatus>(Json);
+                if (status?.State is "completed" or "aborted" or "failed" or "interrupted" or "disabled" or "missed" or "conflict" or "ended_without_start") RecordingTerminated = true;
+                return status;
+            }
+            catch (Exception error) when (error is IOException or System.Net.Sockets.SocketException or System.Security.Authentication.AuthenticationException)
+            { throw new HttpRequestException(error.Message, error); }
+        }
         using var response = await client.GetAsync("/api/recording/execution/" + Uri.EscapeDataString(Machine.ToString("D")) + "/" + Uri.EscapeDataString(ExecutionId));
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
             return null;
@@ -145,6 +182,22 @@ public sealed class SimulationSession : IDisposable
         // Advance the cursor from service-issued notification identifiers so periodic polling does not repeatedly display old messages.
         var result = new List<SimulationNotification>();
         var cursor = notificationCursor;
+        if (sockets is not null)
+        {
+            // Drain the queue in the UI context: the network reader never writes directly to controls.
+            // The cursor advances only after consuming notifications; reconnection may repeat previously seen IDs.
+            while (sockets.TryReceive(out var message))
+            {
+                if (message!.Type == "data") SocketDataReceived?.Invoke(message.Payload.GetRawText());
+                else if (message.Type == "notification")
+                {
+                    var item = message.Payload.GetProperty("notification").Deserialize<SimulationNotification>(Json)!;
+                    if (item.Id > notificationCursor) { result.Add(item); notificationCursor = item.Id; }
+                }
+            }
+            sockets.SetNotificationCursor(notificationCursor);
+            return PublishServiceNotifications(result);
+        }
         if (!NotificationsSupported)
             return result;
         for (var page = 0; page < 10; page++)
@@ -175,11 +228,19 @@ public sealed class SimulationSession : IDisposable
         }
 
         notificationCursor = cursor;
-        return result;
+        return PublishServiceNotifications(result);
     }
 
-    /// <summary>Releases the session-owned HTTP client after this simulated execution is no longer used.</summary>
-    public void Dispose() => client.Dispose();
+    /// <summary>Notifies the UI once per consumed service notification; the transport cursor filters replayed IDs.</summary>
+    private List<SimulationNotification> PublishServiceNotifications(List<SimulationNotification> notifications)
+    {
+        foreach (var notification in notifications)
+            ServiceNotificationReceived?.Invoke(notification);
+        return notifications;
+    }
+
+    /// <summary>Releases HTTP and TLS without fabricating an end event for an execution still in progress.</summary>
+    public void Dispose() { sockets?.Dispose(); client.Dispose(); }
 }
 
 // Service status DTO. DurationSeconds comes from the service; the window timer does not measure actual media duration.

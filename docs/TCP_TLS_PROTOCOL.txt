@@ -1,0 +1,80 @@
+MACHINING MONITOR - PROTOCOLO TCP TLS v1 (SERVICO v66)
+
+Ligacao: Driver = cliente TCP/TLS; servico = servidor. TLS 1.2 ou 1.3.
+Sem certificado cliente: a aplicacao autentica-se por chave dentro do canal TLS.
+
+FRAME
+4 bytes de comprimento unsigned big-endian, seguidos de N bytes JSON UTF-8.
+N deve ser 1..1048576. Uma leitura TCP pode conter parte de um frame ou varios.
+Envelope camelCase:
+  {"type":"ping","requestId":"GUID_NAO_VAZIO","payload":{},"version":1}
+Todos os frames incluem payload. Membros desconhecidos sao rejeitados.
+Tipos desconhecidos recebem error. Envelope/versao/comprimento invalidos fecham
+a ligacao. Os contratos de contexto/evento continuam em schemaVersion=6.
+
+INICIO
+O primeiro frame apos o handshake TLS deve ser hello:
+  payload: {"apiKey":"CHAVE_DRIVER","machineId":"GUID"}
+Resposta welcome com o mesmo requestId:
+  payload: {"protocolVersion":1,"machineId":"GUID","heartbeatSeconds":15}
+Chave invalida ou maquina nao autorizada: error com code=401 e fecho.
+Uma ligacao corresponde a uma maquina. A autorizacao e revalidada durante a
+ligacao; revogar a chave/permissoes termina a sessao no ciclo seguinte.
+
+PEDIDOS DRIVER -> SERVICO (respostas correlacionadas por requestId)
+context: payload MachiningContext igual ao POST /api/v6/contexts.
+event: payload MachiningEvent igual ao POST /api/v6/events.
+  Resposta receipt:
+  {"code":202,"title":null,"receipt":{"messageId":"GUID","status":"pending",
+   "duplicate":false,"receivedAtUtc":"ISO8601"},"errors":null}
+  code=200 se ja armazenado no SQL; code=202 se aceite localmente.
+  Resposta error: {"code":400|403|409|503,"title":"...","receipt":null,
+                   "errors":null|{...}}
+  400 corrigir contrato; 403 corrigir permissoes; 409 conflito de identidade;
+  503 conservar e repetir mais tarde (sugestao: 10 segundos).
+
+subscribe: {"executionId":"...","after":0}
+  Resposta subscribed com o payload recebido. Uma subscricao ativa por ligacao;
+  uma nova substitui a anterior. A cada segundo o servico procura ate 100
+  notificacoes persistidas posteriores ao cursor. Nao depende de SQL Server.
+status: {"executionId":"..."}
+  Resposta status: {"execution":null|ExecutionRecording}
+ping: {} -> pong: {"atUtc":"ISO8601"}
+dataAck: {"received":true}, requestId igual ao data recebido.
+  Nao ha resposta nem persistencia desta confirmacao; nao significa execucao.
+
+ENVIO ESPONTANEO SERVICO -> DRIVER
+notification: {"machineId":"GUID","executionId":"...","notification":
+  {"id":123,"atUtc":"ISO8601","state":"...","detail":"..."}}
+  Guardar o id somente depois de processar. Reenviar subscribe(after=ultimoId)
+  apos reconexao. Pode haver repeticoes; filtrar pelo id. O servidor avanca
+  o cursor de envio ao enfileirar; so o cursor do Driver confirma consumo.
+heartbeat: {"atUtc":"ISO8601"}; o cliente responde com um pedido ping.
+data: JSON arbitrario (origem: endpoint HTTPS administrativo /drivers/GUID/send).
+  Enviar dataAck apos rececao. Conteudo limitado a 64 KiB no endpoint; as filas
+  do servico sao limitadas a 256 envelopes por ligacao. Servico envia a todas
+  as ligacoes autenticadas da maquina. Sem entrega persistente ou execucao CNC.
+
+RECONEXAO / ORDEM
+O cliente deve ler continuamente e serializar escritas para nao intercalar
+frames. Respostas e notificacoes podem surgir intercaladas. requestId correlaciona
+pedidos/respostas; ContextId/EventId e DriverSessionId+Sequence identificam dados.
+TCP preserva bytes em cada ligacao, mas nao fornece exatamente-uma-execucao.
+Ao perder uma resposta, repetir o mesmo contrato, incluindo IDs e timestamps.
+Conservar fila de saida duravel no Driver para sobreviver a reinicios.
+
+IMPLEMENTACOES DE REFERENCIA
+contracts/MachiningMonitor.Contracts/SocketProtocol.cs: framing/envelopes.
+contracts/MachiningMonitor.Contracts/DriverSocketClient.cs: TLS, reader continuo,
+correlacao, subscricao, heartbeat e reconexao no pedido seguinte.
+simulator/DriverSimulator/SimulationSession.cs: mesmos contratos em HTTP/TCP.
+service/MachiningMonitor.Service/IngestionService.cs: aceitacao comum.
+service/MachiningMonitor.Service/DriverSocketServer.cs: servidor e envio.
+
+TESTES
+dotnet build tests/MachiningMonitor.Checks -m:1
+dotnet run --project tests/MachiningMonitor.Checks --no-build -- --sockets-only
+dotnet run --project tests/MachiningMonitor.Checks --no-build
+Os testes usam processos, portas, CA e dados temporarios. Nao alteram servicos,
+contas, firewall, certificados do Windows ou bases SQL de producao.
+SQL integrado exige MACHININGMONITOR_TEST_SQL e cria uma base isolada.
