@@ -82,14 +82,13 @@ public sealed class SimulatorForm : Form
     private SimulationSession? session;
     private bool busy, polling, loading = true, allowClose;
     private DateTimeOffset? endedAt;
-    private string lastStatus = "";
     // Build controls, restore settings and connect buttons/timers. Poll runs every 1500 ms and must not overlap requests.
 
     /// <summary>Builds the simulator form, restores connection preferences and wires lifecycle buttons and status polling.</summary>
     public SimulatorForm()
     {
         // The form controls simulation events only; real recording is performed remotely by the service.
-        Text = "DriverSimulator";
+        Text = "DriverSimulator v68 — HTTP / TCP TLS";
         ClientSize = new Size(700, 490);
         MinimumSize = new Size(640, 500);
         StartPosition = FormStartPosition.CenterScreen;
@@ -107,7 +106,7 @@ public sealed class SimulatorForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.Controls.Add(new Label { Text = "DriverSimulator", Font = new Font("Segoe UI", 18, FontStyle.Bold), AutoSize = true }, 0, 0);
-        root.Controls.Add(new Label { Text = "Simula o início e o fim do programa. A gravação das fontes configuradas é real.", AutoSize = true, Margin = new Padding(3, 0, 3, 12) }, 0, 1);
+        root.Controls.Add(new Label { Text = "HTTP: https://servidor:7243 | Sockets: tls://servidor:7443. Receção de dados no registo.", AutoSize = true, Margin = new Padding(3, 0, 3, 12) }, 0, 1);
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145));
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         AddField("Endereço do serviço", address);
@@ -255,13 +254,21 @@ public sealed class SimulatorForm : Form
                 session?.Dispose();
                 session = null;
                 session = new(address.Text, Guid.Parse(machine.Text.Trim()), key.Text.Trim(), program.Text, machineName.Text.Trim());
+                // NotificationsAsync delivers this data in the UI loop, avoiding concurrent access to the log.
+                session.SocketDataReceived += data => Write("TCP recebido do serviço: " + data);
+                // Only service-issued notifications enter the operation log; status polling updates the panel separately.
+                var createdSession = session;
+                session.ServiceNotificationReceived += notification =>
+                {
+                    if (!IsDisposed && session == createdSession)
+                        Write(SimulatorLog.ServiceConfirmation(createdSession.TransportName, notification), notification.AtUtc);
+                };
                 endedAt = null;
-                lastStatus = "";
             }
 
             SaveSettings();
             await session.StartAsync();
-            Write($"Início aceite: {session.ProgramName} ({session.ExecutionId})");
+            Write($"Serviço ({session.TransportName}): pedido de início aceite: {session.ProgramName} ({session.ExecutionId}). A aguardar confirmação da gravação.");
             status.Text = "Pedido de início aceite. A confirmar o estado da gravação…";
         }
         catch (Exception error)when (error is ArgumentException or FormatException or HttpRequestException or TaskCanceledException)
@@ -299,7 +306,7 @@ public sealed class SimulatorForm : Form
         {
             await session.StopAsync();
             endedAt = DateTimeOffset.UtcNow;
-            Write($"Fim aceite: {session.ExecutionId}");
+            Write($"Serviço ({session.TransportName}): pedido de fim aceite: {session.ExecutionId}. A aguardar confirmação da finalização.");
             status.Text = "Fim aceite. O serviço está a finalizar a gravação.";
         }
         catch (Exception error)when (error is HttpRequestException or TaskCanceledException)
@@ -332,10 +339,14 @@ public sealed class SimulatorForm : Form
         try
         {
             var record = await current.StatusAsync();
-            if (IsDisposed || current != session || record is null)
+            if (IsDisposed || current != session)
                 return;
-            status.Text = Describe(record.State, record.Detail);
-            status.ForeColor = SimulatorLog.IsWarning(record.State, record.Detail) ? Color.FromArgb(180, 83, 9) : Color.FromArgb(0, 110, 100);
+            // A status snapshot updates the panel but never fabricates a second operation confirmation in the log.
+            if (record is not null)
+            {
+                status.Text = Describe(record.State, record.Detail);
+                status.ForeColor = SimulatorLog.IsWarning(record.State, record.Detail) ? Color.FromArgb(180, 83, 9) : Color.FromArgb(0, 110, 100);
+            }
             if (current.RecordingTerminated)
             {
                 endedAt ??= DateTimeOffset.UtcNow;
@@ -347,15 +358,12 @@ public sealed class SimulatorForm : Form
                 var notifications = await current.NotificationsAsync();
                 if (IsDisposed || current != session)
                     return;
-                foreach (var notification in notifications)
-                    Write(Describe(notification.State, notification.Detail), notification.AtUtc);
+                // NotificationsAsync raises ServiceNotificationReceived for actual incoming messages, including when no snapshot exists yet.
                 if (notifications.Count > 0)
-                    lastStatus = Describe(notifications[^1].State, notifications[^1].Detail);
-                // Compatibility with services/executions without notification history.
-                if (notifications.Count == 0 && lastStatus != status.Text)
                 {
-                    lastStatus = status.Text;
-                    Write(status.Text);
+                    var latest = notifications[^1];
+                    status.Text = Describe(latest.State, latest.Detail);
+                    status.ForeColor = SimulatorLog.IsWarning(latest.State, latest.Detail) ? Color.FromArgb(180, 83, 9) : Color.FromArgb(0, 110, 100);
                 }
             }
             catch (Exception error)when (error is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)

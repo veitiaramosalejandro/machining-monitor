@@ -1,5 +1,16 @@
 # Machining Monitor
 
+v68: simulator execution IDs use a GUID in N format without the `sim-` prefix,
+in both desktop and console modes. See `LEIA-ME_v68.txt`.
+
+v67: the simulator logs service-issued operation confirmations with their
+transport and notification ID. Status polling updates only the status panel.
+See `LEIA-ME_v67.txt`. HTTP/HTTPS and TCP/TLS remain supported.
+
+v66: HTTP/HTTPS permanece disponivel e passa a existir TCP bidirecional com TLS,
+com ligacao iniciada pelo Driver. O simulador aceita `tls://servidor:7443` para
+enviar e receber por sockets. Ver `LEIA-ME_v66.txt` e `docs/TCP_TLS_PROTOCOL.txt`.
+
 Aplicação de aquisição de eventos CNC e gravação automática de câmaras/áudio,
 com página de configuração e DriverSimulator. Pode ser executada pela consola
 do Visual Studio ou como serviço Windows.

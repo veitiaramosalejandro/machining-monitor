@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory)][System.Management.Automation.PSCredential]$ServiceCredential,
@@ -10,12 +10,14 @@ param(
     [string]$DataHome = 'C:\ProgramData\MachiningMonitor',
     [string]$ExistingDataOwner,
     [ValidateRange(1,65535)][int]$Port = 7243,
+    [ValidateRange(1,65535)][int]$TcpPort = 7443,
     [string[]]$RemoteAddress = @('LocalSubnet'),
     [switch]$ConfigureOnly,
     [switch]$InitialSetup,
     [switch]$Start
 )
 . "$PSScriptRoot\Common.ps1"
+if ($TcpPort -eq $Port) { throw 'As portas HTTPS e TCP TLS devem ser diferentes.' }
 $install = Get-FullDirectory $InstallDirectory
 $bundled = Join-Path $install 'Tools\FFmpeg\ffmpeg.exe'
 if ($FFmpegPath -and [IO.Path]::GetFullPath($FFmpegPath) -ne $bundled) {
@@ -108,6 +110,8 @@ if ($PSCmdlet.ShouldProcess($exe, ('Configurar HTTPS, permissoes, firewall e ser
     Set-Field $settings 'Kestrel' @{ Endpoints=@{ Https=@{
         Url=('https://0.0.0.0:' + $Port); Certificate=@{ Subject=$manifest.SubjectName; Store='My'; Location='LocalMachine'; AllowInvalid=$false }
     } } }
+    # TCP TLS reuses the certificate and account permissions already prepared for HTTPS; it does not change the service identity.
+    Set-Field $settings 'DriverSocket' @{ Enabled=$true; ListenAddress='0.0.0.0'; Port=$TcpPort; MaximumConnections=100; CertificateThumbprint=$manifest.Thumbprint }
     $settings.PSObject.Properties.Remove('Urls')
     Write-Json $settingsPath $settings
     if ($machineConfig) {
@@ -136,6 +140,16 @@ if ($PSCmdlet.ShouldProcess($exe, ('Configurar HTTPS, permissoes, firewall e ser
         $rule | Set-NetFirewallRule -Enabled True -Profile Domain,Private -RemoteAddress $RemoteAddress
     } else {
         New-NetFirewallRule -Name $ruleName -DisplayName ('MachiningMonitor HTTPS ' + $Port) -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -Profile Domain,Private -RemoteAddress $RemoteAddress | Out-Null
+    }
+    # A separate rule preserves HTTPS for existing Drivers and applies the same network restriction to the new transport.
+    $tcpRuleName = 'MachiningMonitor-TLS-' + $TcpPort
+    $tcpRule = Get-NetFirewallRule -Name $tcpRuleName -ErrorAction SilentlyContinue
+    if ($tcpRule) {
+        $tcpFilter = $tcpRule | Get-NetFirewallPortFilter
+        if ($tcpFilter.LocalPort -ne [string]$TcpPort -or $tcpFilter.Protocol -notin @('TCP','6')) { throw 'Regra TCP TLS existente nao corresponde a porta/protocolo.' }
+        $tcpRule | Set-NetFirewallRule -Enabled True -Profile Domain,Private -RemoteAddress $RemoteAddress
+    } else {
+        New-NetFirewallRule -Name $tcpRuleName -DisplayName ('MachiningMonitor TCP TLS ' + $TcpPort) -Direction Inbound -Action Allow -Protocol TCP -LocalPort $TcpPort -Profile Domain,Private -RemoteAddress $RemoteAddress | Out-Null
     }
     Write-Json $identityPath ([ordered]@{Computer=$env:COMPUTERNAME; AccountSid=$sid.Value; Account=$account; ConfiguredAtUtc=[DateTime]::UtcNow.ToString('o')})
     if ($InitialSetup) {

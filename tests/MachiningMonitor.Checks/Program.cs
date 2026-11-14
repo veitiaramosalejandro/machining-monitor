@@ -20,7 +20,7 @@ using Microsoft.Extensions.Options;
 namespace MachiningMonitor.Checks;
 
 /// <summary>Runs isolated validation, durable queue, real HTTP, and optional SQL Server integration checks.</summary>
-internal static class Program
+internal static partial class Program
 {
     private static int assertions;
     private static readonly Guid Session = Guid.NewGuid();
@@ -108,13 +108,15 @@ internal static class Program
         Directory.CreateDirectory(root);
         try
         {
+            await CheckSocketsAsync(root, args.FirstOrDefault(x => !x.StartsWith("--", StringComparison.Ordinal)) ?? FindServiceDll());
+            if (args.Contains("--sockets-only")) { Console.WriteLine($"PASS: {assertions} socket assertions."); return 0; }
             ValidateContracts();
             FreshSettingsChecks.Run(root);
-            await ConfigurationTransferChecks.Run(root, args.FirstOrDefault() ?? FindServiceDll());
+            await ConfigurationTransferChecks.Run(root, args.FirstOrDefault(x => !x.StartsWith("--", StringComparison.Ordinal)) ?? FindServiceDll());
             if (args.Contains("--transfer-only"))
                 return 0;
-            await RecordingChecks.Run(root, args.FirstOrDefault() ?? FindServiceDll());
-            await WebAdministrationChecks.Run(root, args.FirstOrDefault() ?? FindServiceDll());
+            await RecordingChecks.Run(root, args.FirstOrDefault(x => !x.StartsWith("--", StringComparison.Ordinal)) ?? FindServiceDll());
+            await WebAdministrationChecks.Run(root, args.FirstOrDefault(x => !x.StartsWith("--", StringComparison.Ordinal)) ?? FindServiceDll());
             await DriverSimulatorChecks.Run(root);
             RecentExecutionsChecks.Run(root);
             ExecutionStartChecks.Run(root);
@@ -130,7 +132,7 @@ internal static class Program
             {
                 if (connection is not null)
                     await CheckSqlAsync(connection);
-                await CheckHttpAsync(root, args.FirstOrDefault() ?? FindServiceDll(), connection);
+                await CheckHttpAsync(root, args.FirstOrDefault(x => !x.StartsWith("--", StringComparison.Ordinal)) ?? FindServiceDll(), connection);
             }
             finally
             {
@@ -792,7 +794,7 @@ internal static class Program
     private static StringContent Body(string text) => new(text, Encoding.UTF8, "application/json");
 
     /// <summary>Starts a hidden, isolated development service with temporary machine scopes, keys, inbox, port, and diagnostic logs.</summary>
-    private static Process StartService(string dll, string data, int port, string key, string otherKey, string sql)
+    private static Process StartService(string dll, string data, int port, string key, string otherKey, string sql, int tcpPort = 0, string? certificatePath = null)
     {
         var info = new ProcessStartInfo("dotnet")
         {
@@ -825,6 +827,14 @@ internal static class Program
             info.Environment[prefix + "QualitySources__0"] = source;
         }
 
+        if (tcpPort > 0)
+        {
+            info.Environment["DriverSocket__Enabled"] = "true";
+            info.Environment["DriverSocket__ListenAddress"] = "127.0.0.1";
+            info.Environment["DriverSocket__Port"] = tcpPort.ToString();
+            info.Environment["DriverSocket__CertificatePath"] = certificatePath;
+            info.Environment["Security__Clients__0__CanConfigureRecording"] = "true";
+        }
         var process = Process.Start(info)!;
         var logs = new StringBuilder();
         var logPath = data + ".log";
