@@ -43,6 +43,13 @@ public sealed class SimulatorForm : Form
         Padding = new Padding(12, 6, 12, 6),
         Enabled = false
     };
+    private readonly Button randomEvent = new()
+    {
+        Text = "Enviar evento aleatório",
+        AutoSize = true,
+        Padding = new Padding(12, 6, 12, 6),
+        Enabled = false
+    };
     private readonly Label status = new()
     {
         Text = "Pronto. Configure a máquina no serviço e ative a gravação.",
@@ -88,7 +95,7 @@ public sealed class SimulatorForm : Form
     public SimulatorForm()
     {
         // The form controls simulation events only; real recording is performed remotely by the service.
-        Text = "DriverSimulator v68 — HTTP / TCP TLS";
+        Text = "DriverSimulator v75 — HTTP / TCP TLS";
         ClientSize = new Size(700, 490);
         MinimumSize = new Size(640, 500);
         StartPosition = FormStartPosition.CenterScreen;
@@ -121,7 +128,7 @@ public sealed class SimulatorForm : Form
             Dock = DockStyle.Top,
             Margin = new Padding(0, 12, 0, 10)
         };
-        buttons.Controls.AddRange([start, stop]);
+        buttons.Controls.AddRange([start, stop, randomEvent]);
         root.Controls.Add(buttons, 0, 3);
         status.Margin = new Padding(3, 0, 3, 8);
         root.Controls.Add(status, 0, 4);
@@ -178,6 +185,7 @@ public sealed class SimulatorForm : Form
         };
         start.Click += async (_, _) => await StartRecording();
         stop.Click += async (_, _) => await StopRecording();
+        randomEvent.Click += async (_, _) => await SendRandomEvent();
         pollTimer.Tick += async (_, _) => await Poll();
         pollTimer.Start();
         FormClosing += HandleClosing;
@@ -235,6 +243,34 @@ public sealed class SimulatorForm : Form
         start.Enabled = !busy && (session is null || session.Finished || !session.StartAccepted);
         start.Text = session is { StartAttempted: true, StartAccepted: false, Finished: false } ? "Repetir início" : "Iniciar gravação";
         stop.Enabled = !busy && session is { StartAttempted: true, Finished: false };
+        randomEvent.Enabled = !busy && session is { StartAccepted: true, Finished: false };
+    }
+
+    // Send one generated adjustment or measurement while the current execution is active.
+
+    /// <summary>Generates a random machining event and displays the service receipt returned over the selected transport.</summary>
+    private async Task SendRandomEvent()
+    {
+        if (session is null)
+            return;
+        busy = true;
+        UpdateControls();
+        try
+        {
+            await session.SendRandomEventAsync();
+            status.Text = "Evento enviado. A confirmação do serviço foi recebida.";
+        }
+        catch (Exception error) when (error is InvalidOperationException or HttpRequestException or TaskCanceledException)
+        {
+            status.ForeColor = Color.FromArgb(180, 83, 9);
+            status.Text = error.Message;
+            Write("Não foi possível enviar o evento: " + error.Message);
+        }
+        finally
+        {
+            busy = false;
+            UpdateControls();
+        }
     }
 
     // Start button handler. Reuse the session when start is unconfirmed instead of creating another execution.
@@ -256,6 +292,7 @@ public sealed class SimulatorForm : Form
                 session = new(address.Text, Guid.Parse(machine.Text.Trim()), key.Text.Trim(), program.Text, machineName.Text.Trim());
                 // NotificationsAsync delivers this data in the UI loop, avoiding concurrent access to the log.
                 session.SocketDataReceived += data => Write("TCP recebido do serviço: " + data);
+                session.EventReceiptReceived += receipt => Write(SimulatorLog.EventReceipt(session.TransportName, receipt), receipt.ReceivedAtUtc);
                 // Only service-issued notifications enter the operation log; status polling updates the panel separately.
                 var createdSession = session;
                 session.ServiceNotificationReceived += notification =>

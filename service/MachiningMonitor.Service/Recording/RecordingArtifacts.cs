@@ -19,6 +19,11 @@ public static class RecordingArtifacts
         var start = e.CaptureStartedAtUtc ?? e.DriverStartedAtUtc;
         var messages = journal.Messages(e.MachineId, e.ExecutionId);
         var initial = journal.Context(e.MachineId, e.DriverSessionId, e.DriverStartedAtUtc, messages.Where(x => x.MessageId == e.StartEventId).Select(x => JsonSerializer.Deserialize<MachiningEvent>(x.Payload, MessageEnvelope.Json)?.ContextId).FirstOrDefault());
+        // The start event is authoritative for the recording's displayed program name.
+        var startEvent = messages.Where(x => x.MessageId == e.StartEventId)
+            .Select(x => JsonSerializer.Deserialize<MachiningEvent>(x.Payload, MessageEnvelope.Json)).FirstOrDefault();
+        if (initial is not null && !string.IsNullOrWhiteSpace(startEvent?.ProgramName))
+            initial.ProgramName = startEvent.ProgramName;
         var contexts = new SortedDictionary<double, object>
         {
             [0] = new
@@ -62,45 +67,65 @@ public static class RecordingArtifacts
                 seconds = 0;
             else if (!within || relative < 0)
                 continue;
-            if (item.Classification is not null)
-                quality = (int)item.Classification;
-            if (item.State is not null)
-                state = item.State switch
+            double? Number(string name) => item.Value is { } value && value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var property) && property.TryGetDouble(out var number) ? number : ScalarNumber(name);
+            double? ScalarNumber(string name)
+            {
+                if (item.Value is not { ValueKind: JsonValueKind.Number } scalar || !scalar.TryGetDouble(out var number)) return null;
+                return (item.Occurrence, name) switch
                 {
-                    MachineState.Running => "machining",
-                    MachineState.Paused => "paused",
-                    MachineState.Alarm => "alarm",
-                    MachineState.Idle => "idle",
-                    MachineState.Stopped => "stopped",
-                    _ => "unknown"
+                    (EventOccurrence.FeedAdjusted, "feedOverridePercent") => number,
+                    (EventOccurrence.SpindleAdjusted, "spindleOverridePercent") => number,
+                    (EventOccurrence.QualityClassificationChanged, "classification") => number,
+                    _ => null
                 };
+            }
+            string? Text(string name) => item.Value is { } value && value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() : null;
+            string? ScalarText() => item.Value is { } scalar && scalar.ValueKind == JsonValueKind.String ? scalar.GetString() : null;
+            var atomicState = item.Occurrence == EventOccurrence.MachineStateChanged ? ScalarText() : Text("state");
+            var atomicClassification = Number("classification");
+            var atomicSpindleAdjusted = Number("adjustedSpindleRpm");
+            var atomicFeedAdjusted = Number("adjustedFeedMmPerMin");
+            var atomicFeedOverride = Number("feedOverridePercent");
+            var atomicSpindleOverride = Number("spindleOverridePercent");
+            if (atomicClassification is { } classification)
+                quality = (int)classification;
+            if (atomicState is not null)
+                state = atomicState.ToLowerInvariant() switch
+                {
+                    "running" => "running", "paused" => "paused", "alarm" => "alarm", "idle" => "idle", "stopped" => "stopped", _ => "unknown"
+                };
+            var stateChanged = item.Occurrence == EventOccurrence.MachineStateChanged || atomicState is not null;
             var spindleChanges = new List<string>();
             var feedChanges = new List<string>();
-            if (item.SpindleOverridePercent is not null)
+            var spindleOverride = atomicSpindleOverride;
+            var adjustedSpindle = atomicSpindleAdjusted;
+            var feedOverride = atomicFeedOverride;
+            var adjustedFeed = atomicFeedAdjusted;
+            if (spindleOverride is not null)
             {
-                parameters["SpindleSpeed"]!["AdjustmentPercent"] = item.SpindleOverridePercent;
+                parameters["SpindleSpeed"]!["AdjustmentPercent"] = spindleOverride;
                 spindleChanges.Add("AdjustmentPercent");
             }
 
-            if (item.AdjustedSpindleRpm is not null)
+            if (adjustedSpindle is not null)
             {
-                parameters["SpindleSpeed"]!["AdjustedRpm"] = item.AdjustedSpindleRpm;
+                parameters["SpindleSpeed"]!["AdjustedRpm"] = adjustedSpindle;
                 spindleChanges.Add("AdjustedRpm");
             }
 
-            if (item.FeedOverridePercent is not null)
+            if (feedOverride is not null)
             {
-                parameters["FeedRate"]!["AdjustmentPercent"] = item.FeedOverridePercent;
+                parameters["FeedRate"]!["AdjustmentPercent"] = feedOverride;
                 feedChanges.Add("AdjustmentPercent");
             }
 
-            if (item.AdjustedFeedMmPerMin is not null)
+            if (adjustedFeed is not null)
             {
-                parameters["FeedRate"]!["AdjustedMmPerMin"] = item.AdjustedFeedMmPerMin;
+                parameters["FeedRate"]!["AdjustedMmPerMin"] = adjustedFeed;
                 feedChanges.Add("AdjustedMmPerMin");
             }
 
-            annotations.Add(new { id = item.EventId.ToString(), timestamp_seconds = seconds, quality, observations = item.Message ?? item.Occurrence.ToString(), observations_format = "manual", created_at_utc = message.ReceivedAtUtc, updated_at_utc = message.ReceivedAtUtc, machine_state = state, machine_state_label = state, event_changes = new { quality = item.Classification is not null, machine_state = item.State is not null }, parameters = parameters.DeepClone(), parameter_changes = new { SpindleSpeed = spindleChanges.ToArray(), FeedRate = feedChanges.ToArray() }, occurrences = Array.Empty<string>(), driver = item });
+            annotations.Add(new { id = item.EventId.ToString(), timestamp_seconds = seconds, quality, occurrence = item.Occurrence.ToString(), value = item.Value, observations = item.Notes ?? item.Occurrence.ToString(), observations_format = "manual", created_at_utc = message.ReceivedAtUtc, updated_at_utc = message.ReceivedAtUtc, machine_state = state, machine_state_label = state, event_changes = new { quality = atomicClassification is not null, machine_state = stateChanged }, parameters = parameters.DeepClone(), parameter_changes = new { SpindleSpeed = spindleChanges.ToArray(), FeedRate = feedChanges.ToArray() }, occurrences = Array.Empty<string>(), driver = item });
         }
 
         Json(folder, "contexts.json", new { schema_version = 1, time_reference = "playback_seconds", contexts = contexts.Values.ToArray() });

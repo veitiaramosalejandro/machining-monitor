@@ -14,11 +14,11 @@ incluido na publicacao durante a configuracao das opcoes. A resolucao ocorre
 antes da validacao de arranque e nao depende do diretorio System32.
 
 FLUXO DO DRIVER
-RecordingExecution conserva contexto e eventos serializados. StartAsync envia
-contexto/inicio e espera pelo estado recording. StopAsync envia o fim e aguarda
-a finalizacao. Repeticoes usam os mesmos IDs e sequencias. Um HTTP 202 confirma
-aceitacao duravel, nao o inicio fisico da captura. A fila persistente de producao
-continua a ser responsabilidade do Driver; este exemplo guarda dados em memoria.
+CompleteDriverUsage utiliza PersistentDriverClient para persistir contexto e
+eventos em SQLite. StartRecordingAsync envia contexto/inicio e aguarda os recibos;
+StopRecordingAsync envia o fim. As confirmacoes fisicas chegam nos callbacks.
+Repeticoes conservam IDs, sequencias e timestamps. Um recibo de aceitacao duravel
+nao confirma o inicio fisico da captura. Ver DRIVER_CLIENT_INTEGRATION.md.
 
 RECECAO E DADOS
 ApiSecurity autentica e restringe maquinas. ContractValidator rejeita payloads

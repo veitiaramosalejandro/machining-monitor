@@ -3,6 +3,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using MachiningMonitor.Contracts;
 
 namespace MachiningMonitor.Service.Persistence;
@@ -26,6 +27,7 @@ public sealed class MessageEnvelope
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+        ,DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
     /// <summary>Serializes a validated contract canonically, hashes its payload, and adds receipt time and authenticated client metadata.</summary>

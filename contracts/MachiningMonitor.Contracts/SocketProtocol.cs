@@ -2,6 +2,7 @@
 // Defines TCP v1 envelopes and read/write limits independently of the TLS transport.
 using System.Buffers.Binary;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace MachiningMonitor.Contracts;
 
@@ -20,6 +21,7 @@ public static class SocketProtocol
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         MaxDepth = 64
     };
 

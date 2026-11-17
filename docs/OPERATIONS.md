@@ -41,4 +41,5 @@ SQLite, ficheiros WAL ou chaves para resolver um aviso.
 
 A integração do Driver deve conservar identidades e mensagens numa fila
 persistente. Um timeout não prova que o pedido foi rejeitado nem para a captura.
-O exemplo em `examples/DriverIntegration` mantém estado apenas em memória.
+O exemplo em `examples/CompleteDriverUsage` usa a fila SQLite persistente de
+`MachiningMonitor.Driver.Client` e recebe confirmacoes por callbacks.

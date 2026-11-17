@@ -43,7 +43,7 @@ internal static class ExecutionStartChecks
         // Summary: Adds a timestamped test execution event to the isolated journal for annotation checks.
         void Add(Guid id, long sequence, EventOccurrence occurrence, DateTimeOffset at)
         {
-            journal.SaveMessage(MessageEnvelope.Create(new MachiningEvent { EventId = id, MachineId = recording.MachineId, ExecutionId = recording.ExecutionId, DriverSessionId = session, Sequence = sequence, OccurredAtUtc = at, Category = EventCategory.Execution, Occurrence = occurrence }, "test-driver"), recording.ExecutionId);
+            journal.SaveMessage(MessageEnvelope.Create(new MachiningEvent { EventId = id, MachineId = recording.MachineId, ExecutionId = recording.ExecutionId, DriverSessionId = session, Sequence = sequence, OccurredAtUtc = at, Occurrence = occurrence }, "test-driver"), recording.ExecutionId);
         }
 
         Add(startId, 1, EventOccurrence.ExecutionStarted, capture.AddSeconds(-2));
