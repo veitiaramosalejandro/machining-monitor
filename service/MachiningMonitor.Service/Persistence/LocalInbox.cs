@@ -93,61 +93,69 @@ public sealed class LocalInbox : IDisposable
 
     /// <summary>Atomically deduplicates or stores a message before acknowledging it; conflicts and capacity failures leave it unaccepted.</summary>
     public async Task<LocalReceipt> AcceptAsync(MessageEnvelope message, CancellationToken token)
+        => (await AcceptManyAsync([message], token))[0];
+
+    /// <summary>Commits a simulation request and its derived events together, including retry deduplication.</summary>
+    public async Task<LocalReceipt[]> AcceptManyAsync(MessageEnvelope[] messages, CancellationToken token)
     {
         await gate.WaitAsync(token);
         try
         {
             using var connection = Open();
             using var transaction = connection.BeginTransaction();
-            using var lookup = connection.CreateCommand();
-            lookup.Transaction = transaction;
-            lookup.CommandText = """
-                SELECT * FROM Inbox WHERE MessageId=$id OR
-                    (MachineId=$machine AND DriverSessionId=$session AND Sequence=$sequence);
-                """;
-            AddIdentity(lookup, message);
-            using (var reader = lookup.ExecuteReader())
-            {
-                if (reader.Read())
-                {
-                    var original = Read(reader);
-                    if (original.Message.MessageId != message.MessageId || original.Message.Kind != message.Kind || !original.Message.HasEquivalentPayload(message) || reader.Read())
-                        throw new IdentityConflictException();
-                    return original with
-                    {
-                        Duplicate = true
-                    };
-                }
-            }
-
-            using var count = connection.CreateCommand();
-            count.Transaction = transaction;
-            count.CommandText = "SELECT COUNT(*) FROM Inbox WHERE State <> 'stored';";
-            if (Convert.ToInt64(count.ExecuteScalar(), CultureInfo.InvariantCulture) >= capacity)
-                throw new InboxFullException();
-            using var insert = connection.CreateCommand();
-            insert.Transaction = transaction;
-            insert.CommandText = """
-                INSERT INTO Inbox (MessageId,Kind,MachineId,DriverSessionId,Sequence,ExecutionId,
-                    OccurredAtUtc,ReceivedAtUtc,ClientName,PayloadHash,Payload)
-                VALUES ($id,$kind,$machine,$session,$sequence,$execution,$occurred,$received,$client,$hash,$payload);
-                """;
-            AddIdentity(insert, message);
-            insert.Parameters.AddWithValue("$kind", message.Kind);
-            insert.Parameters.AddWithValue("$execution", (object? )message.ExecutionId ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$occurred", message.OccurredAtUtc.ToString("O"));
-            insert.Parameters.AddWithValue("$received", message.ReceivedAtUtc.ToString("O"));
-            insert.Parameters.AddWithValue("$client", message.ClientName);
-            insert.Parameters.AddWithValue("$hash", message.PayloadHash);
-            insert.Parameters.AddWithValue("$payload", message.Payload);
-            insert.ExecuteNonQuery();
+            var receipts = messages.Select(message => AcceptCore(message, connection, transaction)).ToArray();
             transaction.Commit();
-            return new(message, "queued", false);
+            return receipts;
         }
-        finally
+        finally { gate.Release(); }
+    }
+
+    private LocalReceipt AcceptCore(MessageEnvelope message, SqliteConnection connection, SqliteTransaction transaction)
+    {
+    using var lookup = connection.CreateCommand();
+    lookup.Transaction = transaction;
+    lookup.CommandText = """
+        SELECT * FROM Inbox WHERE MessageId=$id OR
+            (MachineId=$machine AND DriverSessionId=$session AND Sequence=$sequence);
+        """;
+    AddIdentity(lookup, message);
+    using (var reader = lookup.ExecuteReader())
+    {
+        if (reader.Read())
         {
-            gate.Release();
+            var original = Read(reader);
+            if (original.Message.MessageId != message.MessageId || original.Message.Kind != message.Kind || !original.Message.HasEquivalentPayload(message) || reader.Read())
+                throw new IdentityConflictException();
+            return original with
+            {
+                Duplicate = true
+            };
         }
+    }
+
+    using var count = connection.CreateCommand();
+    count.Transaction = transaction;
+    count.CommandText = "SELECT COUNT(*) FROM Inbox WHERE State <> 'stored';";
+    if (Convert.ToInt64(count.ExecuteScalar(), CultureInfo.InvariantCulture) >= capacity)
+        throw new InboxFullException();
+    using var insert = connection.CreateCommand();
+    insert.Transaction = transaction;
+    insert.CommandText = """
+        INSERT INTO Inbox (MessageId,Kind,MachineId,DriverSessionId,Sequence,ExecutionId,
+            OccurredAtUtc,ReceivedAtUtc,ClientName,PayloadHash,Payload)
+        VALUES ($id,$kind,$machine,$session,$sequence,$execution,$occurred,$received,$client,$hash,$payload);
+        """;
+    AddIdentity(insert, message);
+    insert.Parameters.AddWithValue("$kind", message.Kind);
+    insert.Parameters.AddWithValue("$execution", (object? )message.ExecutionId ?? DBNull.Value);
+    insert.Parameters.AddWithValue("$occurred", message.OccurredAtUtc.ToString("O"));
+    insert.Parameters.AddWithValue("$received", message.ReceivedAtUtc.ToString("O"));
+    insert.Parameters.AddWithValue("$client", message.ClientName);
+    insert.Parameters.AddWithValue("$hash", message.PayloadHash);
+    insert.Parameters.AddWithValue("$payload", message.Payload);
+    insert.ExecuteNonQuery();
+
+        return new(message, "queued", false);
     }
 
     /// <summary>Looks up a retained receipt by message ID, returning null when the local inbox has no such record.</summary>

@@ -1,0 +1,11 @@
+<!-- Builds the reusable TLS Driver client with a durable SQLite outbox and typed failures. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Version>85.0.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../contracts/MachiningMonitor.Contracts/MachiningMonitor.Contracts.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
+  </ItemGroup>
+</Project>

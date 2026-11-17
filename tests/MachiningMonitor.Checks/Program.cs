@@ -86,28 +86,36 @@ internal static partial class Program
     {
         var value = new Dictionary<string, object?>
         {
-            ["schemaVersion"] = 6,
+            ["schemaVersion"] = 7,
             ["eventId"] = Guid.NewGuid(),
             ["machineId"] = "78c7a098-fefd-c793-9861-23dd53362c46",
             ["driverSessionId"] = Session,
             ["sequence"] = 2,
             ["occurredAtUtc"] = At,
             ["executionId"] = "test-cycle",
-            ["category"] = category,
             ["occurrence"] = occurrence
         };
         foreach (var(name, item)in fields)
             value[name] = item;
+        var atomicValue = value
+            .Where(pair => pair.Key is not ("schemaVersion" or "eventId" or "machineId" or "driverSessionId" or "sequence" or "occurredAtUtc" or "executionId" or "occurrence"))
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
+        value["value"] = atomicValue;
+        value["notes"] = occurrence.ToString();
         return JsonSerializer.Deserialize<MachiningEvent>(JsonSerializer.Serialize(value, MessageEnvelope.Json), MessageEnvelope.Json)!;
     }
 
     /// <summary>Runs isolated contract, inbox, HTTP, and optional SQL checks and removes only the uniquely named test database.</summary>
     public static async Task<int> Main(string[] args)
     {
+        if (args.FirstOrDefault() == "--client-crash-fixture") { PersistentClientCrashFixture(args[1]); return 0; }
         var root = Path.Combine(Path.GetTempPath(), "MachiningMonitor-Checks-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {
+            if (args.Contains("--simulation-only")) { CheckSimulation(); Console.WriteLine($"PASS: {assertions} simulation assertions."); return 0; }
+            if (args.Contains("--persistent-only")) { await CheckPersistentClientAsync(root); Console.WriteLine($"PASS: {assertions} persistent client assertions."); return 0; }
+            await CheckPersistentClientAsync(root);
             await CheckSocketsAsync(root, args.FirstOrDefault(x => !x.StartsWith("--", StringComparison.Ordinal)) ?? FindServiceDll());
             if (args.Contains("--sockets-only")) { Console.WriteLine($"PASS: {assertions} socket assertions."); return 0; }
             ValidateContracts();
@@ -171,8 +179,6 @@ internal static partial class Program
         Check(ContractValidator.Validate(Event(EventOccurrence.WPowerChanged, EventCategory.Measurement)).Count > 0, "new W reading required");
         Check(ContractValidator.Validate(Event(EventOccurrence.ActualFeedRateChanged, EventCategory.Measurement, ("actualFeedMmPerMin", 0))).Count == 0, "zero measurement is valid");
         Check(ContractValidator.Validate(Event(EventOccurrence.ActualSpindleSpeedChanged, EventCategory.Adjustment, ("actualSpindleRpm", 100))).Count > 0, "reject mismatched category");
-        Check(ContractValidator.Validate(Event(EventOccurrence.MachineStateChanged, EventCategory.MachineState, ("state", MachineState.Unknown))).Count == 0, "explicit unknown machine state");
-        Check(ContractValidator.Validate(Event(EventOccurrence.MachineStateChanged, EventCategory.MachineState, ("state", 999))).Count > 0, "reject undefined enum number");
         Check(ContractValidator.Validate(Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality, ("classification", QualityClassification.Unclassified), ("classificationSource", QualityAssessmentSource.System), ("classifiedAtUtc", At))).Count == 0, "system can clear quality");
         Check(ContractValidator.Validate(Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality, ("classification", QualityClassification.Acceptable), ("previousClassification", QualityClassification.Acceptable), ("classificationSource", QualityAssessmentSource.LiveOperator), ("classifiedAtUtc", At))).Count > 0, "reject unchanged quality");
         Check(ContractValidator.Validate(Event(EventOccurrence.SPowerChanged, EventCategory.Measurement, ("sPowerPercent", 12), ("occurredAtUtc", At.ToOffset(TimeSpan.FromHours(1))))).Count > 0, "UTC offset validation");
@@ -444,7 +450,6 @@ internal static partial class Program
         var events = new[]
         {
             Event(EventOccurrence.QualityClassificationChanged, EventCategory.Quality, ("sequence", 2001), ("classification", QualityClassification.Unclassified), ("previousClassification", QualityClassification.Good), ("classificationSource", QualityAssessmentSource.RecordingReview), ("classifiedAtUtc", At.AddHours(1)), ("classifiedBy", "reviewer-1"), ("message", new string ('Q', 5000))),
-            Event(EventOccurrence.MachineStateChanged, EventCategory.MachineState, ("sequence", 2002), ("state", MachineState.Running), ("previousState", MachineState.Idle)),
             Event(EventOccurrence.SpindleAdjusted, EventCategory.Adjustment, ("sequence", 2003), ("spindleOverridePercent", 90), ("previousSpindleOverridePercent", 100), ("adjustedSpindleRpm", 1080), ("previousAdjustedSpindleRpm", 1200)),
             Event(EventOccurrence.FeedAdjusted, EventCategory.Adjustment, ("sequence", 2004), ("feedOverridePercent", 90), ("previousFeedOverridePercent", 100), ("adjustedFeedMmPerMin", 450), ("previousAdjustedFeedMmPerMin", 500)),
             Event(EventOccurrence.ActualSpindleSpeedChanged, EventCategory.Measurement, ("sequence", 2005), ("actualSpindleRpm", 1078), ("previousActualSpindleRpm", 1198)),

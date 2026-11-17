@@ -76,43 +76,20 @@ internal static class ConsoleSimulation
         {
             ("contexts", SimulatedContext.Create(machine, programName, session, contextId, execution, at, args.ElementAtOrDefault(4) ?? ""))
         };
-        // Adds a sample occurrence to the shared simulation session, applying any occurrence-specific payload fields.
-        // Summary: Builds or submits a test CNC execution event while retaining the scenario's machine and sequence linkage.
-        void Event(long sequence, EventCategory category, EventOccurrence occurrence, Action<Dictionary<string, object?>>? fields = null)
+        // Send only lifecycle and simulation requests; the service chooses synthetic event data.
+        for (var sequence = 2; sequence <= 10; sequence++)
         {
-            var value = new Dictionary<string, object?>
+            var occurrence = sequence == 2 ? EventOccurrence.ExecutionStarted :
+                sequence == 10 ? EventOccurrence.ExecutionCompleted : EventOccurrence.FeedAdjusted;
+            var request = new Dictionary<string, object?>
             {
-                ["schemaVersion"] = 6,
-                ["eventId"] = Guid.NewGuid(),
-                ["machineId"] = machine,
-                ["driverSessionId"] = session,
-                ["sequence"] = sequence,
-                ["occurredAtUtc"] = at,
-                ["executionId"] = execution,
-                ["contextId"] = contextId,
-                ["category"] = category,
-                ["occurrence"] = occurrence
+                ["schemaVersion"] = 7, ["eventId"] = Guid.NewGuid(), ["machineId"] = machine,
+                ["driverSessionId"] = session, ["sequence"] = sequence, ["occurredAtUtc"] = at,
+                ["executionId"] = execution, ["contextId"] = contextId, ["occurrence"] = occurrence,
+                ["programName"] = programName, ["simulation"] = 1
             };
-            fields?.Invoke(value);
-            messages.Add(("events", value));
+            messages.Add(("events", request));
         }
-
-        // Start and end are program events; intermediate adjustment, measurement and quality events are optional for a minimal test.
-        Event(2, EventCategory.Execution, EventOccurrence.ExecutionStarted);
-        Event(3, EventCategory.Adjustment, EventOccurrence.SpindleAdjusted, x => x["adjustedSpindleRpm"] = 1080);
-        Event(4, EventCategory.Adjustment, EventOccurrence.FeedAdjusted, x => x["feedOverridePercent"] = 90);
-        Event(5, EventCategory.Measurement, EventOccurrence.ActualSpindleSpeedChanged, x => x["actualSpindleRpm"] = 1078);
-        Event(6, EventCategory.Measurement, EventOccurrence.ActualFeedRateChanged, x => x["actualFeedMmPerMin"] = 448);
-        Event(7, EventCategory.Measurement, EventOccurrence.SPowerChanged, x => x["sPowerPercent"] = 58);
-        Event(8, EventCategory.Measurement, EventOccurrence.WPowerChanged, x => x["wPowerPercent"] = 32);
-        Event(9, EventCategory.Quality, EventOccurrence.QualityClassificationChanged, x =>
-        {
-            x["classification"] = QualityClassification.Acceptable;
-            x["classificationSource"] = QualityAssessmentSource.LiveOperator;
-            x["classifiedAtUtc"] = DateTimeOffset.UtcNow;
-            x["classifiedBy"] = "simulated-operator";
-        });
-        Event(10, EventCategory.Execution, EventOccurrence.ExecutionCompleted);
         // Retries reuse the exact serialized request and identity; no new event is generated.
         foreach (var(path, payload)in messages)
         {

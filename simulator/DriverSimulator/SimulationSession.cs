@@ -4,25 +4,34 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using MachiningMonitor.Contracts;
+using MachiningMonitor.Driver.Client;
+using System.Security.Cryptography;
+using System.Collections.Concurrent;
 
 namespace DriverSimulator;
 // One execution, with stable request identities even when the user retries after a timeout.
 public sealed class SimulationSession : IDisposable
 {
     private readonly HttpClient client;
-    private readonly DriverSocketClient? sockets;
+    private readonly PersistentDriverClient? sockets;
+    private readonly SynchronizationContext? ownerContext = SynchronizationContext.Current;
+    private readonly ConcurrentQueue<SimulationNotification> confirmedNotifications = new();
+    private readonly HashSet<(string Execution, long Id)> displayedNotifications = new();
     /// <summary>Delivers unsolicited service data to the UI without interpreting it as CNC commands.</summary>
     public event Action<string>? SocketDataReceived;
     /// <summary>Publishes only service-issued notifications, never states inferred from polling or local timers.</summary>
     public event Action<SimulationNotification>? ServiceNotificationReceived;
+    /// <summary>Publishes the service ingestion receipt for every context or event accepted by either transport.</summary>
+    public event Action<SimulationEventReceipt>? EventReceiptReceived;
     /// <summary>Identifies how service confirmations reach this simulator session.</summary>
     public string TransportName => sockets is null ? "HTTP/HTTPS" : "TCP/TLS";
-    // Requests are serialized in memory: retries preserve IDs, sequence and original timestamps. A production Driver needs a durable disk queue.
+    // HTTP retains immutable payloads in memory; TLS also commits them to the reusable client's durable outbox.
     private readonly string contextJson;
     private string? startJson;
     private string? endJson;
     private bool contextAccepted;
     private long notificationCursor;
+    private long nextEventSequence = 10;
     public bool NotificationsSupported { get; private set; } = true;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -64,7 +73,38 @@ public sealed class SimulationSession : IDisposable
         // Use the machine Driver key, not the administrative key. Never log this header.
         client.DefaultRequestHeaders.Add("X-Api-Key", key);
         // Socket mode does not use the HTTP client for data or status; the key is sent only after the TLS handshake.
-        if (uri.Scheme == "tls") sockets = new DriverSocketClient(uri.Host, uri.Port > 0 ? uri.Port : 7443, key, machine, ExecutionId, Environment.GetEnvironmentVariable("MACHININGMONITOR_TLS_CA"));
+        if (uri.Scheme == "tls")
+        {
+            // A stable per-user, endpoint, and machine directory lets the next process recover unfinished deliveries.
+            var queueRoot = Environment.GetEnvironmentVariable("DRIVERSIMULATOR_QUEUE_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MachiningMonitor", "DriverSimulator", "queues");
+            var endpoint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{uri.Host.ToLowerInvariant()}:{uri.Port}:{machine:D}")));
+            var caPath = Environment.GetEnvironmentVariable("MACHININGMONITOR_TLS_CA");
+            sockets = new PersistentDriverClient(new DriverClientOptions
+            {
+                Host = uri.Host, Port = uri.Port > 0 ? uri.Port : 7443, MachineId = machine,
+                QueueDirectory = Path.Combine(queueRoot, endpoint), ApiKeyProvider = _ => ValueTask.FromResult(key),
+                TrustedCaCertificatePath = caPath,
+                NotificationHandler = async (notification, token) =>
+                {
+                    var item = new SimulationNotification { Id = notification.Id, AtUtc = notification.AtUtc, State = notification.State, Detail = notification.Detail, ExecutionId = notification.ExecutionId };
+                    // Complete UI/application handling before the shared client acknowledges its durable confirmation.
+                    await DispatchToOwnerAsync(() =>
+                    {
+                        // A failed durable acknowledgment can replay a successfully displayed callback in this same UI session.
+                        var identity = (notification.ExecutionId, notification.Id);
+                        if (displayedNotifications.Contains(identity)) return;
+                        ServiceNotificationReceived?.Invoke(item);
+                        displayedNotifications.Add(identity);
+                        if (notification.ExecutionId == ExecutionId) confirmedNotifications.Enqueue(item);
+                    }, token).ConfigureAwait(false);
+                },
+                DataHandler = async (data, token) => await DispatchToOwnerAsync(() => SocketDataReceived?.Invoke(data.Payload.GetRawText()), token).ConfigureAwait(false),
+                // The explicit private-CA laboratory mode retains the v66 simulator policy; the library defaults to online revocation.
+                RevocationMode = string.IsNullOrWhiteSpace(caPath) ? System.Security.Cryptography.X509Certificates.X509RevocationMode.Online : System.Security.Cryptography.X509Certificates.X509RevocationMode.NoCheck
+            });
+            sockets.Subscribe(ExecutionId);
+            sockets.Start();
+        }
         ProgramName = program.Trim();
         contextJson = JsonSerializer.Serialize(SimulatedContext.Create(Machine, ProgramName, session, context, ExecutionId, DateTimeOffset.UtcNow, machineName), Json);
     }
@@ -72,7 +112,7 @@ public sealed class SimulationSession : IDisposable
     // Create an execution event with the context IDs. Web JSON uses camelCase; Contracts enum converters emit names such as ExecutionStarted.
 
     /// <summary>Serializes an execution event linked to this context and Driver session with the supplied occurrence and sequence.</summary>
-    private string Event(EventOccurrence occurrence, long sequence) => JsonSerializer.Serialize(new MachiningEvent { EventId = Guid.NewGuid(), MachineId = Machine, DriverSessionId = session, Sequence = sequence, OccurredAtUtc = DateTimeOffset.UtcNow, ExecutionId = ExecutionId, ContextId = context, Category = EventCategory.Execution, Occurrence = occurrence }, Json);
+    private string Event(EventOccurrence occurrence, long sequence) => JsonSerializer.Serialize(new MachiningEvent { SchemaVersion = 7, EventId = Guid.NewGuid(), MachineId = Machine, DriverSessionId = session, Sequence = sequence, OccurredAtUtc = DateTimeOffset.UtcNow, ExecutionId = ExecutionId, ContextId = context, Occurrence = occurrence, ProgramName = ProgramName, Simulation = 1, Notes = occurrence.ToString() }, Json);
     // POST to the context or event ingestion endpoint. A 2xx response confirms HTTP acceptance, not physical capture startup or finalization.
 
     /// <summary>Sends the immutable payload through the selected transport and requires durable acceptance acknowledgment.</summary>
@@ -83,17 +123,26 @@ public sealed class SimulationSession : IDisposable
             // The TCP envelope adds correlation; the inner contract preserves the original IDs, sequences, and timestamps.
             try
             {
-                var reply = await sockets.RequestAsync(route == "contexts" ? "context" : "event", JsonSerializer.Deserialize<JsonElement>(json));
-                if (reply.Type != "receipt") throw new IOException("Missing durable socket receipt.");
+                var id = route == "contexts" ? sockets.EnqueueContext(JsonSerializer.Deserialize<MachiningContext>(json, Json)!) : sockets.EnqueueEvent(JsonSerializer.Deserialize<MachiningEvent>(json, Json)!);
+                // A bounded UI wait does not cancel durable delivery; the supervisor continues retrying in the background.
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var receipt = await sockets.WaitForDeliveryAsync(id, timeout.Token);
+                await DispatchToOwnerAsync(() => EventReceiptReceived?.Invoke(new SimulationEventReceipt(route, receipt.MessageId, receipt.Status, receipt.Duplicate, receipt.ReceivedAtUtc)), CancellationToken.None);
                 return;
             }
-            catch (Exception error) when (error is IOException or System.Net.Sockets.SocketException or System.Security.Authentication.AuthenticationException)
+            catch (OperationCanceledException error) { throw new TaskCanceledException("A confirmação ainda não chegou. A mensagem permanece na fila persistente.", error); }
+            catch (DriverClientException error)
             { throw new HttpRequestException(error.Message, error); }
         }
         // A successful POST confirms ingestion only; separate status polling confirms actual media capture.
         using var response = await client.PostAsync("/api/v6/" + route, new StringContent(json, Encoding.UTF8, "application/json"));
         if (response.IsSuccessStatusCode)
+        {
+            var receipt = await response.Content.ReadFromJsonAsync<SimulationEventReceipt>(Json);
+            if (receipt is not null)
+                EventReceiptReceived?.Invoke(receipt with { Route = route });
             return;
+        }
         string? title = null;
         try
         {
@@ -106,6 +155,42 @@ public sealed class SimulationSession : IDisposable
         throw new HttpRequestException($"Pedido recusado ({(int)response.StatusCode}). {title ?? response.ReasonPhrase}", null, response.StatusCode);
     }
 
+    /// <summary>Sends a generated machining event and exposes the service receipt to the simulator UI.</summary>
+    public async Task<SimulationEventReceipt> SendRandomEventAsync()
+    {
+        if (!StartAccepted || Finished)
+            throw new InvalidOperationException("Inicie uma gravação antes de enviar eventos.");
+
+        var item = new MachiningEvent
+        {
+            SchemaVersion = 7,
+            EventId = Guid.NewGuid(), MachineId = Machine, DriverSessionId = session,
+            Sequence = nextEventSequence++, OccurredAtUtc = DateTimeOffset.UtcNow,
+            ExecutionId = ExecutionId, ContextId = context,
+            ProgramName = ProgramName, Simulation = 1,
+            Occurrence = EventOccurrence.FeedAdjusted,
+            Notes = "Request a service-generated simulation event"
+        };
+        var json = JsonSerializer.Serialize(item, Json);
+        if (sockets is not null)
+        {
+            var id = sockets.EnqueueEvent(item);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var receipt = await sockets.WaitForDeliveryAsync(id, timeout.Token);
+            var mapped = new SimulationEventReceipt("events", receipt.MessageId, receipt.Status, receipt.Duplicate, receipt.ReceivedAtUtc);
+            await DispatchToOwnerAsync(() => EventReceiptReceived?.Invoke(mapped), CancellationToken.None);
+            return mapped;
+        }
+
+        using var response = await client.PostAsync("/api/v6/events", new StringContent(json, Encoding.UTF8, "application/json"));
+        response.EnsureSuccessStatusCode();
+        var httpReceipt = await response.Content.ReadFromJsonAsync<SimulationEventReceipt>(Json)
+            ?? throw new JsonException("O serviço não devolveu o recibo do evento.");
+        var result = httpReceipt with { Route = "events" };
+        EventReceiptReceived?.Invoke(result);
+        return result;
+    }
+
     // Start button: send context first (Sequence=1), then ExecutionStarted (Sequence=2). Keep the session if a response is lost.
 
     /// <summary>Sends the context and start event in order while retaining acceptance state for safe retries.</summary>
@@ -116,6 +201,14 @@ public sealed class SimulationSession : IDisposable
             throw new InvalidOperationException("Esta execução já foi terminada.");
         if (StartAccepted)
             return;
+        if (sockets is not null)
+        {
+            // The same high-level API used by a real Driver atomically persists context and start before network delivery.
+            StartAttempted = true;
+            await AcceptSocketOperation(async token => { await sockets.StartRecordingAsync(JsonSerializer.Deserialize<MachiningContext>(contextJson, Json)!, token); });
+            contextAccepted = true; StartAccepted = true; StartedAt ??= DateTimeOffset.UtcNow;
+            return;
+        }
         if (!contextAccepted)
         {
             await Send("contexts", contextJson);
@@ -139,10 +232,39 @@ public sealed class SimulationSession : IDisposable
             return;
         if (!StartAttempted)
             throw new InvalidOperationException("Ainda não foi enviado um início de execução.");
+        if (sockets is not null)
+        {
+            // Repeated stop calls reuse the operation ID stored by the client, even after an uncertain delivery.
+            await AcceptSocketOperation(async token => { await sockets.StopRecordingAsync(ExecutionId, DateTimeOffset.UtcNow, token); });
+            EndAccepted = true;
+            return;
+        }
         // This simulator sends a normal end. For an actual abort use ExecutionAborted with the same execution identity; do not send both as normal ends.
         endJson ??= Event(EventOccurrence.ExecutionCompleted, 3);
         await Send("events", endJson);
         EndAccepted = true;
+    }
+
+    /// <summary>Bounds the UI wait while leaving persistent operations under the client's background delivery supervisor.</summary>
+    private static async Task AcceptSocketOperation(Func<CancellationToken, Task> operation)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try { await operation(timeout.Token); }
+        catch (OperationCanceledException error) { throw new TaskCanceledException("A confirmação ainda não chegou. A operação permanece na fila persistente.", error); }
+        catch (DriverClientException error) { throw new HttpRequestException(error.Message, error); }
+    }
+
+    /// <summary>Marshals shared-client callbacks to the simulator UI without blocking the network reader or acknowledging before handling.</summary>
+    private async Task DispatchToOwnerAsync(Action action, CancellationToken token)
+    {
+        if (ownerContext is null || SynchronizationContext.Current == ownerContext) { token.ThrowIfCancellationRequested(); action(); return; }
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ownerContext.Post(_ =>
+        {
+            try { token.ThrowIfCancellationRequested(); action(); completion.TrySetResult(); }
+            catch (Exception error) { completion.TrySetException(error); }
+        }, null);
+        await completion.Task.WaitAsync(token).ConfigureAwait(false);
     }
 
     // Poll the actual state: recording confirms capture; completed/aborted/failed/etc. are terminal. A 404 may be transient.
@@ -155,13 +277,12 @@ public sealed class SimulationSession : IDisposable
             // The same connection retrieves the actual state without using the HTTP endpoint.
             try
             {
-                var socketResponse = await sockets.RequestAsync("status", new { executionId = ExecutionId });
-                var value = socketResponse.Payload.GetProperty("execution");
-                var status = value.ValueKind == JsonValueKind.Null ? null : value.Deserialize<ExecutionStatus>(Json);
+                var value = await sockets.GetExecutionStatusAsync(ExecutionId);
+                var status = value?.Deserialize<ExecutionStatus>(Json);
                 if (status?.State is "completed" or "aborted" or "failed" or "interrupted" or "disabled" or "missed" or "conflict" or "ended_without_start") RecordingTerminated = true;
                 return status;
             }
-            catch (Exception error) when (error is IOException or System.Net.Sockets.SocketException or System.Security.Authentication.AuthenticationException)
+            catch (DriverClientException error)
             { throw new HttpRequestException(error.Message, error); }
         }
         using var response = await client.GetAsync("/api/recording/execution/" + Uri.EscapeDataString(Machine.ToString("D")) + "/" + Uri.EscapeDataString(ExecutionId));
@@ -186,17 +307,9 @@ public sealed class SimulationSession : IDisposable
         {
             // Drain the queue in the UI context: the network reader never writes directly to controls.
             // The cursor advances only after consuming notifications; reconnection may repeat previously seen IDs.
-            while (sockets.TryReceive(out var message))
-            {
-                if (message!.Type == "data") SocketDataReceived?.Invoke(message.Payload.GetRawText());
-                else if (message.Type == "notification")
-                {
-                    var item = message.Payload.GetProperty("notification").Deserialize<SimulationNotification>(Json)!;
-                    if (item.Id > notificationCursor) { result.Add(item); notificationCursor = item.Id; }
-                }
-            }
-            sockets.SetNotificationCursor(notificationCursor);
-            return PublishServiceNotifications(result);
+            // Callbacks already process and acknowledge incoming data; this queue only refreshes the current execution panel.
+            while (confirmedNotifications.TryDequeue(out var item)) result.Add(item);
+            return result;
         }
         if (!NotificationsSupported)
             return result;
@@ -240,7 +353,7 @@ public sealed class SimulationSession : IDisposable
     }
 
     /// <summary>Releases HTTP and TLS without fabricating an end event for an execution still in progress.</summary>
-    public void Dispose() { sockets?.Dispose(); client.Dispose(); }
+    public void Dispose() { sockets?.DisposeAsync().AsTask().GetAwaiter().GetResult(); client.Dispose(); }
 }
 
 // Service status DTO. DurationSeconds comes from the service; the window timer does not measure actual media duration.
@@ -257,6 +370,7 @@ public sealed class ExecutionStatus
 // Notification ordered by Id: use State for logic and Detail for display/diagnostics, never parse prose as a protocol.
 public sealed class SimulationNotification
 {
+    public string? ExecutionId { get; set; }
     public long Id { get; set; }
     public DateTimeOffset AtUtc { get; set; }
     public string State { get; set; } = "";
@@ -270,3 +384,11 @@ public sealed class NotificationPage
     public long NextCursor { get; set; }
     public bool HasMore { get; set; }
 }
+
+// Durable ingestion receipt returned by the service for a context or event message.
+public sealed record SimulationEventReceipt(
+    string? Route,
+    Guid MessageId,
+    string Status,
+    bool Duplicate,
+    DateTimeOffset ReceivedAtUtc);

@@ -1,5 +1,28 @@
 # Machining Monitor
 
+v75 configures the Driver key directly in the `apiKey` constant at the start of
+`examples/CompleteDriverUsage/Program.cs`, alongside host, machine, queue, and
+port settings. No environment variable is required by this example.
+See `LEIA-ME_v75.txt`.
+
+v75 replaces `MachiningEvent` with the reduced schema version 7 atomic contract:
+one occurrence, optional state, one JSON value, and optional notes. `MachineStateChanged`
+is no longer an `EventOccurrence`; quality classification remains occurrence 10.
+
+v75 introduces schema version 7 atomic machining events. Each event contains one
+`EventOccurrence`, one JSON `Value`, optional `State`, and optional `Notes`.
+Schema version 6 payloads remain accepted for transition from existing Drivers.
+
+v70 keeps `CompleteDriverUsage` as the sole reusable-client integration example.
+Its `Program.cs` starts with editable connection and queue settings; the Driver
+key is read from `MACHININGMONITOR_API_KEY`. See `LEIA-ME_v70.txt`.
+
+v69 adds `MachiningMonitor.Driver.Client`, the reusable persistent TCP/TLS client
+now used by DriverSimulator. It provides high-level recording operations,
+automatic reconnects, a SQLite outbox, typed failures, and unsolicited callbacks.
+See `LEIA-ME_v69.txt`, `docs/DRIVER_CLIENT_INTEGRATION.md`, and
+`examples/CompleteDriverUsage` for integration with a real Driver.
+
 v68: simulator execution IDs use a GUID in N format without the `sim-` prefix,
 in both desktop and console modes. See `LEIA-ME_v68.txt`.
 
@@ -34,7 +57,7 @@ início e fim e consulta o estado efetivo da gravação.
 - [Configuração e operação](docs/OPERATIONS.md)
 - [Comportamento das opções de gravação](docs/RECORDING.txt)
 - [Contratos de contexto e evento](docs/CONTRACTS.md)
-- [Integração mínima do Driver](examples/DriverIntegration/LEIA-ME.txt)
+- [Exemplo completo de integração do Driver](examples/CompleteDriverUsage/README.md)
 - [Reprodução das gravações](docs/PLAYBACK.txt)
 - [Primeira utilização de SQL](docs/SQL_SETUP.md)
 - [Instalação como serviço Windows](docs/WINDOWS_SERVICE.txt)

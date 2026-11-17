@@ -124,6 +124,19 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
         }
 
         var item = JsonSerializer.Deserialize<MachiningEvent>(message.Payload, MessageEnvelope.Json)!;
+        // Simulation starts create the complete context in the service. Production starts only propagate the supplied program name.
+        if (item.Occurrence == EventOccurrence.ExecutionStarted &&
+            journal.Context(item.MachineId, item.DriverSessionId, item.OccurredAtUtc, item.ContextId) is null)
+        {
+            var context = item.Simulation == 1
+                ? SimulationData.Create(item.MachineId, item.ProgramName ?? "Simulation", item.DriverSessionId,
+                    item.ContextId ?? item.EventId, item.ExecutionId!, item.OccurredAtUtc)
+                : new MachiningContext { ContextId = item.ContextId ?? item.EventId, MachineId = item.MachineId,
+                    DriverSessionId = item.DriverSessionId, Sequence = item.Sequence, OccurredAtUtc = item.OccurredAtUtc,
+                    ExecutionId = item.ExecutionId, ProgramName = item.ProgramName };
+            context.Sequence = item.Sequence;
+            journal.SaveContext(context);
+        }
         var executionId = item.ExecutionId ?? (active.TryGetValue(item.MachineId, out var currentCapture) && item.DriverSessionId == currentCapture.Execution.DriverSessionId ? currentCapture.Execution.ExecutionId : null);
         if (executionId is not null)
             journal.SaveMessage(message, executionId);

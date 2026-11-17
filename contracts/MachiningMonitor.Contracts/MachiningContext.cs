@@ -15,6 +15,8 @@ public sealed class MachiningContext
 {
     /// <summary>Transport schema identifier expected by the ingestion API. Preserve it when retrying the same message.</summary>
     public int SchemaVersion { get; set; } = 6;
+    /// <summary>Propagates simulation mode through the high-level recording API; zero is production.</summary>
+    public int Simulation { get; set; }
 
     /// <summary>Unique identifier of this complete context snapshot. Generate once and preserve it when retrying; events reference this snapshot.</summary>
     public required Guid ContextId { get; set; }

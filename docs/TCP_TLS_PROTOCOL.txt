@@ -64,8 +64,12 @@ Ao perder uma resposta, repetir o mesmo contrato, incluindo IDs e timestamps.
 Conservar fila de saida duravel no Driver para sobreviver a reinicios.
 
 IMPLEMENTACOES DE REFERENCIA
+driver/MachiningMonitor.Driver.Client/PersistentDriverClient.cs: cliente recomendado
+para o Driver real, com reconexao automatica, outbox SQLite e erros tipados.
+Ver DRIVER_CLIENT_INTEGRATION.md e examples/CompleteDriverUsage.
 contracts/MachiningMonitor.Contracts/SocketProtocol.cs: framing/envelopes.
-contracts/MachiningMonitor.Contracts/DriverSocketClient.cs: TLS, reader continuo,
+contracts/MachiningMonitor.Contracts/DriverSocketClient.cs: referencia legada sem
+fila persistente; TLS, reader continuo,
 correlacao, subscricao, heartbeat e reconexao no pedido seguinte.
 simulator/DriverSimulator/SimulationSession.cs: mesmos contratos em HTTP/TCP.
 service/MachiningMonitor.Service/IngestionService.cs: aceitacao comum.

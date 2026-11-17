@@ -4,7 +4,9 @@ Biblioteca C# para partilhar entre o Driver e o serviço. Abrir
 `MachiningMonitor.slnx` no Visual Studio 2026. O serviço implementa estes contratos e
 endpoints. Os eventos de execucao controlam a gravacao de multimedia; ver RECORDING.txt.
 
-SchemaVersion e 6. Os materiais e o tipo de ferramenta usam enumeracoes.
+MachiningEvent usa SchemaVersion 7. Cada evento e atomico: uma Occurrence, um Value,
+State opcional e Notes opcional. QualityClassificationChanged conserva o identificador 10.
+MachineStateChanged nao pertence a EventOccurrence; o estado e enviado em State.
 As rotas de ingestao sao `/api/v6`.
 
 ## Endpoints de receção
@@ -34,7 +36,7 @@ Erros: 400 para contrato inválido; 401/403 para autenticação/autorização;
 
 ## Regras comuns
 
-- SchemaVersion deve ser 6; IDs GUID não vazios; MachineId como GUID permanente não vazio (pode ser o GUID do recurso máquina no SolidSET);
+- MachiningEvent deve usar SchemaVersion 7; IDs GUID não vazios; MachineId como GUID permanente não vazio (pode ser o GUID do recurso máquina no SolidSET);
   Sequence positiva e crescente, partilhada pelos dois tipos de mensagem,
   por máquina/sessão. DriverSessionId novo em cada arranque do Driver.
 - OccurredAtUtc é o instante de origem, com offset UTC zero. O serviço guarda
@@ -60,7 +62,8 @@ null não herda o valor anterior. Uma troca de ferramenta origina um novo
 ContextId e preserva o histórico. A reconexão não altera retroativamente o
 contexto de intervalos sem observação.
 
-100 em SpindleOverridePercent ou FeedOverridePercent significa 100%.
+O objeto Value contém apenas os dados da ocorrência atual. 100 significa 100% quando
+uma ocorrência de ajuste usa uma percentagem.
 AdjustedSpindleRpm e AdjustedFeedMmPerMin representam os valores comandados após
 o ajuste, em rpm e mm/min. Podem ser enviados em vez das percentagens, ou em
 conjunto. ActualSpindleRpm e ActualFeedMmPerMin são os valores reais medidos.
@@ -82,7 +85,7 @@ enumerações e campos com grandeza e unidade explícitas.
 | `MachineState` | `MachineStateChanged` | State obrigatório; PreviousState opcional |
 | `Adjustment` | `SpindleAdjusted` | SpindleOverridePercent ou AdjustedSpindleRpm (pelo menos um) |
 | `Adjustment` | `FeedAdjusted` | FeedOverridePercent ou AdjustedFeedMmPerMin (pelo menos um) |
-| `Tool` | `ToolChanged` | ContextId obrigatório, referindo o novo contexto |
+| `Tool` | `ToolChange` | Início da troca de ferramenta; ContextId obrigatório, referindo o novo contexto. A ocorrência seguinte normalmente marca o fim do intervalo. |
 | `Alarm` | `AlarmRaised` | Code obrigatório; Message opcional |
 | `Alarm` | `AlarmCleared` | Code obrigatório; Message opcional |
 | `Quality` | `QualityClassificationChanged` | ExecutionId, Classification, ClassificationSource e ClassifiedAtUtc obrigatórios; PreviousClassification opcional |
@@ -238,7 +241,9 @@ alteração conserva EventId e conteúdo. A mudança de Acceptable para Good e u
 mudança posterior para Excellent são dois eventos distintos, incluindo quando
 introduzidos durante a revisão. Não substituir o evento anterior.
 
-Esta versão representa alterações pontuais. Ainda não define intervalos, remoção
+As ocorrências instantâneas representam alterações pontuais. ToolChange,
+ToolMeasurement e AlarmRaised iniciam intervalos; a ocorrência seguinte,
+normalmente, estabelece o fim do intervalo anterior. O contrato ainda não define remoção
 de anotações nem a identificação da anotação a corrigir. Corrigir dados de um
 evento já enviado é diferente de registar uma nova alteração e precisará de um
 contrato próprio; não reutilizar o ID com conteúdo diferente.

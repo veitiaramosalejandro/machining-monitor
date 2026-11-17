@@ -4,9 +4,13 @@ namespace DriverSimulator;
 // Convert service states into UI messages. The Driver must not treat these descriptions as its contract.
 public static class SimulatorLog
 {
+    /// <summary>Formats the durable service receipt that confirms ingestion of a context or machining event.</summary>
+    public static string EventReceipt(string transport, SimulationEventReceipt receipt) =>
+        $"Serviço ({transport}): receção confirmada — {receipt.Route ?? "mensagem"}, #{receipt.MessageId}, estado {receipt.Status}{(receipt.Duplicate ? ", duplicado" : "")}.";
+
     /// <summary>Marks an actual service notification with its transport and stable ID so reception is visible in the log.</summary>
     public static string ServiceConfirmation(string transport, SimulationNotification notification) =>
-        $"Serviço ({transport}, #{notification.Id}): {Describe(notification.State, notification.Detail)}";
+        $"Serviço ({transport}, #{notification.Id}{(notification.ExecutionId is { } execution ? $", execução {execution}" : "")}): {Describe(notification.State, notification.Detail)}";
 
     // Highlight warning states/details; this color rule does not control the execution lifecycle.
 
