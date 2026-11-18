@@ -4,6 +4,51 @@ namespace MachiningMonitor.Service;
 // A complete synthetic snapshot, constructed once per execution and reused unchanged on retries.
 public static class SimulationData
 {
+    /// <summary>Chooses one coherent pair; active work requires Running and inactive states use Idle activity.</summary>
+    private static (MachineState State, MachineActivity Activity) StatusPair(Guid identity)
+    {
+        var seed = BitConverter.ToInt32(System.Security.Cryptography.SHA256.HashData(identity.ToByteArray()), 0);
+        var random = new Random(seed);
+        var pairs = new[]
+        {
+            (MachineState.Running, MachineActivity.Machining),
+            (MachineState.Running, MachineActivity.WarmUp),
+            (MachineState.Running, MachineActivity.ToolChange),
+            (MachineState.Running, MachineActivity.ToolMeasurement),
+            (MachineState.Paused, MachineActivity.Idle),
+            (MachineState.Stopped, MachineActivity.Idle),
+            (MachineState.Idle, MachineActivity.Idle),
+            (MachineState.Alarm, MachineActivity.Idle)
+        };
+        return pairs[random.Next(pairs.Length)];
+    }
+
+    /// <summary>Emits atomic status companions for simulated execution boundaries and intermediate transitions.</summary>
+    public static MachiningEvent[] LifecycleStatus(MachiningEvent item)
+    {
+        if (item.Simulation != 1 || item.Occurrence is not (EventOccurrence.ExecutionStarted or EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted or EventOccurrence.MachineStateChanged or EventOccurrence.MachineActivityChanged)) return [];
+        var starting = item.Occurrence == EventOccurrence.ExecutionStarted;
+        MachiningEvent Change(EventOccurrence occurrence, object value)
+        {
+            Guid Derived(Guid source) => new(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes("simulation-status-v1:" + occurrence + ":" + source.ToString("D"))).AsSpan(0, 16));
+            return new MachiningEvent
+            {
+                EventId = Derived(item.EventId), MachineId = item.MachineId, DriverSessionId = Derived(item.DriverSessionId),
+                Sequence = item.Sequence, OccurredAtUtc = item.OccurredAtUtc, ExecutionId = item.ExecutionId,
+                ContextId = item.ContextId, ProgramName = item.ProgramName, Simulation = 1, Occurrence = occurrence,
+                Value = System.Text.Json.JsonSerializer.SerializeToElement(value, value.GetType()),
+                Notes = "Service-generated simulation: " + occurrence
+            };
+        }
+        var pair = StatusPair(item.EventId);
+        if (item.Occurrence == EventOccurrence.MachineStateChanged)
+            return [Change(EventOccurrence.MachineActivityChanged, pair.Activity)];
+        if (item.Occurrence == EventOccurrence.MachineActivityChanged)
+            return [Change(EventOccurrence.MachineStateChanged, pair.State)];
+        return [Change(EventOccurrence.MachineStateChanged, starting ? MachineState.Running : MachineState.Stopped),
+            Change(EventOccurrence.MachineActivityChanged, starting ? MachineActivity.Machining : MachineActivity.Idle)];
+    }
     /// <summary>Creates a read-value event at the same instant as a simulated percentage adjustment.</summary>
     public static MachiningEvent? Reading(MachiningEvent item, MachiningContext context)
     {
@@ -42,7 +87,8 @@ public static class SimulationData
         var random = new Random(BitConverter.ToInt32(System.Security.Cryptography.SHA256.HashData(item.EventId.ToByteArray()), 0));
         var occurrences = new[] { EventOccurrence.FeedAdjusted, EventOccurrence.SpindleAdjusted,
             EventOccurrence.ActualFeedRateChanged, EventOccurrence.ActualSpindleSpeedChanged,
-            EventOccurrence.SPowerChanged, EventOccurrence.WPowerChanged };
+            EventOccurrence.SPowerChanged, EventOccurrence.WPowerChanged,
+            EventOccurrence.MachineStateChanged, EventOccurrence.MachineActivityChanged };
         var occurrence = occurrences[random.Next(occurrences.Length)];
         var value = occurrence switch
         {
@@ -56,7 +102,12 @@ public static class SimulationData
             SchemaVersion = item.SchemaVersion, EventId = item.EventId, MachineId = item.MachineId,
             DriverSessionId = item.DriverSessionId, Sequence = item.Sequence, OccurredAtUtc = item.OccurredAtUtc,
             ExecutionId = item.ExecutionId, ContextId = item.ContextId, ProgramName = item.ProgramName,
-            Simulation = 1, Occurrence = occurrence, Value = System.Text.Json.JsonSerializer.SerializeToElement(value),
+            Simulation = 1, Occurrence = occurrence, Value = occurrence switch
+            {
+                EventOccurrence.MachineStateChanged => System.Text.Json.JsonSerializer.SerializeToElement(StatusPair(item.EventId).State),
+                EventOccurrence.MachineActivityChanged => System.Text.Json.JsonSerializer.SerializeToElement(StatusPair(item.EventId).Activity),
+                _ => System.Text.Json.JsonSerializer.SerializeToElement(value)
+            },
             Notes = "Service-generated simulation: " + occurrence
         };
     }

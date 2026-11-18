@@ -1,4 +1,4 @@
-# Service-side simulation (v85)
+# Service-side simulation (v87)
 
 MachiningEvent.ProgramName carries the CNC program name. The recording start event
 populates the initial recording context and exported ProgramName metadata.
@@ -25,6 +25,21 @@ read-value event at the same timestamp, calculated as programmed value * percent
 Both messages are committed together. Derived readings use a deterministic service
 session and identifier to avoid collisions with the Driver's sequence and retries.
 This calculated reading is synthetic and is never generated for production events.
+
+Simulation also generates MachineStateChanged and MachineActivityChanged requests
+with named enum values. ExecutionStarted creates two additional atomic events at
+the same instant: Running and Machining. Completion or abort creates Stopped and
+Idle. Intermediate simulation requests randomly select machining measurements,
+percentage adjustments, controller state changes, or physical activity changes.
+Running does not imply Machining; the two dimensions remain independent.
+Each simulated status transition now emits a coherent pair of atomic state and
+activity events at the same instant. Running is paired with Machining, WarmUp,
+ToolChange, or ToolMeasurement. Paused, Stopped, Idle, and Alarm are paired with Idle
+activity, meaning no physical operation is active in this simulation. This is a
+simulation policy, not a restriction imposed on production controller mappings.
+Changing the controller state does not end a recording: the lifecycle occurrence
+still controls capture termination. All additional events have deterministic
+identifiers and are committed with their source lifecycle event for safe retries.
 
 Validation:
 
