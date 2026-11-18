@@ -28,6 +28,9 @@ public sealed class IngestionService(LocalInbox inbox, RecordingJournal journal)
         {
             // AcceptAsync returns only after the local commit: a lost response can be retried with the same ID.
             MessageEnvelope[] messages = [envelope];
+            // Boundary status events are separate atomic messages, committed with the lifecycle request.
+            if (contract is MachiningEvent lifecycle)
+                messages = [envelope, .. SimulationData.LifecycleStatus(lifecycle).Select(item => MessageEnvelope.Create(item, "service-simulation"))];
             if (contract is MachiningEvent { Simulation: 1, Occurrence: EventOccurrence.SpindleAdjusted or EventOccurrence.FeedAdjusted } adjustment)
             {
                 var context = adjustment.ContextId is { } contextId && inbox.Find(contextId) is { Message.Kind: "context" } receipt

@@ -63,7 +63,10 @@ public static class RecordingArtifacts
             var initialStart = item.Occurrence == EventOccurrence.ExecutionStarted && item.EventId == e.StartEventId;
             if (item.Occurrence == EventOccurrence.ExecutionStarted && !initialStart)
                 continue;
-            if (initialStart)
+            // Simulated status changes share the original start instant, before the first media sample.
+            var initialStatus = item.Simulation == 1 && item.OccurredAtUtc == e.DriverStartedAtUtc &&
+                item.Occurrence is EventOccurrence.MachineStateChanged or EventOccurrence.MachineActivityChanged;
+            if (initialStart || initialStatus)
                 seconds = 0;
             else if (!within || relative < 0)
                 continue;
