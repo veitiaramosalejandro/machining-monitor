@@ -1,5 +1,17 @@
 # Machining Monitor
 
+v97 prepara as ligações antes da reprodução, mantém o servidor de áudio ativo e dá prioridade à paragem. Consulte `LEIA-ME_v97.txt`. Usar com PowerShell v343.
+
+
+v96 permite arrancar o Analyzer sem parâmetros, usando appsettings.json. Consulte `LEIA-ME_v96.txt`. Compatível com PowerShell v342.
+
+
+v95 permite usar o certificado do Windows no Analyzer pela impressão digital, incluindo chaves não exportáveis. Consulte `LEIA-ME_v95.txt`. Compatível com PowerShell v342.
+
+
+v94 centraliza a análise no serviço, com PowerShell v342, tokens temporários e TLS. Consulte `LEIA-ME_v94.txt`.
+
+
 v75 configures the Driver key directly in the `apiKey` constant at the start of
 `examples/CompleteDriverUsage/Program.cs`, alongside host, machine, queue, and
 port settings. No environment variable is required by this example.

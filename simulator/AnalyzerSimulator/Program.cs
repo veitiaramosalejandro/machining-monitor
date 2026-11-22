@@ -1,5 +1,7 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Sockets;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using MachiningMonitor.Contracts;
 
@@ -10,13 +12,15 @@ internal static class Program
     public static async Task<int> Main(string[] args)
     {
         Console.OutputEncoding = new System.Text.UTF8Encoding(false);
-        string Option(string name, string fallback) { var i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : fallback; }
-        if (args.Contains("--help")) { Console.WriteLine("AnalyzerSimulator [--listen 0.0.0.0] [--port 7444] [--ffmpeg path-to-ffmpeg.exe]"); return 0; }
+        if (args.Contains("--help")) { Console.WriteLine("AnalyzerSimulator [--config appsettings.json] [--listen 0.0.0.0] [--port 7444] [--ffmpeg path-to-ffmpeg.exe] [--certificate analyzer.pfx | --certificate-thumbprint THUMBPRINT] [--certificate-store LocalMachine|CurrentUser]"); return 0; }
         try
         {
-            var address = IPAddress.Parse(Option("--listen", "0.0.0.0"));
-            var port = int.Parse(Option("--port", AnalysisProtocol.DefaultPort.ToString()));
-            var ffmpeg = AnalyzerTools.FindFFmpeg(Option("--ffmpeg", ""), AppContext.BaseDirectory, Environment.CurrentDirectory, Environment.GetEnvironmentVariable("PATH"));
+            var settings = AnalyzerSettings.Load(args, AppContext.BaseDirectory);
+            var address = IPAddress.Parse(settings.ListenAddress);
+            var port = settings.Port;
+            var ffmpeg = AnalyzerTools.FindFFmpeg(settings.FFmpegPath, AppContext.BaseDirectory, Environment.CurrentDirectory, Environment.GetEnvironmentVariable("PATH"));
+            using var certificate = AnalyzerCertificate.Load(settings.CertificatePath, settings.CertificateThumbprint,
+                settings.CertificateStore, Environment.GetEnvironmentVariable("ANALYZER_CERTIFICATE_PASSWORD"));
             using var lifetime = new CancellationTokenSource();
             Console.CancelKeyPress += (_, e) => { e.Cancel = true; lifetime.Cancel(); };
             await using var engine = new AnalysisEngine(ffmpeg, text => Console.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {text}"));
@@ -31,7 +35,7 @@ internal static class Program
                     socket.NoDelay = true;
                     Console.WriteLine("Ligação TCP recebida de " + socket.Client.RemoteEndPoint);
                     clients.RemoveAll(t => t.IsCompleted);
-                    clients.Add(Handle(socket, engine, lifetime.Token));
+                    clients.Add(Handle(socket, engine, certificate, lifetime.Token));
                 }
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -52,13 +56,16 @@ internal static class Program
         }
     }
 
-    private static async Task Handle(TcpClient socket, AnalysisEngine engine, CancellationToken token)
+    private static async Task Handle(TcpClient socket, AnalysisEngine engine, X509Certificate2 certificate, CancellationToken token)
     {
         using (socket)
         {
             try
             {
-                var stream = socket.GetStream();
+                using var stream = new SslStream(socket.GetStream());
+                using var handshake = CancellationTokenSource.CreateLinkedTokenSource(token);
+                handshake.CancelAfter(TimeSpan.FromSeconds(10));
+                await stream.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = certificate }, handshake.Token);
                 while (!token.IsCancellationRequested)
                 {
                     var message = await SocketProtocol.ReadAsync(stream, token);
@@ -73,11 +80,16 @@ internal static class Program
                         var stop = message.Payload.Deserialize<AnalysisStop>(SocketProtocol.Json) ?? throw new InvalidDataException("Missing stop payload.");
                         result = await engine.StopAsync(stop.SessionId);
                     }
+                    else if (message.Type == "analysis.data")
+                        result = await engine.DataAsync(message.Payload.Deserialize<AnalysisData>(SocketProtocol.Json) ?? throw new InvalidDataException("Missing data."));
+                    else if (message.Type == "analysis.heartbeat")
+                        result = await engine.HeartbeatAsync(message.Payload.Deserialize<AnalysisStop>(SocketProtocol.Json)!.SessionId);
+                    else if (message.Type == "analysis.ping") result = new(Guid.Empty, "ready");
                     else throw new InvalidDataException("Unknown analyzer command.");
                     await SocketProtocol.WriteAsync(stream, SocketMessage.Create(AnalysisProtocol.Accepted, message.RequestId, result), token);
                 }
             }
-            catch (Exception e) when (e is IOException or OperationCanceledException or SocketException or InvalidDataException or JsonException or ArgumentException)
+            catch (Exception e) when (e is System.Security.Authentication.AuthenticationException or IOException or OperationCanceledException or SocketException or InvalidDataException or JsonException or ArgumentException)
             {
                 if (!token.IsCancellationRequested && e is not EndOfStreamException) Console.Error.WriteLine("Ligação: " + e.Message);
             }

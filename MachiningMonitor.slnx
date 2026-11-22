@@ -5,4 +5,7 @@
   <Project Path="simulator/AnalyzerSimulator/AnalyzerSimulator.csproj" />
   <Project Path="driver/MachiningMonitor.Driver.Client/MachiningMonitor.Driver.Client.csproj" />
   <Project Path="examples/CompleteDriverUsage/CompleteDriverUsage.csproj" />
+  <Project Path="tests/AnalysisFlow.Checks/AnalysisFlow.Checks.csproj" />
+  <Project Path="tests/AnalyzerCertificate.Checks/AnalyzerCertificate.Checks.csproj" />
+  <Project Path="tests/AudioContinuity.Checks/AudioContinuity.Checks.csproj" />
 </Solution>
