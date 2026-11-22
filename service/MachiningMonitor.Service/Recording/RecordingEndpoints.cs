@@ -11,7 +11,7 @@ public static class RecordingEndpoints
         // Authorize each operation for its machine and return public configuration snapshots rather than stored secrets.
         app.Use(async (context, next) =>
         {
-            if (context.Request.Path == "/recording" || context.Request.Path.StartsWithSegments("/api/recording"))
+            if (context.Request.Path == "/settings" || context.Request.Path == "/recording" || context.Request.Path.StartsWithSegments("/api/recording"))
             {
                 context.Response.Headers.CacheControl = "no-store";
                 context.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -21,7 +21,8 @@ public static class RecordingEndpoints
 
             await next(context);
         });
-        app.MapGet("/recording", () => Results.Content(RecordingPage.Html, "text/html; charset=utf-8"));
+        app.MapGet("/recording", (HttpContext http) => Results.Redirect("/settings" + http.Request.QueryString));
+        app.MapGet("/settings", () => Results.Content(RecordingPage.Html, "text/html; charset=utf-8"));
         app.MapGet("/api/recording/machines", (HttpContext http, RecordingConfigurationStore store) =>
         {
             var client = ApiSecurity.Client(http);
@@ -75,23 +76,6 @@ public static class RecordingEndpoints
             if (!request.Confirm)
                 return Results.Problem(statusCode: 400, title: "Confirme a limpeza da lista de execuções recentes.");
             return Results.Ok(new { removed = journal.ClearRecent(machine) });
-        });
-        app.MapGet("/api/recording/audio-devices/{machine}", async (Guid machine, HttpContext http, Microsoft.Extensions.Options.IOptions<RecordingOptions> options, CancellationToken token) =>
-        {
-            if (!Authorized(http, machine))
-                return Results.Problem(statusCode: 403, title: "Permissão de configuração necessária.");
-            try
-            {
-                return Results.Ok(await RecordingSources.AudioDevices(options.Value.FFmpegPath, token));
-            }
-            catch (PlatformNotSupportedException)
-            {
-                return Results.Problem(statusCode: 400, title: "A deteção de áudio local requer Windows.");
-            }
-            catch (Exception error)when (error is IOException or System.ComponentModel.Win32Exception)
-            {
-                return Results.Problem(statusCode: 503, title: "O componente de gravação do serviço não está disponível.");
-            }
         });
         app.MapGet("/api/recording/configuration/{machine}", (Guid machine, HttpContext http, RecordingConfigurationStore store) =>
         {

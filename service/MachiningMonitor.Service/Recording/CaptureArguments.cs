@@ -45,19 +45,12 @@ public static class CaptureArguments
             Input(args, Endpoint(camera.Url, camera.Username, camera.Password), combined);
         if (config.Mode != "VIDEO")
         {
-            if (config.AudioSourceType == "RTSP")
-                Input(args, Endpoint(config.AudioRtspUrl, config.AudioRtspUsername, config.AudioRtspPassword), combined);
-            else
-            {
-                if (combined)
-                    args.AddRange(["-use_wallclock_as_timestamps", "1", "-isync", "0"]);
-                args.AddRange(["-fflags", "nobuffer", "-thread_queue_size", "1024", "-f", "dshow", "-audio_buffer_size", config.AudioBufferMilliseconds.ToString(CultureInfo.InvariantCulture), "-i", "audio=" + config.AudioDevice]);
-            }
+            Input(args, Endpoint(config.AudioRtspUrl, config.AudioRtspUsername, config.AudioRtspPassword), combined);
         }
 
         var sync = Sync(config);
         var clock = combined ? "asetpts=N/SR/TB+STARTPTS,aresample=48000:first_pts=0" : "asetpts=PTS-STARTPTS";
-        var gainDb = config.AudioSourceType == "Local" ? 0 : config.AudioRtspProfiles.FirstOrDefault(x => x.AudioRtspUrl == config.AudioRtspUrl && x.AudioRtspUsername == config.AudioRtspUsername)?.GainDb ?? config.AudioRtspGainDb;
+        var gainDb = config.AudioRtspProfiles.FirstOrDefault(x => x.AudioRtspUrl == config.AudioRtspUrl && x.AudioRtspUsername == config.AudioRtspUsername)?.GainDb ?? config.AudioRtspGainDb;
         var gain = N(config.AudioVolumePercent / 100 * Math.Pow(10, gainDb / 20));
         var seconds = config.SegmentMinutes * 60;
         for (var i = 0; i < cameras.Length; i++)

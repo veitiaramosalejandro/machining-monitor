@@ -4,40 +4,12 @@ using System.Text.RegularExpressions;
 namespace MachiningMonitor.Service.Recording;
 public static class RecordingSources
 {
-    public sealed record AudioDevice(string Name, string InputName);
-
-    /// <summary>Enumerates Windows DirectShow audio inputs by parsing FFmpeg&apos;s device listing and alternate input names.</summary>
-    public static async Task<List<AudioDevice>> AudioDevices(string ffmpeg, CancellationToken token)
-    {
-        if (!OperatingSystem.IsWindows())
-            throw new PlatformNotSupportedException();
-        var(_, text, _) = await Run(ffmpeg, ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"], 5, token);
-        var result = new List<AudioDevice>();
-        foreach (var line in text.Split('\n'))
-        {
-            var audio = Regex.Match(line, "\"([^\"]+)\" \\(audio\\)");
-            if (audio.Success)
-                result.Add(new(audio.Groups[1].Value, audio.Groups[1].Value));
-            else if (result.Count > 0)
-            {
-                var alternative = Regex.Match(line, "Alternative name \"([^\"]+)\"");
-                if (alternative.Success)
-                    result[^1] = result[^1] with
-                    {
-                        InputName = alternative.Groups[1].Value
-                    };
-            }
-        }
-
-        return result;
-    }
-
     public const int AvailabilityTimeoutSeconds = 5;
 
     /// <summary>Probes a camera by requiring decoded video frames within the source availability deadline.</summary>
     public static Task<bool> Camera(string ffmpeg, CameraConfiguration camera, CancellationToken token) => Probe(ffmpeg, ["-nostdin", "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp", "-timeout", "5000000", "-analyzeduration", "1000000", "-i", CaptureArguments.Endpoint(camera.Url, camera.Username, camera.Password), "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-", "-progress", "pipe:1"], @"(?m)^frame=\s*[1-9]\d*\s*$", token);
 
-    /// <summary>Builds an audio probe for the selected local or RTSP source and requires decoded audio progress.</summary>
+    /// <summary>Builds an audio probe for the selected RTSP source and requires decoded audio progress.</summary>
     public static Task<bool> Audio(string ffmpeg, MachineRecordingConfiguration config, int bufferMilliseconds, CancellationToken token)
     {
         var args = new List<string>
@@ -47,14 +19,7 @@ public static class RecordingSources
             "-loglevel",
             "error"
         };
-        if (config.AudioSourceType == "Local")
-        {
-            if (!OperatingSystem.IsWindows())
-                throw new PlatformNotSupportedException();
-            args.AddRange(["-f", "dshow", "-audio_buffer_size", bufferMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture), "-i", "audio=" + config.AudioDevice]);
-        }
-        else
-            args.AddRange(["-rtsp_transport", "tcp", "-timeout", "5000000", "-analyzeduration", "1000000", "-i", CaptureArguments.Endpoint(config.AudioRtspUrl, config.AudioRtspUsername, config.AudioRtspPassword)]);
+        args.AddRange(["-rtsp_transport", "tcp", "-timeout", "5000000", "-analyzeduration", "1000000", "-i", CaptureArguments.Endpoint(config.AudioRtspUrl, config.AudioRtspUsername, config.AudioRtspPassword)]);
         args.AddRange(["-map", "0:a:0", "-t", "0.2", "-f", "null", "-", "-progress", "pipe:1"]);
         return Probe(ffmpeg, args.ToArray(), @"(?m)^out_time_(?:us|ms)=[1-9]\d*\s*$", token);
     }
@@ -108,9 +73,9 @@ public static class RecordingSources
             if (config.Mode != "AUDIO")
                 foreach (var camera in config.Cameras.Where(c => c.Enabled))
                     sources.Add(("camera", camera.Name, ct => Camera(ffmpeg, camera, ct)));
-            if (config.Mode != "VIDEO" && (config.AudioSourceType == "Local" ? !string.IsNullOrWhiteSpace(config.AudioDevice) : !string.IsNullOrWhiteSpace(config.AudioRtspUrl)))
+            if (config.Mode != "VIDEO" && !string.IsNullOrWhiteSpace(config.AudioRtspUrl))
             {
-                var name = config.AudioSourceType == "Local" ? config.AudioDeviceName : config.AudioRtspProfiles.FirstOrDefault(p => p.AudioRtspUrl == config.AudioRtspUrl && p.AudioRtspUsername == config.AudioRtspUsername)?.Name;
+                var name = config.AudioRtspProfiles.FirstOrDefault(p => p.AudioRtspUrl == config.AudioRtspUrl && p.AudioRtspUsername == config.AudioRtspUsername)?.Name;
                 sources.Add(("audio", string.IsNullOrWhiteSpace(name) ? "Áudio externo" : name, ct => Audio(ffmpeg, config, bufferMilliseconds, ct)));
             }
 

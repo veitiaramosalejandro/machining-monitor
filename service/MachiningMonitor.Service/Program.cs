@@ -1,4 +1,4 @@
-﻿// Module: Program.cs
+// Module: Program.cs
 // Bootstraps configuration, service hosting, SQL initialization, authentication, ingestion endpoints, and diagnostics.
 using System.Text.Json.Serialization;
 using MachiningMonitor.Contracts;

@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -57,14 +57,36 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
     private async Task Prepare(Guid machine, CancellationToken token)
     {
         var config = configurations.Read(machine);
-        if (!config.AnalyzerEnabled) throw new InvalidOperationException("Analyzer disabled.");
+        if (!config.AnalyzerPlaybackEnabled) throw new InvalidOperationException("Playback analysis disabled.");
         await Task.WhenAll(
             Channel(machine, config.AnalyzerHost, config.AnalyzerPort, config.AnalyzerCertificateSha256).Send("analysis.ping", new { }, token),
             Channel(machine, config.AnalyzerHost, config.AnalyzerPort, config.AnalyzerCertificateSha256, true).Send("analysis.ping", new { }, token));
     }
 
+    public sealed record AnalyzerProbeRequest(string Host, int Port, string CertificateSha256);
+
     public static void Map(WebApplication app)
     {
+        app.MapPost("/api/recording/analyzer-check/{machine:guid}", async (Guid machine, AnalyzerProbeRequest request, HttpContext http, CancellationToken token) =>
+        {
+            if (!http.Request.IsHttps) return Results.Problem(statusCode: 400, title: "HTTPS is required.");
+            var client = ApiSecurity.Client(http);
+            if (!client.CanConfigureRecording || !ApiSecurity.CanAccess(client, machine)) return Results.StatusCode(403);
+            if (string.IsNullOrWhiteSpace(request.Host) || request.Host.Length > 253 || request.Host.Any(char.IsWhiteSpace) || request.Host.Any(char.IsControl) || request.Port is < 1 or > 65535 || request.CertificateSha256 is null ||
+                (request.CertificateSha256.Length != 0 && (request.CertificateSha256.Length != 64 || !request.CertificateSha256.All(Uri.IsHexDigit))))
+                return Results.Problem(statusCode: 400, title: "Destino do Analyzer inválido.");
+            try
+            {
+                // A separate short-lived channel cannot disrupt active analysis or start audio.
+                using var probe = new AnalyzerConnection(request.Host, request.Port, request.CertificateSha256);
+                await probe.Send("analysis.ping", new { }, token);
+                return Results.Ok(new { message = "Ligação ao módulo de análise verificada (TLS e resposta do protocolo)." });
+            }
+            catch (System.Security.Authentication.AuthenticationException)
+            { return Results.Problem(statusCode: 503, title: "Falha na validação TLS do módulo de análise. Verifique o nome, a confiança e o SHA-256 do certificado."); }
+            catch (Exception e) when (e is IOException or SocketException or OperationCanceledException)
+            { return Results.Problem(statusCode: 503, title: "Não foi possível ligar ao módulo de análise ou obter uma resposta válida."); }
+        });
         app.MapPost("/api/analysis/playback/{machine:guid}/prepare", async (Guid machine, HttpContext http, AnalysisCoordinator coordinator, CancellationToken token) =>
         {
             if (!http.Request.IsHttps) return Results.Problem(statusCode: 400, title: "HTTPS is required.");
@@ -74,7 +96,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
                 await coordinator.Prepare(machine, token);
                 return Results.Ok(new { state = "ready" });
             }
-            catch (InvalidOperationException) { return Results.Problem(statusCode: 409, title: "Analyzer disabled for this machine."); }
+            catch (InvalidOperationException) { return Results.Problem(statusCode: 409, title: "Análise ao reproduzir gravações desativada para esta máquina."); }
             catch (Exception e) when (e is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException)
             { return Results.Problem(statusCode: 503, title: "Analyzer connection unavailable or TLS validation failed."); }
         });
@@ -125,7 +147,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         {
             if (sessions.Count >= 128) throw new InvalidOperationException("Too many analysis sessions.");
             var config = configurations.Read(request.MachineId);
-            if (!config.AnalyzerEnabled) throw new InvalidOperationException("Analyzer disabled for this machine.");
+            if (!config.AnalyzerPlaybackEnabled) throw new InvalidOperationException("Análise ao reproduzir gravações desativada para esta máquina.");
             var source = string.IsNullOrWhiteSpace(config.RecordedAudioProfile) ? null : config.AudioRtspProfiles.SingleOrDefault(p => p.Name == config.RecordedAudioProfile);
             if (source is null || string.IsNullOrWhiteSpace(source.AudioRtspUrl)) throw new ArgumentException("Configure the recorded audio source on the service.");
             var candidate = new Session(new(request.SessionId, source.AudioRtspUrl, request.Username, request.Token, request.MachineId, "RecordingManager", request.ExecutionId, WaitForAudio: true), config.AnalyzerHost, config.AnalyzerPort, owner, config.AnalyzerCertificateSha256) { Expires = request.ExpiresAtUtc };
@@ -203,7 +225,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         {
             if (DateTimeOffset.UtcNow - message.OccurredAtUtc > TimeSpan.FromSeconds(60)) return;
             var config = configurations.Read(message.MachineId, true);
-            if (!config.AnalyzerEnabled) return;
+            if (!config.AnalyzerRealtimeEnabled) return;
             if (config.AudioSourceType != "RTSP" || string.IsNullOrWhiteSpace(config.AudioRtspUrl)) throw new InvalidOperationException("Real-time analysis requires an RTSP audio source.");
             var session = new Session(new(item.EventId, config.AudioRtspUrl, config.AudioRtspUsername, config.AudioRtspPassword ?? "", message.MachineId, "Driver", item.ExecutionId), config.AnalyzerHost, config.AnalyzerPort, "Driver", config.AnalyzerCertificateSha256) { Lease = DateTimeOffset.MaxValue, DriverSessionId = message.DriverSessionId };
             sessions.TryAdd(item.EventId, session);

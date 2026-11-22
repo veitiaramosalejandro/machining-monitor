@@ -1,4 +1,4 @@
-﻿namespace MachiningMonitor.Contracts;
+namespace MachiningMonitor.Contracts;
 
 // Reuses SocketMessage and SocketProtocol framing used by DriverSimulator.
 public static class AnalysisProtocol

@@ -1,4 +1,15 @@
+# Machining Monitor v105
+
+Abas de configuração em `/settings`, áudio apenas RTSP e verificação TLS/protocolo do módulo de análise. Consulte `LEIA-ME_v105.txt`. O appsettings.json do Analyzer não é distribuído.
+
+# Machining Monitor v99
+
+Configuração em `/settings` com sete separadores. Consulte `LEIA-ME_v99.txt`. O appsettings.json do Analyzer não é distribuído.
+
 # Machining Monitor
+
+v98 separa a ativação dos modos na secção Análise IA e reúne as seleções de áudio junto das fontes RTSP. Consulte `LEIA-ME_v98.txt`. Compatível com Analyzer v97 e PowerShell v343.
+
 
 v97 prepara as ligações antes da reprodução, mantém o servidor de áudio ativo e dá prioridade à paragem. Consulte `LEIA-ME_v97.txt`. Usar com PowerShell v343.
 

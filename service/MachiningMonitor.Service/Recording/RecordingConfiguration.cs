@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Nodes;
+using System.Text.Json.Nodes;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
@@ -30,7 +30,14 @@ public sealed class MachineRecordingConfiguration
 {
     /// <summary>Readable machine name used for display and new recording folders; the permanent GUID remains the identity.</summary>
     public string MachineName { get; set; } = "";
-    public bool AnalyzerEnabled { get; set; }
+    private bool legacyAnalyzerEnabled;
+    private bool? realtimeEnabled;
+    private bool? playbackEnabled;
+    // Keep old configuration/import files readable. Explicit mode flags always
+    // take precedence, independently of JSON property order.
+    public bool AnalyzerEnabled { get => AnalyzerRealtimeEnabled || AnalyzerPlaybackEnabled; set => legacyAnalyzerEnabled = value; }
+    public bool AnalyzerRealtimeEnabled { get => realtimeEnabled ?? legacyAnalyzerEnabled; set => realtimeEnabled = value; }
+    public bool AnalyzerPlaybackEnabled { get => playbackEnabled ?? legacyAnalyzerEnabled; set => playbackEnabled = value; }
     public string AnalyzerHost { get; set; } = "localhost";
     public int AnalyzerPort { get; set; } = 7444;
     public string AnalyzerCertificateSha256 { get; set; } = "";
@@ -87,7 +94,7 @@ public sealed class MachineRecordingConfiguration
     /// <summary>Additional gain applied to local DirectShow audio before writing the recording.</summary>
     public double LocalAudioGainDb { get; set; }
 
-    /// <summary>Overall recording volume percentage applied to the selected external audio input.</summary>
+    /// <summary>Legacy volume retained only for compatibility; new configurations use the per-source RTSP gain.</summary>
     public double AudioVolumePercent { get; set; } = 100;
 
     /// <summary>DirectShow audio input buffer in milliseconds; larger values can tolerate scheduling jitter at the cost of latency.</summary>
@@ -129,8 +136,8 @@ public sealed class MachineRecordingConfiguration
             throw new ArgumentException("Modo inválido.");
         if (Language is not ("pt" or "en"))
             throw new ArgumentException("Idioma inválido.");
-        if (AudioSourceType is not ("Local" or "RTSP"))
-            throw new ArgumentException("Origem de áudio inválida.");
+        if (AudioSourceType != "RTSP")
+            throw new ArgumentException("Apenas áudio por RTSP é suportado. Selecione uma fonte RTSP.");
         Number(SegmentMinutes, 0.000001, 1440, "Duração dos blocos");
         Number(AudioVolumePercent, 0, 1000, "Volume");
         Number(LocalAudioGainDb, -20, 40, "Ganho local");
@@ -286,6 +293,16 @@ public sealed class RecordingConfigurationStore
             {
                 MachineName = machine.ToString("D")
             };
+            if (config.AudioSourceType == "Local")
+            {
+                // Never silently replace a removed local input with a different saved RTSP source.
+                config.Enabled = false;
+                config.AudioSourceType = "RTSP";
+                config.AudioRtspUrl = "";
+                config.AudioRtspUsername = "";
+                config.AudioRtspPassword = null;
+                config.HasAudioRtspPassword = false;
+            }
             Transform(config, value => reveal ? protector.Unprotect(value) : null);
             return config;
         }
