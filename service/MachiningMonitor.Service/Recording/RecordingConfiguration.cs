@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+﻿using System.Text.Json.Nodes;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
@@ -30,6 +30,11 @@ public sealed class MachineRecordingConfiguration
 {
     /// <summary>Readable machine name used for display and new recording folders; the permanent GUID remains the identity.</summary>
     public string MachineName { get; set; } = "";
+    public bool AnalyzerEnabled { get; set; }
+    public string AnalyzerHost { get; set; } = "localhost";
+    public int AnalyzerPort { get; set; } = 7444;
+    public string AnalyzerCertificateSha256 { get; set; } = "";
+    public string RecordedAudioProfile { get; set; } = "";
 
     /// <summary>Allows automatic recording for this machine; disabling it does not delete configuration or old recordings.</summary>
     public bool Enabled { get; set; }
@@ -108,6 +113,11 @@ public sealed class MachineRecordingConfiguration
     /// <summary>Checks source selection, output settings, finite numeric ranges and credentials before accepting a recording configuration.</summary>
     public void Validate()
     {
+        if (AnalyzerPort is < 1 or > 65535 || string.IsNullOrWhiteSpace(AnalyzerHost) || AnalyzerHost.Any(char.IsControl) ||
+            (AnalyzerCertificateSha256.Length > 0 && (AnalyzerCertificateSha256.Length != 64 || !AnalyzerCertificateSha256.All(Uri.IsHexDigit))))
+            throw new ArgumentException("Destino do Analyzer inválido.");
+        if (RecordedAudioProfile.Length > 0 && AudioRtspProfiles.Count(p => p.Name == RecordedAudioProfile) != 1)
+            throw new ArgumentException("Selecione uma fonte única para o áudio externo gravado.");
         // Reject invalid combinations before saving or launching FFmpeg so a bad draft cannot replace the last usable configuration.
         if (MachineName is null || MachineName.Length > 128 || MachineName.Any(char.IsControl))
             throw new ArgumentException("Indique um nome de máquina válido.");

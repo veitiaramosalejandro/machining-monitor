@@ -1,4 +1,4 @@
-// Module: Program.cs
+﻿// Module: Program.cs
 // Bootstraps configuration, service hosting, SQL initialization, authentication, ingestion endpoints, and diagnostics.
 using System.Text.Json.Serialization;
 using MachiningMonitor.Contracts;
@@ -82,12 +82,15 @@ builder.Services.AddOptions<RecordingOptions>().BindConfiguration("Recording") /
 .PostConfigure(options => RecordingTools.Configure(options, AppContext.BaseDirectory)).Validate(x => !string.IsNullOrWhiteSpace(x.FFmpegPath) && x.StartupTimeoutSeconds is >= 5 and <= 300 && x.StopTimeoutSeconds is >= 1 and <= 120 && x.MaximumStartAgeSeconds is >= 1 and <= 300 && x.AudioBufferMilliseconds is >= 0 and <= 2000, "Invalid recording settings.").ValidateOnStart();
 builder.Services.AddSingleton<RecordingConfigurationStore>();
 builder.Services.AddSingleton<RecordingJournal>();
+builder.Services.AddSingleton<AnalysisCoordinator>();
+builder.Services.AddHostedService(p => p.GetRequiredService<AnalysisCoordinator>());
 builder.Services.AddHostedService<RecordingWorker>();
 builder.Services.Configure<HostOptions>(x => x.ShutdownTimeout = TimeSpan.FromSeconds(150));
 builder.Services.AddSingleton<SqlStore>();
 builder.Services.AddSingleton<DeliveryHealth>();
 builder.Services.AddHostedService<DeliveryWorker>();
 var app = builder.Build();
+AnalysisCoordinator.Map(app);
 // Converts request binding errors and unexpected failures into consistent, non-sensitive problem responses.
 app.UseExceptionHandler(handler => handler.Run(context =>
 {

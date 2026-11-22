@@ -1,0 +1,226 @@
+﻿using System.Collections.Concurrent;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Text.Json;
+using MachiningMonitor.Contracts;
+using MachiningMonitor.Service.Persistence;
+using MachiningMonitor.Service.Recording;
+
+namespace MachiningMonitor.Service;
+
+public sealed record PlaybackAnalysisRequest(Guid MachineId, Guid SessionId, string ExecutionId,
+    string Token, string Username, DateTimeOffset ExpiresAtUtc, long Sequence,
+    double PositionSeconds, JsonElement Context, JsonElement[] Events, DateTimeOffset? SentAtUtc = null);
+
+// Recorded data never enters the production inbox or the recording worker.
+// Acknowledgments mean the Analyzer accepted the command; network failures remain retryable.
+public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfigurationStore configurations,
+    RecordingJournal journal, ILogger<AnalysisCoordinator> logger) : BackgroundService
+{
+    private sealed class Session(AnalysisStart start, string host, int port, string owner, string certificate = "")
+    {
+        public AnalysisStart Start { get; } = start;
+        public string Host { get; } = host;
+        public int Port { get; } = port;
+        public string Owner { get; } = owner;
+        public string Certificate { get; } = certificate;
+        public long Sequence { get; set; }
+        public DateTimeOffset Lease { get; set; } = DateTimeOffset.UtcNow.AddSeconds(20);
+        public DateTimeOffset Expires { get; set; } = DateTimeOffset.MaxValue;
+        public Guid DriverSessionId { get; set; }
+        public CancellationTokenSource Pending { get; } = new();
+        public SemaphoreSlim Gate { get; } = new(1);
+        public DateTimeOffset Renewed { get; set; } = DateTimeOffset.UtcNow;
+    }
+    private readonly SemaphoreSlim gate = new(1);
+    private readonly ConcurrentDictionary<Guid, Session> sessions = new();
+    private readonly ConcurrentDictionary<Guid, (Guid Machine, string Owner, DateTimeOffset At)> stopped = new();
+    private readonly ConcurrentDictionary<(Guid Machine, string Host, int Port, string Pin, bool Priority), AnalyzerConnection> channels = new();
+    private readonly Dictionary<(Guid Machine, Guid Driver), MachiningContext> latestContexts = [];
+    private long cursor;
+
+    private AnalyzerConnection Channel(Guid machine, string host, int port, string pin, bool priority = false) =>
+        channels.GetOrAdd((machine, host, port, pin, priority), key => new(key.Host, key.Port, key.Pin));
+    private async Task Send(Session session, string type, object payload, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, type == AnalysisProtocol.Stop ? CancellationToken.None : session.Pending.Token);
+        var channel = Channel(session.Start.MachineId, session.Host, session.Port, session.Certificate, type == AnalysisProtocol.Stop);
+        try { await channel.Send(type, payload, deadline.Token, type == AnalysisProtocol.Stop ? null : session.Start); }
+        catch (Exception e) when (type == AnalysisProtocol.Stop && !deadline.IsCancellationRequested && e is IOException or SocketException)
+        {
+            // Stop is idempotent. Recover an idle priority connection once without
+            // putting stop behind the data channel or reviving the session.
+            await channel.Send(type, payload, deadline.Token);
+        }
+    }
+
+    private async Task Prepare(Guid machine, CancellationToken token)
+    {
+        var config = configurations.Read(machine);
+        if (!config.AnalyzerEnabled) throw new InvalidOperationException("Analyzer disabled.");
+        await Task.WhenAll(
+            Channel(machine, config.AnalyzerHost, config.AnalyzerPort, config.AnalyzerCertificateSha256).Send("analysis.ping", new { }, token),
+            Channel(machine, config.AnalyzerHost, config.AnalyzerPort, config.AnalyzerCertificateSha256, true).Send("analysis.ping", new { }, token));
+    }
+
+    public static void Map(WebApplication app)
+    {
+        app.MapPost("/api/analysis/playback/{machine:guid}/prepare", async (Guid machine, HttpContext http, AnalysisCoordinator coordinator, CancellationToken token) =>
+        {
+            if (!http.Request.IsHttps) return Results.Problem(statusCode: 400, title: "HTTPS is required.");
+            if (!ApiSecurity.CanAccess(ApiSecurity.Client(http), machine)) return Results.StatusCode(403);
+            try
+            {
+                await coordinator.Prepare(machine, token);
+                return Results.Ok(new { state = "ready" });
+            }
+            catch (InvalidOperationException) { return Results.Problem(statusCode: 409, title: "Analyzer disabled for this machine."); }
+            catch (Exception e) when (e is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException)
+            { return Results.Problem(statusCode: 503, title: "Analyzer connection unavailable or TLS validation failed."); }
+        });
+        app.MapPost("/api/analysis/playback", async (PlaybackAnalysisRequest request, HttpContext http, AnalysisCoordinator coordinator, CancellationToken token) =>
+        {
+            if (!http.Request.IsHttps) return Results.Problem(statusCode: 400, title: "HTTPS is required.");
+            if (!ApiSecurity.CanAccess(ApiSecurity.Client(http), request.MachineId)) return Results.StatusCode(403);
+            try { await coordinator.Playback(request, ApiSecurity.Client(http).Name, token); return Results.Ok(new { state = "analyzerAccepted", request.SessionId, request.Sequence }); }
+            catch (ArgumentException e) { return Results.Problem(statusCode: 400, title: e.Message); }
+            catch (InvalidOperationException e) { return Results.Problem(statusCode: 409, title: e.Message); }
+            catch (Exception e) when (e is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException)
+            { return Results.Problem(statusCode: 503, title: "Analyzer unavailable or TLS validation failed; retry the same request."); }
+        });
+        app.MapPost("/api/analysis/playback/{machine:guid}/{session:guid}/stop", async (Guid machine, Guid session, HttpContext http, AnalysisCoordinator coordinator, CancellationToken token) =>
+        {
+            if (!http.Request.IsHttps) return Results.Problem(statusCode: 400, title: "HTTPS is required.");
+            if (!ApiSecurity.CanAccess(ApiSecurity.Client(http), machine)) return Results.StatusCode(403);
+            var owner = ApiSecurity.Client(http).Name;
+            if (coordinator.sessions.TryGetValue(session, out var pending) && (pending.Start.MachineId != machine || pending.Owner != owner)) return Results.StatusCode(403);
+            if (coordinator.stopped.TryGetValue(session, out var previous) && (previous.Machine != machine || previous.Owner != owner)) return Results.StatusCode(403);
+            coordinator.stopped.TryAdd(session, (machine, owner, DateTimeOffset.UtcNow));
+            if (pending is not null) pending.Pending.Cancel();
+            if (pending is null) return Results.Ok(new { state = "stopped" });
+            await pending.Gate.WaitAsync(token);
+            try
+            {
+                if (coordinator.sessions.TryGetValue(session, out var item))
+                {
+                    await coordinator.Send(item, AnalysisProtocol.Stop, new AnalysisStop(session), token);
+                    coordinator.sessions.TryRemove(session, out _);
+                }
+                return Results.Ok(new { state = "stopped" });
+            }
+            finally { pending.Gate.Release(); }
+        });
+    }
+
+    private async Task Playback(PlaybackAnalysisRequest request, string owner, CancellationToken token)
+    {
+        if (request.MachineId == Guid.Empty || request.SessionId == Guid.Empty || string.IsNullOrWhiteSpace(request.ExecutionId) || request.ExecutionId.Length > 256 ||
+            request.Token is null || request.Token.Length is < 43 or > 128 || !request.Token.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ||
+            string.IsNullOrEmpty(request.Username) || request.Username.Length > 128 || request.Username.Any(c => char.IsControl(c) || c == ':') ||
+            request.ExpiresAtUtc <= DateTimeOffset.UtcNow || request.ExpiresAtUtc > DateTimeOffset.UtcNow.AddHours(1) || request.Sequence < 1 ||
+            !double.IsFinite(request.PositionSeconds) || request.PositionSeconds < 0 || request.Events is null || request.Events.Length > 1000)
+            throw new ArgumentException("Invalid playback session, token, expiry or timeline.");
+        if (stopped.ContainsKey(request.SessionId)) throw new InvalidOperationException("Playback session already stopped; create a new session.");
+        if (!sessions.TryGetValue(request.SessionId, out var session))
+        {
+            if (sessions.Count >= 128) throw new InvalidOperationException("Too many analysis sessions.");
+            var config = configurations.Read(request.MachineId);
+            if (!config.AnalyzerEnabled) throw new InvalidOperationException("Analyzer disabled for this machine.");
+            var source = string.IsNullOrWhiteSpace(config.RecordedAudioProfile) ? null : config.AudioRtspProfiles.SingleOrDefault(p => p.Name == config.RecordedAudioProfile);
+            if (source is null || string.IsNullOrWhiteSpace(source.AudioRtspUrl)) throw new ArgumentException("Configure the recorded audio source on the service.");
+            var candidate = new Session(new(request.SessionId, source.AudioRtspUrl, request.Username, request.Token, request.MachineId, "RecordingManager", request.ExecutionId, WaitForAudio: true), config.AnalyzerHost, config.AnalyzerPort, owner, config.AnalyzerCertificateSha256) { Expires = request.ExpiresAtUtc };
+            session = sessions.GetOrAdd(request.SessionId, candidate);
+        }
+        await session.Gate.WaitAsync(token);
+        try
+        {
+            if (stopped.ContainsKey(request.SessionId)) throw new InvalidOperationException("Playback session already stopped; create a new session.");
+            if (session.Owner != owner || session.Start.MachineId != request.MachineId || session.Start.Password != request.Token || session.Start.ExecutionId != request.ExecutionId || session.Expires != request.ExpiresAtUtc)
+                throw new InvalidOperationException("Session identity conflict.");
+            if (request.Sequence < session.Sequence) throw new InvalidOperationException("Out of order playback packet.");
+            await Send(session, "analysis.data", new AnalysisData(request.SessionId, request.Sequence, "playback", JsonSerializer.SerializeToElement(new { request.Context, request.Events, request.SentAtUtc }), request.PositionSeconds), token);
+            session.Sequence = request.Sequence;
+            session.Lease = DateTimeOffset.UtcNow.AddSeconds(20);
+        }
+        finally { session.Gate.Release(); }
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        // Start from current inbox tail: a service restart must not replay old production executions.
+        // The Analyzer automatically terminates pre-restart sessions when their lease expires.
+        while (true) { var tail = inbox.ReadAfter(cursor, 1000); if (tail.Count == 0) break; cursor = tail[^1].Ordinal; }
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await gate.WaitAsync(stoppingToken);
+                try
+                {
+                    foreach (var entry in inbox.ReadAfter(cursor, 10))
+                    {
+                        await Driver(entry.Message, entry.Ordinal, stoppingToken);
+                        cursor = entry.Ordinal;
+                    }
+                    foreach (var (id, session) in sessions.ToArray())
+                    {
+                        if (session.Expires <= DateTimeOffset.UtcNow || session.Lease <= DateTimeOffset.UtcNow)
+                        {
+                            await session.Gate.WaitAsync(stoppingToken);
+                            try
+                            {
+                                if (session.Expires <= DateTimeOffset.UtcNow || session.Lease <= DateTimeOffset.UtcNow)
+                                {
+                                    stopped.TryAdd(id, (session.Start.MachineId, session.Owner, DateTimeOffset.UtcNow)); session.Pending.Cancel();
+                                    await Send(session, AnalysisProtocol.Stop, new AnalysisStop(id), stoppingToken); sessions.TryRemove(id, out _);
+                                }
+                            }
+                            finally { session.Gate.Release(); }
+                        }
+                        else if (session.Start.Origin == "Driver" && DateTimeOffset.UtcNow - session.Renewed >= TimeSpan.FromSeconds(5))
+                        {
+                            await Send(session, "analysis.heartbeat", new AnalysisStop(id), stoppingToken);
+                            session.Renewed = DateTimeOffset.UtcNow;
+                        }
+                    }
+                }
+                finally { gate.Release(); }
+                foreach (var entry in stopped.Where(p => DateTimeOffset.UtcNow - p.Value.At > TimeSpan.FromHours(1)).ToArray()) stopped.TryRemove(entry.Key, out _);
+            }
+            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+            { logger.LogWarning("Analysis forwarding retry required ({Type}).", e.GetType().Name); }
+            await Task.Delay(100, stoppingToken);
+        }
+    }
+
+    private async Task Driver(MessageEnvelope message, long ordinal, CancellationToken token)
+    {
+        var data = JsonSerializer.Deserialize<JsonElement>(message.Payload);
+        if (message.Kind == "context")
+            latestContexts[(message.MachineId, message.DriverSessionId)] = JsonSerializer.Deserialize<MachiningContext>(message.Payload, MessageEnvelope.Json)!;
+        var item = message.Kind == "event" ? JsonSerializer.Deserialize<MachiningEvent>(message.Payload, MessageEnvelope.Json) : null;
+        if (item?.Occurrence == EventOccurrence.ExecutionStarted && !sessions.ContainsKey(item.EventId))
+        {
+            if (DateTimeOffset.UtcNow - message.OccurredAtUtc > TimeSpan.FromSeconds(60)) return;
+            var config = configurations.Read(message.MachineId, true);
+            if (!config.AnalyzerEnabled) return;
+            if (config.AudioSourceType != "RTSP" || string.IsNullOrWhiteSpace(config.AudioRtspUrl)) throw new InvalidOperationException("Real-time analysis requires an RTSP audio source.");
+            var session = new Session(new(item.EventId, config.AudioRtspUrl, config.AudioRtspUsername, config.AudioRtspPassword ?? "", message.MachineId, "Driver", item.ExecutionId), config.AnalyzerHost, config.AnalyzerPort, "Driver", config.AnalyzerCertificateSha256) { Lease = DateTimeOffset.MaxValue, DriverSessionId = message.DriverSessionId };
+            sessions.TryAdd(item.EventId, session);
+        }
+        foreach (var (id, session) in sessions.Where(p => p.Value.Start.Origin == "Driver" && p.Value.DriverSessionId == message.DriverSessionId && p.Value.Start.MachineId == message.MachineId && (message.ExecutionId is null || p.Value.Start.ExecutionId == message.ExecutionId)).ToArray())
+        {
+            var context = latestContexts.GetValueOrDefault((message.MachineId, message.DriverSessionId))
+                ?? journal.Context(message.MachineId, message.DriverSessionId, message.OccurredAtUtc, item?.ContextId);
+            await Send(session, "analysis.data", new AnalysisData(id, ordinal, message.Kind,
+                JsonSerializer.SerializeToElement(new { Context = context, Message = data }, MessageEnvelope.Json)), token);
+            if (item?.Occurrence is EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted)
+            { await Send(session, AnalysisProtocol.Stop, new AnalysisStop(id), token); sessions.TryRemove(id, out _); }
+        }
+    }
+    public override void Dispose()
+    {
+        base.Dispose();
+        foreach (var channel in channels.Values) channel.Dispose();
+    }
+}
