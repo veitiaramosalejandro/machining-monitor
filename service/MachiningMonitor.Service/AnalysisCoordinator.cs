@@ -36,6 +36,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
     private readonly ConcurrentDictionary<Guid, Session> sessions = new();
     private readonly ConcurrentDictionary<Guid, (Guid Machine, string Owner, DateTimeOffset At)> stopped = new();
     private readonly ConcurrentDictionary<(Guid Machine, string Host, int Port, string Pin, bool Priority), AnalyzerConnection> channels = new();
+    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> playbackProbes = new();
     private readonly Dictionary<(Guid Machine, Guid Driver), MachiningContext> latestContexts = [];
     private long cursor;
 
@@ -58,9 +59,23 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
     {
         var config = configurations.Read(machine);
         if (!config.AnalyzerPlaybackEnabled) throw new InvalidOperationException("Playback analysis disabled.");
-        await Task.WhenAll(
-            Channel(machine, config.AnalyzerHost, config.AnalyzerPort, config.AnalyzerCertificateSha256).Send("analysis.ping", new { }, token),
-            Channel(machine, config.AnalyzerHost, config.AnalyzerPort, config.AnalyzerCertificateSha256, true).Send("analysis.ping", new { }, token));
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(token);
+        playbackProbes.AddOrUpdate(machine, probe, (_, old) => { old.Cancel(); return probe; });
+        try
+        {
+            await Task.WhenAll(
+                Channel(machine, config.AnalyzerHost, config.AnalyzerPort, config.AnalyzerCertificateSha256).Send("analysis.ping", new { }, probe.Token),
+                Channel(machine, config.AnalyzerHost, config.AnalyzerPort, config.AnalyzerCertificateSha256, true).Send("analysis.ping", new { }, probe.Token));
+        }
+        finally { playbackProbes.TryRemove(new KeyValuePair<Guid, CancellationTokenSource>(machine, probe)); }
+    }
+
+    public void ConfigurationChanged(Guid machine, bool playbackEnabled)
+    {
+        if (!playbackEnabled && playbackProbes.TryRemove(machine, out var probe))
+        {
+            probe.Cancel();
+        }
     }
 
     public sealed record AnalyzerProbeRequest(string Host, int Port, string CertificateSha256);
@@ -87,7 +102,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             catch (Exception e) when (e is IOException or SocketException or OperationCanceledException)
             { return Results.Problem(statusCode: 503, title: "Não foi possível ligar ao módulo de análise ou obter uma resposta válida."); }
         });
-        app.MapPost("/api/analysis/playback/{machine:guid}/prepare", async (Guid machine, HttpContext http, AnalysisCoordinator coordinator, CancellationToken token) =>
+        app.MapPost("/api/analysis/playback/{machine:guid}/prepare", async (Guid machine, HttpContext http, AnalysisCoordinator coordinator, RecordingConfigurationStore configurations, CancellationToken token) =>
         {
             if (!http.Request.IsHttps) return Results.Problem(statusCode: 400, title: "HTTPS is required.");
             if (!ApiSecurity.CanAccess(ApiSecurity.Client(http), machine)) return Results.StatusCode(403);
@@ -98,7 +113,9 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             }
             catch (InvalidOperationException) { return Results.Problem(statusCode: 409, title: "Análise ao reproduzir gravações desativada para esta máquina."); }
             catch (Exception e) when (e is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException)
-            { return Results.Problem(statusCode: 503, title: "Analyzer connection unavailable or TLS validation failed."); }
+            { return configurations.Read(machine).AnalyzerPlaybackEnabled
+                ? Results.Problem(statusCode: 503, title: "Analyzer connection unavailable or TLS validation failed.")
+                : Results.Problem(statusCode: 409, title: "Análise ao reproduzir gravações desativada para esta máquina."); }
         });
         app.MapPost("/api/analysis/playback", async (PlaybackAnalysisRequest request, HttpContext http, AnalysisCoordinator coordinator, CancellationToken token) =>
         {
@@ -120,12 +137,19 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             coordinator.stopped.TryAdd(session, (machine, owner, DateTimeOffset.UtcNow));
             if (pending is not null) pending.Pending.Cancel();
             if (pending is null) return Results.Ok(new { state = "stopped" });
-            await pending.Gate.WaitAsync(token);
+            // A canceled HTTP request must not prevent the service from
+            // finalizing a stop that it has already accepted.
+            await pending.Gate.WaitAsync();
             try
             {
                 if (coordinator.sessions.TryGetValue(session, out var item))
                 {
-                    await coordinator.Send(item, AnalysisProtocol.Stop, new AnalysisStop(session), token);
+                    try { await coordinator.Send(item, AnalysisProtocol.Stop, new AnalysisStop(session), CancellationToken.None); }
+                    catch (Exception e) when (e is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException)
+                    {
+                        // The Analyzer may already be gone. The local stop and
+                        // token revocation must still complete without a 500.
+                    }
                     coordinator.sessions.TryRemove(session, out _);
                 }
                 return Results.Ok(new { state = "stopped" });
