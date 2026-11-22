@@ -7,5 +7,5 @@ $address = 'https://' + $ServerName + ':' + $Port
 # Certificate validation remains enabled; HTTP success alone does not prove media capture works.
 $response = Invoke-RestMethod -Uri ($address + '/health/live') -TimeoutSec 20
 if ($response.status -ne 'alive') { throw 'Resposta inesperada de health/live.' }
-Write-Host "OK: HTTPS validado e processo ativo. Configuracao: $address/recording"
+Write-Host "OK: HTTPS validado e processo ativo. Configuracao: $address/settings"
 Write-Host 'Teste ainda as fontes, o inicio/fim real da gravacao e o arranque depois de reiniciar o PC.'

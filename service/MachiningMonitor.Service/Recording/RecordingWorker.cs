@@ -264,8 +264,6 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
                 return;
             }
 
-            if (!OperatingSystem.IsWindows() && config.AudioSourceType == "Local" && config.Mode != "VIDEO")
-                throw new InvalidOperationException("DirectShow is Windows-only.");
             // The broad survivor policy takes precedence over the narrower camera-to-audio fallback.
             if (config.StopOnlyWhenAllDevicesUnavailable)
             {
@@ -407,7 +405,7 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
     }
 
     /// <summary>Determines whether the working mode still has at least one selected camera or external audio source.</summary>
-    private static bool HasSelectedSource(MachineRecordingConfiguration config) => (config.Mode != "AUDIO" && config.Cameras.Any(c => c.Enabled)) || (config.Mode != "VIDEO" && !string.IsNullOrWhiteSpace(config.AudioSourceType == "Local" ? config.AudioDevice : config.AudioRtspUrl));
+    private static bool HasSelectedSource(MachineRecordingConfiguration config) => (config.Mode != "AUDIO" && config.Cameras.Any(c => c.Enabled)) || (config.Mode != "VIDEO" && !string.IsNullOrWhiteSpace(config.AudioRtspUrl));
 
     /// <summary>Persists the continuation part number and timeline offset before new media segments are emitted.</summary>
     private static void AddPart(Capture capture)

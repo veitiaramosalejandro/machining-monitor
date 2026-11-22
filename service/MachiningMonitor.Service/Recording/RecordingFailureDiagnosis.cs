@@ -7,8 +7,8 @@ public static class RecordingFailureDiagnosis
         var missing = new List<string>();
         if (config.Mode != "AUDIO" && !config.Cameras.Any(c => c.Enabled))
             missing.Add("Não existem câmaras selecionadas.");
-        if (config.Mode != "VIDEO" && string.IsNullOrWhiteSpace(config.AudioSourceType == "Local" ? config.AudioDevice : config.AudioRtspUrl))
-            missing.Add("Não existe um dispositivo de áudio selecionado.");
+        if (config.Mode != "VIDEO" && string.IsNullOrWhiteSpace(config.AudioRtspUrl))
+            missing.Add("Não existe uma fonte de áudio RTSP selecionada.");
         return missing.Count == 0 ? null : string.Join(" ", missing);
     }
 

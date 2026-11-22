@@ -1,4 +1,4 @@
-﻿Instalação do Machining Monitor
+Instalação do Machining Monitor
 
 1 Instalar o certificado
 

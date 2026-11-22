@@ -1,4 +1,4 @@
-﻿VALIDAÇÃO DA v97 E POWERSHELL v343
+VALIDAÇÃO DA v97 E POWERSHELL v343
 
 Compilação da solução .NET 10: zero erros e zero avisos.
 AnalysisFlow.Checks: 59 verificações passaram, incluindo preparação antecipada,

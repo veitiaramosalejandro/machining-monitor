@@ -1,4 +1,4 @@
-﻿Instalação do Machining Monitor
+Instalação do Machining Monitor
 
 1 Instalar o certificado
 
@@ -36,7 +36,7 @@ Get-Content -LiteralPath `
 
 Abra no navegador o endereço seguinte, substituindo NOME-DO-PC pelo nome usado no certificado:
 
-https://NOME-DO-PC:7243/recording
+https://NOME-DO-PC:7243/settings
 
 No primeiro acesso, introduza a chave em Chave de acesso e clique em Ligar. Se estiver visível o formulário de utilizador e palavra-passe, escolha Entrar com chave de acesso.
 

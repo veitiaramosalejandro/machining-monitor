@@ -2,7 +2,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>97.0.0</Version>
+    <Version>105.0.0</Version>
     <UserSecretsId>MachiningMonitor-Service-Development</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
