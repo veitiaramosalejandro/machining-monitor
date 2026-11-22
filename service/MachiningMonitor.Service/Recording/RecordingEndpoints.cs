@@ -146,13 +146,15 @@ public static class RecordingEndpoints
                 return Results.Problem(statusCode: 400, title: error.Message);
             }
         });
-        app.MapPut("/api/recording/configuration/{machine}", (Guid machine, MachineRecordingConfiguration config, HttpContext http, RecordingConfigurationStore store) =>
+        app.MapPut("/api/recording/configuration/{machine}", (Guid machine, MachineRecordingConfiguration config, HttpContext http, RecordingConfigurationStore store, AnalysisCoordinator analysis) =>
         {
             if (!Authorized(http, machine))
                 return Results.Problem(statusCode: 403, title: "Permissão de configuração necessária.");
             try
             {
-                return Results.Ok(store.Save(machine, config));
+                var saved = store.Save(machine, config);
+                analysis.ConfigurationChanged(machine, saved.AnalyzerPlaybackEnabled);
+                return Results.Ok(saved);
             }
             catch (ConfigurationConflictException)
             {
