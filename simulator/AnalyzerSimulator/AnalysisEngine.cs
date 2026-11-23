@@ -10,6 +10,7 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
     private CancellationTokenSource? cancellation;
     private Task? reader;
     private Guid current;
+    private AnalysisStart? currentRequest;
     private string state = "À escuta";
     private volatile bool receiving;
     public bool IsReceiving => receiving;
@@ -23,7 +24,7 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
         {
             if (request.SessionId == current || ended.Contains(request.SessionId)) return new(request.SessionId, state);
             await StopCurrent();
-            current = request.SessionId; state = "Iniciar análise";
+            current = request.SessionId; currentRequest = request; state = "Início de receção de dados";
             report(state + " | Sessão: " + request.SessionId + " | Origem: " + request.Origin + " | Máquina: " + request.MachineId);
             cancellation = new CancellationTokenSource();
             reader = ReadAudio(request, cancellation.Token);
@@ -51,7 +52,7 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
         {
             if (session == current) await StopCurrent();
             else ended.Add(session);
-            return new(session, "Análise terminada");
+            return new(session, "Fim de receção de dados");
         }
         finally { gate.Release(); }
     }
@@ -59,12 +60,12 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
     private async Task StopCurrent()
     {
         if (current == Guid.Empty) return;
-        var previous = current; current = Guid.Empty;
+        var previous = current; var previousRequest = currentRequest; current = Guid.Empty; currentRequest = null;
         cancellation?.Cancel();
         if (reader is not null) try { await reader; } catch (OperationCanceledException) { }
         cancellation?.Dispose(); cancellation = null; reader = null;
         if (ended.Count > 1024) ended.Clear();
-        ended.Add(previous); state = "Análise terminada"; report(state);
+        ended.Add(previous); state = "Fim de receção de dados"; report(state + " | Sessão: " + previous + " | Origem: " + previousRequest?.Origin + " | Máquina: " + previousRequest?.MachineId);
     }
 
     private async Task ReadAudio(AnalysisStart request, CancellationToken token)
@@ -89,20 +90,20 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
                 while (await process.StandardOutput.BaseStream.ReadAsync(bytes, token) is var count && count > 0)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (!received) { received = true; receiving = true; state = "A analisar áudio..."; report(interrupted ? "Áudio restabelecido. " + state : state); ready.TrySetResult(); interrupted = false; }
+                    if (!received) { received = true; receiving = true; state = "A receber áudio"; ready.TrySetResult(); interrupted = false; }
                 }
                 await process.WaitForExitAsync(token); await errors;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
             catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            { if (!token.IsCancellationRequested && !interrupted) report("Falha de receção de áudio (" + e.GetType().Name + ")."); }
+            { if (!token.IsCancellationRequested && !interrupted) report("Receção de dados interrompida (" + e.GetType().Name + ")."); }
             finally
             {
                 if (started) try { if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync(); } } catch (InvalidOperationException) { }
             }
             receiving = false;
             if (token.IsCancellationRequested) break;
-            if (!interrupted) report("Áudio interrompido; a restabelecer o streaming. A sessão permanece ativa.");
+            if (!interrupted) report("Receção de dados interrompida");
             interrupted = true; state = "A restabelecer áudio";
             try { await Task.Delay(250, token); } catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
         }
@@ -122,6 +123,7 @@ public sealed class AnalysisEngine : IAsyncDisposable
         public long Sequence { get; set; }
         public string? LastData { get; set; }
         public DateTimeOffset Lease { get; set; } = DateTimeOffset.UtcNow.AddSeconds(start.LeaseSeconds);
+        public bool ExecutionCompleted { get; set; }
     }
     private readonly string ffmpeg;
     private readonly Action<string> report;
@@ -172,7 +174,14 @@ public sealed class AnalysisEngine : IAsyncDisposable
             {
                 entry.Sequence = data.Sequence; entry.LastData = payload;
                 // Context/event values are deliberately excluded from console diagnostics.
-                report(data.SessionId + " | " + data.Kind + " | sequência " + data.Sequence + " | posição " + data.PositionSeconds);
+                // Keep the sequence diagnostic available for later use.
+                bool reportSequences = false;
+                if (reportSequences) report(data.SessionId + " | " + data.Kind + " | sequência " + data.Sequence + " | posição " + data.PositionSeconds);
+                foreach (var occurrence in Occurrences(data))
+                {
+                    if (occurrence == 1) report(data.SessionId + " | Início de execução do programa");
+                    if (occurrence == 2) { entry.ExecutionCompleted = true; report(data.SessionId + " | Fim de execução do programa"); }
+                }
             }
             entry.Lease = DateTimeOffset.UtcNow.AddSeconds(entry.Start.LeaseSeconds);
             return new(data.SessionId, entry.Audio.IsReceiving ? "dataAccepted" : "audioReconnecting");
@@ -191,9 +200,20 @@ public sealed class AnalysisEngine : IAsyncDisposable
         try { await Stop(session); return new(session, "stopped"); }
         finally { gate.Release(); }
     }
+    private static IEnumerable<int> Occurrences(AnalysisData data)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(data.Data.GetRawText());
+        var root = document.RootElement;
+        if (data.Kind == "event" && (root.TryGetProperty("message", out var message) || root.TryGetProperty("Message", out message)) && message.TryGetProperty("occurrence", out var occurrence))
+            yield return occurrence.ValueKind == System.Text.Json.JsonValueKind.Number ? occurrence.GetInt32() : occurrence.GetString() switch { "ExecutionStarted" => 1, "ExecutionCompleted" => 2, _ => 0 };
+        if (data.Kind == "playback" && root.TryGetProperty("Events", out var events) && events.ValueKind == System.Text.Json.JsonValueKind.Array)
+            foreach (var item in events.EnumerateArray())
+                if (item.TryGetProperty("occurrence", out var value))
+                    yield return value.ValueKind == System.Text.Json.JsonValueKind.Number ? value.GetInt32() : value.GetString() switch { "ExecutionStarted" => 1, "ExecutionCompleted" => 2, _ => 0 };
+    }
     private async Task Stop(Guid session, bool remember = true)
     {
-        if (active.Remove(session, out var entry)) await entry.Audio.DisposeAsync();
+        if (active.Remove(session, out var entry)) { if (!entry.ExecutionCompleted) report(session + " | Receção de dados interrompida"); await entry.Audio.DisposeAsync(); }
         if (ended.Count >= 10000) ended.Clear();
         if (remember) ended.Add(session);
     }

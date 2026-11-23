@@ -23,11 +23,10 @@ public static class SimulationData
         return pairs[random.Next(pairs.Length)];
     }
 
-    /// <summary>Emits atomic status companions for simulated execution boundaries and intermediate transitions.</summary>
+    /// <summary>Emits atomic status companions for explicit simulated status transitions only.</summary>
     public static MachiningEvent[] LifecycleStatus(MachiningEvent item)
     {
-        if (item.Simulation != 1 || item.Occurrence is not (EventOccurrence.ExecutionStarted or EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted or EventOccurrence.MachineStateChanged or EventOccurrence.MachineActivityChanged)) return [];
-        var starting = item.Occurrence == EventOccurrence.ExecutionStarted;
+        if (item.Simulation != 1 || item.Occurrence is not (EventOccurrence.MachineStateChanged or EventOccurrence.MachineActivityChanged)) return [];
         MachiningEvent Change(EventOccurrence occurrence, object value)
         {
             Guid Derived(Guid source) => new(System.Security.Cryptography.SHA256.HashData(
@@ -46,8 +45,7 @@ public static class SimulationData
             return [Change(EventOccurrence.MachineActivityChanged, pair.Activity)];
         if (item.Occurrence == EventOccurrence.MachineActivityChanged)
             return [Change(EventOccurrence.MachineStateChanged, pair.State)];
-        return [Change(EventOccurrence.MachineStateChanged, starting ? MachineState.Running : MachineState.Stopped),
-            Change(EventOccurrence.MachineActivityChanged, starting ? MachineActivity.Machining : MachineActivity.Idle)];
+        return [];
     }
     /// <summary>Creates a read-value event at the same instant as a simulated percentage adjustment.</summary>
     public static MachiningEvent? Reading(MachiningEvent item, MachiningContext context)

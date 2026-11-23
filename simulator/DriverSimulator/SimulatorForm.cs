@@ -1,9 +1,11 @@
 using System.Diagnostics;
+using MachiningMonitor.Contracts;
 
 namespace DriverSimulator;
 // Windows Forms UI: delegates HTTP and identities to SimulationSession; it does not control cameras or FFmpeg directly.
 public sealed class SimulatorForm : Form
 {
+    private sealed record OccurrenceChoice(EventOccurrence Value, string Label) { public override string ToString() => Label; }
     private readonly TextBox address = new()
     {
         Dock = DockStyle.Fill,
@@ -30,29 +32,18 @@ public sealed class SimulatorForm : Form
         Dock = DockStyle.Fill,
         AccessibleName = "Programa"
     };
-    private readonly Button start = new()
+    private readonly ComboBox occurrence = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+    private readonly TextBox notes = new() { Multiline = true, Height = 56, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill };
+    private readonly Button sendOccurrence = new()
     {
-        Text = "Iniciar gravação",
-        AutoSize = true,
-        Padding = new Padding(12, 6, 12, 6)
-    };
-    private readonly Button stop = new()
-    {
-        Text = "Parar gravação",
-        AutoSize = true,
-        Padding = new Padding(12, 6, 12, 6),
-        Enabled = false
-    };
-    private readonly Button randomEvent = new()
-    {
-        Text = "Enviar evento aleatório",
+        Text = "Enviar ocorrência",
         AutoSize = true,
         Padding = new Padding(12, 6, 12, 6),
         Enabled = false
     };
     private readonly Label status = new()
     {
-        Text = "Pronto. Configure a máquina no serviço e ative a gravação.",
+        Text = "A ligar ao serviço…",
         Dock = DockStyle.Fill,
         AutoSize = true,
         ForeColor = Color.FromArgb(0, 110, 100)
@@ -87,17 +78,17 @@ public sealed class SimulatorForm : Form
         Interval = 1500
     };
     private SimulationSession? session;
-    private bool busy, polling, loading = true, allowClose;
-    private DateTimeOffset? endedAt;
+    private bool busy, polling, loading = true;
+    private string? connectionFingerprint;
     // Build controls, restore settings and connect buttons/timers. Poll runs every 1500 ms and must not overlap requests.
 
     /// <summary>Builds the simulator form, restores connection preferences and wires lifecycle buttons and status polling.</summary>
     public SimulatorForm()
     {
         // The form controls simulation events only; real recording is performed remotely by the service.
-        Text = "DriverSimulator v75 — HTTP / TCP TLS";
-        ClientSize = new Size(700, 490);
-        MinimumSize = new Size(640, 500);
+        Text = "DriverSimulator — TCP/TLS";
+        ClientSize = new Size(700, 580);
+        MinimumSize = new Size(640, 580);
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 10);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -113,7 +104,7 @@ public sealed class SimulatorForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.Controls.Add(new Label { Text = "DriverSimulator", Font = new Font("Segoe UI", 18, FontStyle.Bold), AutoSize = true }, 0, 0);
-        root.Controls.Add(new Label { Text = "HTTP: https://servidor:7243 | Sockets: tls://servidor:7443. Receção de dados no registo.", AutoSize = true, Margin = new Padding(3, 0, 3, 12) }, 0, 1);
+        root.Controls.Add(new Label { Text = "Ligação TCP/TLS ao serviço. A execução é controlada pelas ocorrências.", AutoSize = true, Margin = new Padding(3, 0, 3, 12) }, 0, 1);
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145));
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         AddField("Endereço do serviço", address);
@@ -122,14 +113,27 @@ public sealed class SimulatorForm : Form
         AddField("Chave do Driver", key);
         AddField("Programa", program);
         root.Controls.Add(fields, 0, 2);
-        var buttons = new FlowLayoutPanel
-        {
-            AutoSize = true,
-            Dock = DockStyle.Top,
-            Margin = new Padding(0, 12, 0, 10)
-        };
-        buttons.Controls.AddRange([start, stop, randomEvent]);
-        root.Controls.Add(buttons, 0, 3);
+        var labels = new Dictionary<EventOccurrence, string> {
+            [EventOccurrence.ExecutionStarted]="Início de execução", [EventOccurrence.ExecutionCompleted]="Execução concluída",
+            [EventOccurrence.ExecutionAborted]="Execução abortada",
+            [EventOccurrence.SpindleAdjusted]="Ajuste da rotação", [EventOccurrence.FeedAdjusted]="Ajuste do avanço",
+            [EventOccurrence.ToolChange]="Troca de ferramenta", [EventOccurrence.AlarmRaised]="Alarme ativado",
+            [EventOccurrence.AlarmCleared]="Alarme limpo", [EventOccurrence.QualityClassificationChanged]="Alteração da classificação",
+            [EventOccurrence.ActualSpindleSpeedChanged]="Alteração da rotação real", [EventOccurrence.ActualFeedRateChanged]="Alteração do avanço real",
+            [EventOccurrence.SPowerChanged]="Alteração da potência S", [EventOccurrence.WPowerChanged]="Alteração da potência W",
+            [EventOccurrence.ToolUsageTimeChanged]="Alteração do tempo de utilização", [EventOccurrence.ToolMeasurement]="Medição da ferramenta",
+            [EventOccurrence.MachineActivityChanged]="Alteração da atividade da máquina", [EventOccurrence.MachineStateChanged]="Alteração do estado da máquina" };
+        foreach (var item in labels) occurrence.Items.Add(new OccurrenceChoice(item.Key, item.Value));
+        occurrence.SelectedIndex = 0;
+        var eventFields = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 3 };
+        eventFields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145));
+        eventFields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        eventFields.Controls.Add(new Label { Text = "Ocorrência", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
+        eventFields.Controls.Add(occurrence, 1, 0);
+        eventFields.Controls.Add(new Label { Text = "Notas", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 1);
+        eventFields.Controls.Add(notes, 1, 1);
+        eventFields.Controls.Add(sendOccurrence, 1, 2);
+        root.Controls.Add(eventFields, 0, 3);
         status.Margin = new Padding(3, 0, 3, 8);
         root.Controls.Add(status, 0, 4);
         elapsed.Margin = new Padding(3, 0, 3, 8);
@@ -140,6 +144,8 @@ public sealed class SimulatorForm : Form
         {
             var settings = SimulatorSettings.Load();
             address.Text = settings.ServiceUrl;
+            if (Uri.TryCreate(address.Text, UriKind.Absolute, out var oldAddress) && oldAddress.Scheme is "http" or "https")
+                address.Text = "tls://" + oldAddress.Host + ":7443";
             machine.Text = settings.Machine;
             machineName.Text = settings.MachineName;
             program.Text = settings.Program;
@@ -154,7 +160,7 @@ public sealed class SimulatorForm : Form
         }
         catch (Exception error)when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
-            address.Text = "https://localhost:7243";
+            address.Text = "tls://localhost:7443";
             program.Text = "SIMULATION.NC";
             Write("Não foi possível carregar as definições guardadas.");
         }
@@ -182,19 +188,20 @@ public sealed class SimulatorForm : Form
         {
             saveTimer.Stop();
             SaveSettings();
+            ConnectFromFields();
         };
-        start.Click += async (_, _) => await StartRecording();
-        stop.Click += async (_, _) => await StopRecording();
-        randomEvent.Click += async (_, _) => await SendRandomEvent();
+        sendOccurrence.Click += async (_, _) => await SendOccurrence();
         pollTimer.Tick += async (_, _) => await Poll();
         pollTimer.Start();
-        FormClosing += HandleClosing;
+        Shown += (_, _) => ConnectFromFields();
+        FormClosing += (_, e) => { if (busy) { e.Cancel = true; status.Text = "Aguarde a conclusão do envio."; } else SaveSettings(); };
         FormClosed += (_, _) =>
         {
             saveTimer.Dispose();
             pollTimer.Dispose();
             session?.Dispose();
         };
+        UpdateControls();
     }
 
     // Display the four parameters used to create the next session.
@@ -234,22 +241,51 @@ public sealed class SimulatorForm : Form
         }
     }
 
-    // Lock machine/key fields during an execution to prevent sending its end to a different destination.
-
-    /// <summary>Enables controls according to the current execution and pending operation so conflicting commands cannot overlap.</summary>
+    /// <summary>Enables event controls while a configured socket client is available.</summary>
     private void UpdateControls()
     {
-        fields.Enabled = !busy && (session is null || session.Finished || !session.StartAttempted);
-        start.Enabled = !busy && (session is null || session.Finished || !session.StartAccepted);
-        start.Text = session is { StartAttempted: true, StartAccepted: false, Finished: false } ? "Repetir início" : "Iniciar gravação";
-        stop.Enabled = !busy && session is { StartAttempted: true, Finished: false };
-        randomEvent.Enabled = !busy && session is { StartAccepted: true, Finished: false };
+        fields.Enabled = !busy;
+        sendOccurrence.Enabled = !busy && session is not null;
+        occurrence.Enabled = sendOccurrence.Enabled;
+        notes.Enabled = sendOccurrence.Enabled;
     }
 
-    // Send one generated adjustment or measurement while the current execution is active.
+    private void ConnectFromFields()
+    {
+        var fingerprint = string.Join("|", address.Text.Trim(), machine.Text.Trim(), key.Text.Trim());
+        if (fingerprint == connectionFingerprint && session is not null) return;
+        session?.Dispose(); session = null; connectionFingerprint = null;
+        try
+        {
+            var connected = new SimulationSession(address.Text, Guid.Parse(machine.Text.Trim()), key.Text.Trim(), program.Text, machineName.Text.Trim());
+            connected.SocketDataReceived += data => Write("TCP recebido do serviço: " + data);
+            connected.EventReceiptReceived += receipt => Write(SimulatorLog.EventReceipt(connected.TransportName, receipt), receipt.ReceivedAtUtc);
+            connected.ServiceNotificationReceived += notification =>
+            {
+                if (!IsDisposed && session == connected)
+                    Write(SimulatorLog.ServiceConfirmation(connected.TransportName, notification), notification.AtUtc);
+            };
+            connected.ConnectionStatusChanged += state =>
+            {
+                if (IsDisposed || session != connected) return;
+                status.Text = "Ligação ao serviço: " + state;
+                status.ForeColor = state == "Connected" ? Color.FromArgb(0, 110, 100) : Color.FromArgb(180, 83, 9);
+            };
+            session = connected; connectionFingerprint = fingerprint;
+            status.Text = "A estabelecer ligação TCP/TLS ao serviço…";
+        }
+        catch (Exception error) when (error is ArgumentException or FormatException or IOException or UnauthorizedAccessException)
+        {
+            status.Text = error.Message;
+            status.ForeColor = Color.FromArgb(180, 83, 9);
+        }
+        UpdateControls();
+    }
 
-    /// <summary>Generates a random machining event and displays the service receipt returned over the selected transport.</summary>
-    private async Task SendRandomEvent()
+    // Send one selected occurrence while data transmission is active.
+
+    /// <summary>Sends the selected occurrence and displays the service receipt returned over the selected transport.</summary>
+    private async Task SendOccurrence()
     {
         if (session is null)
             return;
@@ -257,10 +293,14 @@ public sealed class SimulatorForm : Form
         UpdateControls();
         try
         {
-            await session.SendRandomEventAsync();
-            status.Text = "Evento enviado. A confirmação do serviço foi recebida.";
+            var selected = ((OccurrenceChoice)occurrence.SelectedItem!).Value;
+            if (selected == EventOccurrence.ExecutionStarted && (!session.StartAccepted || session.ExecutionFinished))
+                session.PrepareExecution(program.Text);
+            await session.SendOccurrenceAsync(selected, notes.Text);
+            status.Text = "Ocorrência enviada. A confirmação do serviço foi recebida.";
+            status.ForeColor = Color.FromArgb(0, 110, 100);
         }
-        catch (Exception error) when (error is InvalidOperationException or HttpRequestException or TaskCanceledException)
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException or HttpRequestException or TaskCanceledException or MachiningMonitor.Driver.Client.DriverClientException)
         {
             status.ForeColor = Color.FromArgb(180, 83, 9);
             status.Text = error.Message;
@@ -273,94 +313,6 @@ public sealed class SimulatorForm : Form
         }
     }
 
-    // Start button handler. Reuse the session when start is unconfirmed instead of creating another execution.
-
-    /// <summary>Validates the form, creates or reuses a simulation session and sends the program-start lifecycle.</summary>
-    private async Task StartRecording()
-    {
-        // Disable conflicting controls during the request and retain the session when the result is uncertain.
-        busy = true;
-        UpdateControls();
-        status.ForeColor = Color.FromArgb(0, 110, 100);
-        status.Text = "A enviar o início…";
-        try
-        {
-            if (session is null || session.Finished)
-            {
-                session?.Dispose();
-                session = null;
-                session = new(address.Text, Guid.Parse(machine.Text.Trim()), key.Text.Trim(), program.Text, machineName.Text.Trim());
-                // NotificationsAsync delivers this data in the UI loop, avoiding concurrent access to the log.
-                session.SocketDataReceived += data => Write("TCP recebido do serviço: " + data);
-                session.EventReceiptReceived += receipt => Write(SimulatorLog.EventReceipt(session.TransportName, receipt), receipt.ReceivedAtUtc);
-                // Only service-issued notifications enter the operation log; status polling updates the panel separately.
-                var createdSession = session;
-                session.ServiceNotificationReceived += notification =>
-                {
-                    if (!IsDisposed && session == createdSession)
-                        Write(SimulatorLog.ServiceConfirmation(createdSession.TransportName, notification), notification.AtUtc);
-                };
-                endedAt = null;
-            }
-
-            SaveSettings();
-            await session.StartAsync();
-            Write($"Serviço ({session.TransportName}): pedido de início aceite: {session.ProgramName} ({session.ExecutionId}). A aguardar confirmação da gravação.");
-            status.Text = "Pedido de início aceite. A confirmar o estado da gravação…";
-        }
-        catch (Exception error)when (error is ArgumentException or FormatException or HttpRequestException or TaskCanceledException)
-        {
-            status.ForeColor = Color.FromArgb(180, 83, 9);
-            status.Text = error is TaskCanceledException ? "O serviço não respondeu a tempo. Pode repetir o início ou enviar o fim." : error.Message;
-            Write(status.Text);
-            if (session is { StartAttempted: false })
-            {
-                session.Dispose();
-                session = null;
-            }
-        }
-        finally
-        {
-            busy = false;
-            UpdateControls();
-        }
-
-        await Poll();
-    }
-
-    // Stop button handler. If the response is lost, the next click retries the same end event.
-
-    /// <summary>Sends the end request for the current execution and keeps status polling active until media finalization is observed.</summary>
-    private async Task StopRecording()
-    {
-        if (session is null)
-            return;
-        busy = true;
-        UpdateControls();
-        status.ForeColor = Color.FromArgb(0, 110, 100);
-        status.Text = "A enviar o fim…";
-        try
-        {
-            await session.StopAsync();
-            endedAt = DateTimeOffset.UtcNow;
-            Write($"Serviço ({session.TransportName}): pedido de fim aceite: {session.ExecutionId}. A aguardar confirmação da finalização.");
-            status.Text = "Fim aceite. O serviço está a finalizar a gravação.";
-        }
-        catch (Exception error)when (error is HttpRequestException or TaskCanceledException)
-        {
-            status.ForeColor = Color.FromArgb(180, 83, 9);
-            status.Text = "Não foi possível confirmar o fim. Volte a carregar em Parar gravação.";
-            Write(status.Text + " " + (error is TaskCanceledException ? "Tempo de espera excedido." : error.Message));
-        }
-        finally
-        {
-            busy = false;
-            UpdateControls();
-        }
-
-        await Poll();
-    }
-
     // Separate HTTP acceptance from actual state by polling status and notifications. Polling failures do not mean recording stopped.
 
     /// <summary>Refreshes actual service state and notifications without allowing overlapping timer requests.</summary>
@@ -371,7 +323,7 @@ public sealed class SimulatorForm : Form
             return;
         var current = session;
         if (current.StartedAt is { } at)
-            elapsed.Text = "Tempo desde o início: " + ((endedAt ?? DateTimeOffset.UtcNow) - at).ToString(@"hh\:mm\:ss");
+            elapsed.Text = "Tempo desde o início: " + (DateTimeOffset.UtcNow - at).ToString(@"hh\:mm\:ss");
         polling = true;
         try
         {
@@ -383,11 +335,6 @@ public sealed class SimulatorForm : Form
             {
                 status.Text = Describe(record.State, record.Detail);
                 status.ForeColor = SimulatorLog.IsWarning(record.State, record.Detail) ? Color.FromArgb(180, 83, 9) : Color.FromArgb(0, 110, 100);
-            }
-            if (current.RecordingTerminated)
-            {
-                endedAt ??= DateTimeOffset.UtcNow;
-                UpdateControls();
             }
 
             try
@@ -421,36 +368,4 @@ public sealed class SimulatorForm : Form
 
     /// <summary>Formats a lifecycle state and optional diagnostic detail into the human-readable simulator message.</summary>
     private static string Describe(string state, string? detail) => SimulatorLog.Describe(state, detail);
-    // Closing the window does not implicitly send an end: ask the user and await acknowledgment if they choose to send it.
-
-    /// <summary>Coordinates form shutdown with an active execution, including the user&apos;s decision about ending a capture.</summary>
-    private async void HandleClosing(object? sender, FormClosingEventArgs e)
-    {
-        // Do not dispose the session or close the UI halfway through an awaited stop operation.
-        if (allowClose)
-            return;
-        if (busy)
-        {
-            e.Cancel = true;
-            status.Text = "Aguarde a conclusão do pedido antes de fechar.";
-            return;
-        }
-
-        SaveSettings();
-        if (session is not { StartAttempted: true, Finished: false })
-            return;
-        e.Cancel = true;
-        var answer = MessageBox.Show(this, "Existe uma execução sem fim confirmado.\n\nSim: enviar o fim e fechar.\nNão: fechar sem enviar o fim (a gravação poderá continuar).\nCancelar: manter a janela aberta.", "DriverSimulator", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
-        if (answer == DialogResult.Cancel)
-            return;
-        if (answer == DialogResult.Yes)
-        {
-            await StopRecording();
-            if (!session.Finished)
-                return;
-        }
-
-        allowClose = true;
-        Close();
-    }
 }
