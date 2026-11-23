@@ -12,7 +12,7 @@ internal static class Program
     public static async Task<int> Main(string[] args)
     {
         Console.OutputEncoding = new System.Text.UTF8Encoding(false);
-        if (args.Contains("--help")) { Console.WriteLine("AnalyzerSimulator [--config appsettings.json] [--listen 0.0.0.0] [--port 7444] [--ffmpeg path-to-ffmpeg.exe] [--certificate analyzer.pfx | --certificate-thumbprint THUMBPRINT] [--certificate-store LocalMachine|CurrentUser]"); return 0; }
+        if (args.Contains("--help")) { Console.WriteLine("AnalyzerSimulator [--config settings.json] [--listen 0.0.0.0] [--port 7444] [--ffmpeg path-to-ffmpeg.exe] [--certificate analyzer.pfx | --certificate-thumbprint THUMBPRINT] [--certificate-store LocalMachine|CurrentUser]"); Console.WriteLine("Configuração padrão: " + AnalyzerSettings.SettingsPath); return 0; }
         try
         {
             var settings = AnalyzerSettings.Load(args, AppContext.BaseDirectory);

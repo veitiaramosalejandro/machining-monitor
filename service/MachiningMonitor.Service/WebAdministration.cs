@@ -22,6 +22,7 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
         public string Salt { get; set; } = "";
         public string PasswordHash { get; set; } = "";
         public string Owner { get; set; } = "";
+        public int PageIdleMinutes { get; set; } = 15;
         public List<Machine> Machines { get; set; } = [];
         public List<Guid> DeletedMachines { get; set; } = [];
         public List<Guid> ReleasedMachineIds { get; set; } = [];
@@ -29,6 +30,7 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
 
     public sealed record Machine(Guid Id, string Owner, string DriverName, string KeySha256, string? ProtectedDriverKey = null);
     public sealed record Credentials(string Username, string Password);
+    public sealed record PageIdleRequest(int PageIdleMinutes);
     public sealed record NewMachine(string MachineName, Guid? MachineId = null);
     public sealed record RotateKey(bool Confirm);
     public sealed record DeleteMachineRequest(bool Confirm, string? Password);
@@ -60,6 +62,14 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
             lock (gate)
                 return state.PasswordHash.Length > 0;
         }
+    }
+    public int PageIdleMinutes { get { lock (gate) return state.PageIdleMinutes is >= 1 and <= 480 ? state.PageIdleMinutes : 15; } }
+    public IResult SetPageIdleMinutes(HttpContext http, int minutes)
+    {
+        if (!ApiSecurity.Client(http).CanConfigureRecording) return Results.StatusCode(403);
+        if (minutes is < 1 or > 480) return Results.Problem(statusCode: 400, title: "Indique entre 1 e 480 minutos.");
+        lock (gate) { var next = Clone(); next.PageIdleMinutes = minutes; Save(next); }
+        return Results.Ok(new { pageIdleMinutes = minutes });
     }
 
     /// <summary>Combines configured clients with dynamically managed machine-specific Driver grants.</summary>
@@ -473,6 +483,8 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
         app.MapGet("/api/recording/machine-id", (HttpContext http) => ApiSecurity.Client(http).CanConfigureRecording ? Results.Ok(new { machineId = Guid.NewGuid() }) : Results.StatusCode(403));
         app.MapGet("/api/recording/access/status", (WebAdministration access) => Results.Ok(new { passwordEnabled = access.HasCredentials }));
         app.MapGet("/api/recording/access/current", (HttpContext http, WebAdministration access) => access.DeletionAccount(http));
+        app.MapGet("/api/recording/access/idle", (HttpContext http, WebAdministration access) => ApiSecurity.Client(http).CanConfigureRecording ? Results.Ok(new { pageIdleMinutes = access.PageIdleMinutes }) : Results.StatusCode(403));
+        app.MapPut("/api/recording/access/idle", (HttpContext http, PageIdleRequest request, WebAdministration access) => access.SetPageIdleMinutes(http, request.PageIdleMinutes));
         app.MapPost("/api/recording/access/login", (HttpContext http, Credentials credentials, WebAdministration access) => access.Login(http, credentials));
         app.MapPost("/api/recording/access/logout", (HttpContext http, WebAdministration access) =>
         {

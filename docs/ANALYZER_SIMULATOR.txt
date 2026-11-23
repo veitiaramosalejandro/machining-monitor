@@ -1,5 +1,16 @@
 ANALYZER SIMULATOR — v88
 
+CURRENT CONFIGURATION
+The default machine-specific configuration is
+C:\ProgramData\MachiningMonitor\AnalyzerSimulator\settings.json.
+Copy simulator/AnalyzerSimulator/appsettings.example.json to that location and
+set Analyzer.CertificateThumbprint (40 hexadecimal characters) and
+Analyzer.CertificateStore (LocalMachine or CurrentUser). Alternatively set
+Analyzer.CertificatePath to a PFX and leave CertificateThumbprint empty.
+If an older appsettings.json exists beside the executable, the Analyzer copies
+it to ProgramData on first launch only. Later application updates do not replace
+the ProgramData file. --config explicitly selects another configuration file.
+
 Console application in simulator/AnalyzerSimulator, part of MachiningMonitor.slnx.
 No service installation, database, graphical interface or analysis algorithm required.
 
