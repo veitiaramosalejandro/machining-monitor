@@ -568,7 +568,21 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
             capture.Monitor.Complete(3000);
             execution.CaptureStartedAtUtc ??= capture.Monitor.Ready ? capture.Monitor.StartTime.ToUniversalTime() : null;
             RecordingContinuation.MergeLists(execution.Folder!, capture.Part, capture.PartOffset);
+            if (state is "completed" or "aborted" && execution.DriverEndedAtUtc is { } cutoff)
+            {
+                var mediaStart = execution.CaptureStartedAtUtc ?? execution.DriverStartedAtUtc;
+                await RecordingTailTrim.ApplyAsync(options.Value.FFmpegPath, execution.Folder!,
+                    (cutoff - mediaStart).TotalSeconds, logger);
+            }
             execution.DurationSeconds = RecordingArtifacts.Duration(execution.Folder!);
+            // FFmpeg can flush buffered RTSP packets after the Driver's end event. Keep the
+            // published playback timeline within the execution's actual end boundary.
+            if (state is "completed" or "aborted" && execution.DriverEndedAtUtc is { } ended)
+            {
+                var mediaStart = execution.CaptureStartedAtUtc ?? execution.DriverStartedAtUtc;
+                execution.DurationSeconds = Math.Min(execution.DurationSeconds,
+                    Math.Max(0, (ended - mediaStart).TotalSeconds));
+            }
             execution.CaptureEndedAtUtc = (execution.CaptureStartedAtUtc ?? execution.DriverStartedAtUtc).AddSeconds(execution.DurationSeconds);
             execution.State = state == "interrupted" ? "interrupted" : forced || capture.Process.ExitCode != 0 || execution.DurationSeconds <= 0 ? execution.CaptureStartedAtUtc is not null ? "interrupted" : "failed" : state;
             execution.Detail = forced ? "A gravação falhou ao terminar. Os blocos existentes foram preservados; o último bloco pode estar incompleto." : execution.State is "failed" or "interrupted" ? detail ?? "A gravação falhou ou não produziu dados válidos." : detail ?? execution.Detail;

@@ -295,8 +295,12 @@ public sealed class SimulatorForm : Form
         {
             var selected = ((OccurrenceChoice)occurrence.SelectedItem!).Value;
             if (selected == EventOccurrence.ExecutionStarted && (!session.StartAccepted || session.ExecutionFinished))
+            {
                 session.PrepareExecution(program.Text);
+                elapsed.Text = "Tempo desde o início: 00:00:00";
+            }
             await session.SendOccurrenceAsync(selected, notes.Text);
+            UpdateElapsed();
             status.Text = "Ocorrência enviada. A confirmação do serviço foi recebida.";
             status.ForeColor = Color.FromArgb(0, 110, 100);
         }
@@ -313,6 +317,13 @@ public sealed class SimulatorForm : Form
         }
     }
 
+    private void UpdateElapsed()
+    {
+        if (session?.StartedAt is not { } started) return;
+        var span = (session.EndedAt ?? DateTimeOffset.UtcNow) - started;
+        elapsed.Text = "Tempo desde o início: " + (span < TimeSpan.Zero ? TimeSpan.Zero : span).ToString(@"hh\:mm\:ss");
+    }
+
     // Separate HTTP acceptance from actual state by polling status and notifications. Polling failures do not mean recording stopped.
 
     /// <summary>Refreshes actual service state and notifications without allowing overlapping timer requests.</summary>
@@ -322,8 +333,7 @@ public sealed class SimulatorForm : Form
         if (busy || polling || session is null || !session.StartAttempted)
             return;
         var current = session;
-        if (current.StartedAt is { } at)
-            elapsed.Text = "Tempo desde o início: " + (DateTimeOffset.UtcNow - at).ToString(@"hh\:mm\:ss");
+        UpdateElapsed();
         polling = true;
         try
         {
