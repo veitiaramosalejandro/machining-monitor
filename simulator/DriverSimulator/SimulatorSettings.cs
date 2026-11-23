@@ -9,7 +9,7 @@ namespace DriverSimulator;
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed class SimulatorSettings
 {
-    public string ServiceUrl { get; set; } = "https://localhost:7243";
+    public string ServiceUrl { get; set; } = "tls://localhost:7443";
     public string Machine { get; set; } = "";
     public string MachineName { get; set; } = "";
     public string Program { get; set; } = "SIMULATION.NC";
