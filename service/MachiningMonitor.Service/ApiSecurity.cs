@@ -16,7 +16,7 @@ public static class ApiSecurity
     /// <summary>Enforces HTTPS outside development, authenticates the API key, and attaches the matching client before continuing.</summary>
     public static async Task AuthenticateAsync(HttpContext context, RequestDelegate next, SecurityOptions options, bool development, WebAdministration? administration = null)
     {
-        if (context.Request.Path == "/health/live" || ((context.Request.IsHttps || development) && (context.Request.Path == "/settings" || context.Request.Path == "/recording" || context.Request.Path == "/api/recording/access/status" || context.Request.Path == "/api/recording/access/login")) || (development && (context.Request.Path == "/docs" || context.Request.Path.StartsWithSegments("/openapi"))))
+        if (context.Request.Path == "/health/live" || ((context.Request.IsHttps || development) && (context.Request.Path == "/settings" || context.Request.Path == "/recording" || context.Request.Path == "/api/recording/access/status" || context.Request.Path == "/api/recording/access/login")) || (development && (context.Request.Path.StartsWithSegments("/docs") || context.Request.Path.StartsWithSegments("/openapi"))))
         {
             await next(context);
             return;

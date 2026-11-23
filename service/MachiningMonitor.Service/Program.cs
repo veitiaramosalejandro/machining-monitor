@@ -45,7 +45,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
 });
 builder.Services.AddProblemDetails();
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(ApiSwagger.Configure);
 builder.Services.AddOptions<IngestionOptions>().BindConfiguration("Ingestion").Validate(x => !string.IsNullOrWhiteSpace(x.DataDirectory) && x.MaximumPendingMessages > 0 && x.DeliveryIntervalSeconds is >= 1 and <= 3600 && x.BatchSize is >= 1 and <= 1000, "Invalid ingestion settings.").ValidateOnStart();
 var connectionString = builder.Configuration.GetConnectionString("MachiningMonitor");
 builder.Services.AddDbContextFactory<MonitorDbContext>(options => options.UseSqlServer(connectionString, sql => sql.CommandTimeout(10).EnableRetryOnFailure(2, TimeSpan.FromSeconds(2), null)));
@@ -142,7 +142,14 @@ if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
     // Serves the local API test console only in the development environment.
-    app.MapGet("/docs", () => Results.Content(ApiDocumentation.Html, "text/html"));
+    app.UseSwaggerUI(options =>
+    {
+        options.RoutePrefix = "docs";
+        options.SwaggerEndpoint("../openapi/v1.json", "MachiningMonitor API — contracts v6");
+        options.DocumentTitle = "MachiningMonitor API";
+        options.DisplayRequestDuration();
+    });
+    app.MapGet("/docs/console", () => Results.Content(ApiDocumentation.Html, "text/html")).ExcludeFromDescription();
 }
 
 // Live delivery only: 202 means queued to connected sockets, not durably delivered or executed.
