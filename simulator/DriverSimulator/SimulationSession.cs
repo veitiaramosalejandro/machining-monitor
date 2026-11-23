@@ -48,6 +48,7 @@ public sealed class SimulationSession : IDisposable
     // Finished controls the UI: end HTTP acceptance OR a terminal state. EndAccepted does not prove that FFmpeg has closed the media files.
     public bool Finished => EndAccepted;
     public DateTimeOffset? StartedAt { get; private set; }
+    public DateTimeOffset? EndedAt { get; private set; }
     public bool ExecutionFinished { get; private set; }
     public event Action<string>? ConnectionStatusChanged;
 
@@ -185,7 +186,7 @@ public sealed class SimulationSession : IDisposable
             var receipt = await sockets.WaitForDeliveryAsync(id, timeout.Token);
             var mapped = new SimulationEventReceipt("events", receipt.MessageId, receipt.Status, receipt.Duplicate, receipt.ReceivedAtUtc);
             await DispatchToOwnerAsync(() => EventReceiptReceived?.Invoke(mapped), CancellationToken.None);
-            if (occurrence is EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted) ExecutionFinished = true;
+            ConfirmOccurrence(item);
             return mapped;
         }
 
@@ -195,8 +196,19 @@ public sealed class SimulationSession : IDisposable
             ?? throw new JsonException("O serviço não devolveu o recibo do evento.");
         var result = httpReceipt with { Route = "events" };
         EventReceiptReceived?.Invoke(result);
-        if (occurrence is EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted) ExecutionFinished = true;
+        ConfirmOccurrence(item);
         return result;
+    }
+
+    private void ConfirmOccurrence(MachiningEvent item)
+    {
+        if (item.Occurrence == EventOccurrence.ExecutionStarted)
+            StartedAt = item.OccurredAtUtc;
+        else if (item.Occurrence is EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted)
+        {
+            EndedAt = item.OccurredAtUtc;
+            ExecutionFinished = true;
+        }
     }
 
     public void PrepareExecution(string program)
@@ -211,7 +223,7 @@ public sealed class SimulationSession : IDisposable
         contextJson = JsonSerializer.Serialize(SimulatedContext.Create(Machine, ProgramName, session, context, ExecutionId, DateTimeOffset.UtcNow, machineName), Json);
         contextAccepted = false; StartAttempted = false; StartAccepted = false;
         EndAccepted = false; RecordingTerminated = false; ExecutionFinished = false;
-        StartedAt = null; notificationCursor = 0; displayedNotifications.Clear();
+        StartedAt = null; EndedAt = null; notificationCursor = 0; displayedNotifications.Clear();
         sockets?.Subscribe(ExecutionId);
     }
 
@@ -245,7 +257,6 @@ public sealed class SimulationSession : IDisposable
             contextAccepted = true;
         }
         StartAccepted = true;
-        StartedAt ??= DateTimeOffset.UtcNow;
     }
 
     // Stopping data transmission does not assert that the program execution completed.
