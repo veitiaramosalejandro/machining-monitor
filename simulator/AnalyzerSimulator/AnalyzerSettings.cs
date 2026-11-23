@@ -14,6 +14,7 @@ public sealed class AnalyzerSettings
     public string CertificateStore { get; set; } = "LocalMachine";
 
     private sealed class FileSettings { public AnalyzerSettings Analyzer { get; set; } = new(); }
+    public static string SettingsPath => Path.Combine(Environment.GetEnvironmentVariable("ANALYZERSIMULATOR_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MachiningMonitor", "AnalyzerSimulator"), "settings.json");
 
     public static AnalyzerSettings Load(string[] args, string baseDirectory)
     {
@@ -28,8 +29,19 @@ public sealed class AnalyzerSettings
             if (!options.TryAdd(name, args[++i])) throw new ArgumentException("Opção repetida: " + name);
         }
         var explicitFile = options.TryGetValue("--config", out var selected);
-        var path = explicitFile ? Path.GetFullPath(selected!) : Path.Combine(baseDirectory, "appsettings.json");
+        var path = explicitFile ? Path.GetFullPath(selected!) : SettingsPath;
         if (explicitFile && !File.Exists(path)) throw new FileNotFoundException("Ficheiro de configuração não encontrado.", path);
+        if (!explicitFile && !File.Exists(path))
+        {
+            // Migrate the previously installed configuration once. Subsequent
+            // application updates cannot replace the machine-specific file.
+            var legacy = Path.Combine(baseDirectory, "appsettings.json");
+            if (File.Exists(legacy))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.Copy(legacy, path, overwrite: false);
+            }
+        }
         var settings = new AnalyzerSettings();
         if (File.Exists(path))
         {
@@ -42,7 +54,7 @@ public sealed class AnalyzerSettings
                 });
                 settings = file?.Analyzer ?? throw new ArgumentException("A configuração deve conter a secção Analyzer.");
             }
-            catch (JsonException e) { throw new ArgumentException("appsettings.json inválido. Verifique os nomes dos campos, os tipos e a sintaxe JSON.", e); }
+            catch (JsonException e) { throw new ArgumentException($"Configuração inválida em {path}. Verifique os nomes dos campos, os tipos e a sintaxe JSON.", e); }
         }
         if (options.TryGetValue("--listen", out var listen)) settings.ListenAddress = listen;
         if (options.TryGetValue("--port", out var port)) settings.Port = int.TryParse(port, out var number) ? number : throw new ArgumentException("Porta inválida.");
@@ -53,7 +65,7 @@ public sealed class AnalyzerSettings
         if (options.TryGetValue("--certificate-store", out var store)) settings.CertificateStore = store;
         if (!IPAddress.TryParse(settings.ListenAddress, out _) || settings.Port is < 1 or > 65535) throw new ArgumentException("Configure um endereço IP de escuta e uma porta entre 1 e 65535.");
         if (settings.CertificatePath is null || settings.CertificateThumbprint is null || settings.FFmpegPath is null || settings.CertificateStore is not ("LocalMachine" or "CurrentUser")) throw new ArgumentException("Configuração do certificado ou do FFmpeg inválida.");
-        if (string.IsNullOrWhiteSpace(settings.CertificatePath) == string.IsNullOrWhiteSpace(settings.CertificateThumbprint)) throw new ArgumentException("Configure apenas Analyzer.CertificateThumbprint ou Analyzer.CertificatePath no appsettings.json, ou indique a opção de arranque correspondente.");
+        if (string.IsNullOrWhiteSpace(settings.CertificatePath) == string.IsNullOrWhiteSpace(settings.CertificateThumbprint)) throw new ArgumentException($"Configure apenas Analyzer.CertificateThumbprint ou Analyzer.CertificatePath em {path}, ou indique a opção de arranque correspondente.");
         var directory = Path.GetDirectoryName(path)!;
         if (settings.CertificatePath.Length > 0) settings.CertificatePath = Path.GetFullPath(settings.CertificatePath, directory);
         if (settings.FFmpegPath.Length > 0) settings.FFmpegPath = Path.GetFullPath(settings.FFmpegPath, directory);
