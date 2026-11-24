@@ -1,4 +1,4 @@
-// Module: Program.cs
+﻿// Module: Program.cs
 // Runs contract, inbox, real HTTP, and optional isolated SQL integration checks with temporary service processes.
 using System.Diagnostics;
 using System.Net;
@@ -113,6 +113,14 @@ internal static partial class Program
         Directory.CreateDirectory(root);
         try
         {
+            if (args.Contains("--driver-log-only"))
+            {
+                const string detail = "Gravação automática desativada para esta máquina.";
+                Check(DriverSimulator.SimulatorLog.Describe("disabled", detail) == detail, "disabled message is shown once");
+                Check(DriverSimulator.SimulatorLog.Describe("disabled", detail + " Consulte a configuração.") == detail + " Consulte a configuração.", "additional diagnostics are preserved");
+                Console.WriteLine("PASS: disabled recording message is shown once; additional diagnostic detail is preserved.");
+                return 0;
+            }
             if (args.Contains("--simulation-only")) { CheckSimulation(); Console.WriteLine($"PASS: {assertions} simulation assertions."); return 0; }
             if (args.Contains("--persistent-only")) { await CheckPersistentClientAsync(root); Console.WriteLine($"PASS: {assertions} persistent client assertions."); return 0; }
             await CheckPersistentClientAsync(root);

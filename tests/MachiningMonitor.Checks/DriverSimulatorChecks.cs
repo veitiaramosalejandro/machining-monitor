@@ -1,4 +1,4 @@
-// Module: DriverSimulatorChecks.cs
+﻿// Module: DriverSimulatorChecks.cs
 // Simulator checks: identities, HTTP retries, settings and state presentation.
 using DriverSimulator;
 using Microsoft.AspNetCore.Builder;
@@ -39,6 +39,7 @@ internal static class DriverSimulatorChecks
 
         Check(SimulatorLog.Describe("completed", "Gravação concluída. Dispositivos em falha: Câmara 1.") == "Gravação concluída. Dispositivos em falha: Câmara 1.", "completed description is not repeated before final summary");
         Check(SimulatorLog.Describe("completed", "Gravação concluída com sucesso.") == "Gravação concluída com sucesso.", "success description is not repeated");
+        Check(SimulatorLog.Describe("disabled", "Gravação automática desativada para esta máquina.") == "Gravação automática desativada para esta máquina.", "disabled description appears once");
         Check(SimulatorLog.Describe("recording", "O dispositivo falhou: Câmara 1.") == "A gravar. O dispositivo falhou: Câmara 1.", "live notification retains state and reason");
         Check(SimulatorLog.IsWarning("interrupted", null) && SimulatorLog.IsWarning("completed", "Dispositivos em falha: Câmara 1."), "interruption and completed-with-errors use warning indication");
         Check(!SimulatorLog.IsWarning("completed", "Gravação concluída com sucesso."), "successful recording keeps normal indication");
