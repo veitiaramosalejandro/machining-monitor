@@ -58,7 +58,7 @@ public sealed class ContextRecord
         PartMaterial = value.PartMaterial,
         PartMaterialDesignation = value.PartMaterialDesignation,
         Operation = value.Operation,
-        Strategy = value.Strategy,
+        Strategy = value.Strategy?.ToString(),
         Tool = value.Tool,
         ToolType = value.ToolType,
         ToolTypeDesignation = value.ToolTypeDesignation,

@@ -30,6 +30,7 @@ public sealed class DriverSocketOptions
 
 /// <summary>Authenticates a single machine within a channel already protected by TLS.</summary>
 public sealed record SocketHello(string ApiKey, Guid MachineId);
+
 /// <summary>Subscribes to an execution starting after the last cursor consumed by the Driver.</summary>
 public sealed record SocketSubscription(string ExecutionId, long After = 0);
 
@@ -226,12 +227,16 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
         private readonly Channel<SocketMessage> outgoing = Channel.CreateBounded<SocketMessage>(new BoundedChannelOptions(256) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
         public object SubscriptionLock { get; } = new();
         public SocketSubscription? Subscription { get; set; }
+
         /// <summary>Atomically replaces the subscription so the publisher cannot mix executions or cursors.</summary>
         public void Subscribe(SocketSubscription subscription) { lock (SubscriptionLock) Subscription = subscription; }
+
         /// <summary>Checks current permissions, including key rotations and revocations performed by administration.</summary>
         public ApiClient? CurrentClient() => administration.Clients().FirstOrDefault(c => ApiSecurity.CanAccess(c, Machine) && CryptographicOperations.FixedTimeEquals(digest, Convert.FromHexString(c.KeySha256)));
+
         /// <summary>An error in either half of the connection also terminates the other half.</summary>
         public void Cancel() => lifetime.Cancel();
+
         /// <summary>Rejects slow consumers instead of silently discarding receipts or notifications.</summary>
         public bool Queue(SocketMessage message)
         {
@@ -239,8 +244,10 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
             if (outgoing.Writer.TryWrite(message)) return true;
             Cancel(); return false; // Disconnect slow consumers instead of growing an unbounded queue.
         }
+
         /// <summary>Returns a correlated error without exposing keys, payloads, or internal storage details.</summary>
         public void Error(Guid id, int code, string title) => Queue(SocketMessage.Create("error", id, new { code, title }));
+
         /// <summary>Single frame writer with a per-message deadline to release connections that have stopped reading.</summary>
         public async Task WriteAsync(Stream stream, CancellationToken token)
         {

@@ -3,6 +3,7 @@ using System.Globalization;
 namespace MachiningMonitor.Service.Recording;
 public static class RecordingPaths
 {
+
     /// <summary>Reserves a new recording under the configured machine name and a local start timestamp.</summary>
     /// <param name = "root">Base recording directory, resolved before this call.</param>
     /// <param name = "machine">Permanent machine identity; retained for validation rather than used as a folder label.</param>

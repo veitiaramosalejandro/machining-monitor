@@ -14,8 +14,10 @@ namespace MachiningMonitor.Contracts;
 /// </remarks>
 public sealed class MachiningContext
 {
+
     /// <summary>Transport schema identifier expected by the ingestion API. Preserve it when retrying the same message.</summary>
     public int SchemaVersion { get; set; } = 6;
+
     /// <summary>Propagates simulation mode through the high-level recording API; zero is production.</summary>
     public int Simulation { get; set; }
 
@@ -65,7 +67,7 @@ public sealed class MachiningContext
     public string? Operation { get; set; }
 
     /// <summary>The machining strategy associated with this context, such as roughing or finishing.</summary>
-    public string? Strategy { get; set; }
+    public MachiningStrategy? Strategy { get; set; }
 
     /// <summary>Actual tool reference or number, such as T01; null when unknown. This is not ToolType.</summary>
     public string? Tool { get; set; }
@@ -141,9 +143,17 @@ public sealed class MachiningContext
 
     /// <summary>The central axis or W channel load/power signal (W Power), as a controller-reported percentage.</summary>
     public double? WPowerPercent { get; set; }
+
+    /// <summary>The normalized controller operating state at the snapshot time; null when not supplied, Unknown when explicitly reported as unknown.</summary>
     public MachineState? MachineState { get; set; }
+
+    /// <summary>The physical activity being performed at the snapshot time, independently of the controller operating state; null when not supplied.</summary>
     public MachineActivity? MachineActivity { get; set; }
+
+    /// <summary>The machining quality assessment at the snapshot time; null when not supplied, Unclassified when explicitly unclassified or cleared.</summary>
     public QualityClassification? QualityClassification { get; set; }
+
+    /// <summary>The current accumulated tool usage time, in minutes; null when unknown. Unlike ToolUsageTimeAtProgramStartMinutes, this value can change during execution.</summary>
     public double? ToolUsageTimeMinutes { get; set; }
 
     /// <summary>Additional Driver context notes; null when absent. Do not include API keys, passwords or other secrets.</summary>

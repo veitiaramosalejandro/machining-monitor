@@ -9,6 +9,7 @@ namespace MachiningMonitor.Service.Persistence.Migrations
     /// <inheritdoc/>
     public partial class InitialIngestion : Migration
     {
+
         /// <summary>Creates the initial ingestion tables, relationships, and unique source identity indexes.</summary>
         protected override void Up(MigrationBuilder migrationBuilder)
         {

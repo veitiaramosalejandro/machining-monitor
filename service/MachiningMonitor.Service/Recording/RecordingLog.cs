@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 namespace MachiningMonitor.Service.Recording;
 public static class RecordingLog
 {
+
     /// <summary>Removes source credentials and sensitive URI fragments from diagnostic text before returning it to clients.</summary>
     public static string Redact(string text)
     {

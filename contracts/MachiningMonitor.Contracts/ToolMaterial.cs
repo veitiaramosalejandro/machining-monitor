@@ -6,7 +6,7 @@ namespace MachiningMonitor.Contracts;
 
 /// <summary>Identifies the cutting material of the tool or insert, rather than its holder or coating.</summary>
 /// <remarks>Use ToolMaterialDesignation for the exact grade or original designation.</remarks>
-[JsonConverter(typeof(JsonStringEnumConverter<ToolMaterial>))]
+[JsonConverter(typeof(NumericEnumJsonConverterFactory))]
 public enum ToolMaterial
 {
     Unknown = 0, // The cutting material is not known.

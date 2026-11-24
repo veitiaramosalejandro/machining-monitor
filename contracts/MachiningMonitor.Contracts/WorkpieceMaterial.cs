@@ -6,7 +6,7 @@ namespace MachiningMonitor.Contracts;
 
 /// <summary>Identifies the workpiece material family, independently of its exact grade.</summary>
 /// <remarks>Use PartMaterialDesignation for the exact grade or original material name.</remarks>
-[JsonConverter(typeof(JsonStringEnumConverter<WorkpieceMaterial>))]
+[JsonConverter(typeof(NumericEnumJsonConverterFactory))]
 public enum WorkpieceMaterial
 {
     Unknown = 0, // The workpiece material is not known.

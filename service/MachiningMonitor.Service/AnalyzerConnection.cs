@@ -16,7 +16,7 @@ internal sealed class AnalyzerConnection(string host, int port, string pin) : ID
     private readonly HashSet<Guid> announced = [];
     private TcpClient? socket;
     private SslStream? stream;
-    public async Task Send(string type, object payload, CancellationToken token, AnalysisStart? start = null)
+    public async Task<bool> Send(string type, object payload, CancellationToken token, AnalysisStart? start = null)
     {
         await gate.WaitAsync(token);
         try
@@ -40,14 +40,17 @@ internal sealed class AnalyzerConnection(string host, int port, string pin) : ID
                 });
                 await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host }, deadline.Token);
             }
+            var started = false;
             if (start is not null && !announced.Contains(start.SessionId))
             {
                 await Exchange(AnalysisProtocol.Start, start, deadline.Token);
                 announced.Add(start.SessionId);
+                started = true;
             }
             if (type != AnalysisProtocol.Start || start is null)
                 await Exchange(type, payload, deadline.Token, start?.WaitForAudio == true);
             if (type == AnalysisProtocol.Stop && payload is AnalysisStop stop) announced.Remove(stop.SessionId);
+            return started;
         }
         catch { Reset(); throw; }
         finally { gate.Release(); }
@@ -58,7 +61,7 @@ internal sealed class AnalyzerConnection(string host, int port, string pin) : ID
         await SocketProtocol.WriteAsync(stream!, SocketMessage.Create(type, id, payload), token);
         var reply = await SocketProtocol.ReadAsync(stream!, token);
         if (reply.Type != AnalysisProtocol.Accepted || reply.RequestId != id) throw new IOException("Analyzer did not acknowledge the command.");
-        if (requireAudio && type == "analysis.data" && reply.Payload.Deserialize<AnalysisAccepted>(SocketProtocol.Json)?.State == "audioReconnecting")
+        if (requireAudio && (type is "analysis.data" or "analysis.heartbeat") && reply.Payload.Deserialize<AnalysisAccepted>(SocketProtocol.Json)?.State == "audioReconnecting")
             throw new IOException("Audio is interrupted; playback must resynchronize.");
     }
     private void Reset() { stream?.Dispose(); socket?.Dispose(); stream = null; socket = null; announced.Clear(); }

@@ -16,6 +16,7 @@ namespace MachiningMonitor.Service.Persistence.Migrations
     [Migration("20261103204848_InitialIngestion")]
     partial class InitialIngestion
     {
+
         /// <summary>Builds the exact target model used by the initial ingestion migration.</summary>
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {

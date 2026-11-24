@@ -1,0 +1,7 @@
+﻿Validacao v129
+
+Compilacao completa: zero erros e zero avisos.
+AnalysisFlow.Checks: 150 verificacoes passaram com HTTPS/TLS local real.
+Confirmados: nenhum dos oito campos de controlo aparece na lista de diferencas; alteracoes simultaneas de controlo e leituras reais mostram apenas as leituras, com valor anterior e atual; filtro inicial de 28 campos preservado; restantes diferencas preservadas; MachiningContext completo no transporte; pausa/retoma e deduplicacao preservadas.
+Linha em branco antes de cada sumario XML C# verificada.
+PowerShell inalterado. Atualizacao de apresentacao no Analyzer.

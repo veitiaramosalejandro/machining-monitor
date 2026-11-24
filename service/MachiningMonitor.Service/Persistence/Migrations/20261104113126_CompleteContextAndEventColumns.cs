@@ -9,6 +9,7 @@ namespace MachiningMonitor.Service.Persistence.Migrations
     /// <inheritdoc/>
     public partial class CompleteContextAndEventColumns : Migration
     {
+
         /// <summary>Adds all missing context/event columns, restores historical values, and creates complete read views.</summary>
         protected override void Up(MigrationBuilder migrationBuilder)
         {

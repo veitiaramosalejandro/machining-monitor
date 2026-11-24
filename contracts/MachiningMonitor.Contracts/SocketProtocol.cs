@@ -9,9 +9,10 @@ namespace MachiningMonitor.Contracts;
 /// <summary>Versioned TCP envelope. RequestId correlates responses; payload identities remain unchanged across transports.</summary>
 public sealed record SocketMessage(string Type, Guid RequestId, JsonElement Payload, int Version = 1)
 {
+
     /// <summary>Serializes the payload using the same JSON rules as the HTTP contracts.</summary>
     public static SocketMessage Create(string type, Guid requestId, object payload) =>
-        new(type, requestId, JsonSerializer.SerializeToElement(payload, payload.GetType(), SocketProtocol.Json));
+        new(type, requestId, JsonSerializer.SerializeToElement(payload, payload.GetType(), payload is MachiningContext or MachiningEvent ? MachiningContractJson.Options : SocketProtocol.Json));
 }
 
 /// <summary>Frames messages in a byte stream even when the network fragments or combines reads.</summary>
@@ -26,6 +27,7 @@ public static class SocketProtocol
     };
 
     // Four-byte unsigned big-endian length followed by UTF-8 JSON; never assume one read equals one frame.
+
     /// <summary>Reads a complete frame, checks the limit before allocating the body, and rejects unknown versions.</summary>
     public static async Task<SocketMessage> ReadAsync(Stream stream, CancellationToken token)
     {
@@ -42,6 +44,7 @@ public static class SocketProtocol
     }
 
     // The owner serializes writers so headers and bodies from different messages cannot interleave.
+
     /// <summary>Writes the length and body; the caller ensures mutual exclusion between concurrent writers.</summary>
     public static async Task WriteAsync(Stream stream, SocketMessage message, CancellationToken token)
     {

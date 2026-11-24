@@ -8,6 +8,7 @@ namespace MachiningMonitor.Service;
 /// <summary>Retries SQL delivery from the durable inbox; identity conflicts are retained for operator review.</summary>
 public sealed class DeliveryWorker(LocalInbox inbox, SqlStore store, IOptions<IngestionOptions> options, DeliveryHealth health, ILogger<DeliveryWorker> logger) : BackgroundService
 {
+
     /// <summary>Delivers pending batches until shutdown, marking committed messages stored and conflicting identities blocked.</summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

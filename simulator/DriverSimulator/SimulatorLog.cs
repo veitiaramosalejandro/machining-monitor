@@ -4,6 +4,7 @@ namespace DriverSimulator;
 // Convert service states into UI messages. The Driver must not treat these descriptions as its contract.
 public static class SimulatorLog
 {
+
     /// <summary>Formats the durable service receipt that confirms ingestion of a context or machining event.</summary>
     public static string EventReceipt(string transport, SimulationEventReceipt receipt) =>
         $"Serviço ({transport}): receção confirmada — {receipt.Route ?? "mensagem"}, #{receipt.MessageId}, estado {receipt.Status}{(receipt.Duplicate ? ", duplicado" : "")}.";

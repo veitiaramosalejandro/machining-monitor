@@ -8,4 +8,5 @@
   <Project Path="tests/AnalysisFlow.Checks/AnalysisFlow.Checks.csproj" />
   <Project Path="tests/AnalyzerCertificate.Checks/AnalyzerCertificate.Checks.csproj" />
   <Project Path="tests/AudioContinuity.Checks/AudioContinuity.Checks.csproj" />
+  <Project Path="tests/SourceAvailability.Checks/SourceAvailability.Checks.csproj" />
 </Solution>

@@ -16,6 +16,7 @@ namespace MachiningMonitor.Service.Persistence.Migrations
     [Migration("20261104113126_CompleteContextAndEventColumns")]
     partial class CompleteContextAndEventColumns
     {
+
         /// <summary>Builds the target SQL model after every specific context and event field has its own column.</summary>
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {

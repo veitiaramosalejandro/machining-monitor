@@ -6,7 +6,7 @@ namespace MachiningMonitor.Contracts;
 
 /// <summary>Identifies the primary tool type, independently of its cutting material.</summary>
 /// <remarks>Use ToolTypeDesignation for the specific tool description.</remarks>
-[JsonConverter(typeof(JsonStringEnumConverter<ToolType>))]
+[JsonConverter(typeof(NumericEnumJsonConverterFactory))]
 public enum ToolType
 {
     Unknown = 0, // The tool type is not known.

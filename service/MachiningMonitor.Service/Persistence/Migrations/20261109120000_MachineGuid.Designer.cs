@@ -13,6 +13,7 @@ namespace MachiningMonitor.Service.Persistence.Migrations
 {
     public partial class MachineGuid
     {
+
         /// <summary>Reconstructs the complete SQL model snapshot for future migration comparison.</summary>
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {

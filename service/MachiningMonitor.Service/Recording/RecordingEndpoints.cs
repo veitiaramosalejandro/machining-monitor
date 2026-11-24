@@ -127,7 +127,7 @@ public static class RecordingEndpoints
                 return Results.Problem(statusCode: 400, title: "O ficheiro de configuração é inválido ou incompatível.");
             }
         });
-        app.MapPost("/api/recording/check-sources/{machine}", async (Guid machine, MachineRecordingConfiguration config, HttpContext http, RecordingConfigurationStore store, RecordingJournal journal, Microsoft.Extensions.Options.IOptions<RecordingOptions> options, CancellationToken token) =>
+        app.MapPost("/api/recording/check-sources/{machine}", async (Guid machine, string? source, MachineRecordingConfiguration config, HttpContext http, RecordingConfigurationStore store, AnalysisCoordinator analysis, RecordingJournal journal, Microsoft.Extensions.Options.IOptions<RecordingOptions> options, CancellationToken token) =>
         {
             if (!Authorized(http, machine))
                 return Results.Problem(statusCode: 403, title: "Permissão de configuração necessária.");
@@ -135,7 +135,11 @@ public static class RecordingEndpoints
                 return Results.Problem(statusCode: 409, title: "Aguarde o fim da gravação desta máquina antes de verificar as fontes.");
             try
             {
-                var snapshot = store.ForSourceCheck(machine, config);
+                var snapshot = store.ForSourceCheck(machine, config, source);
+                // A normal broadcast has no analysis session and uses its configured credentials.
+                // Use configured access when supplied; a token is a fallback for profiles without a password.
+                if (source == "recorded-audio" && string.IsNullOrEmpty(snapshot.AudioRtspPassword))
+                    analysis.ApplyPlaybackSourceCredentials(machine, snapshot);
                 var results = await RecordingSources.Check(options.Value.FFmpegPath, snapshot, options.Value.AudioBufferMilliseconds, token);
                 if (token.IsCancellationRequested)
                     return Results.StatusCode(499);

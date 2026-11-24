@@ -1,0 +1,7 @@
+﻿Validacao v128
+
+Compilacao completa: zero erros e zero avisos.
+AnalysisFlow.Checks: 148 verificacoes passaram com HTTPS/TLS local real.
+Confirmados: lista inicial com os 28 campos de definicao; exclusao de controlo, ajustes, velocidades ajustadas, leituras e estados; preservacao de parametros programados e dados iniciais da ferramenta; diagnostico posterior de leituras/ajustes alterados; JSON MachiningContext completo sem alteracoes; pausa/retoma e sessao preservadas; supressao de contextos repetidos.
+Formatacao XML: linha em branco antes de cada summary.
+Nenhuma alteracao do PowerShell; esta correcao de apresentacao e aplicada no Analyzer.

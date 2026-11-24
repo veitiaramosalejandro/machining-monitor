@@ -65,7 +65,7 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
         if (reader is not null) try { await reader; } catch (OperationCanceledException) { }
         cancellation?.Dispose(); cancellation = null; reader = null;
         if (ended.Count > 1024) ended.Clear();
-        ended.Add(previous); state = "Fim de receção de dados"; report(state + " | Sessão: " + previous + " | Origem: " + previousRequest?.Origin + " | Máquina: " + previousRequest?.MachineId);
+        ended.Add(previous); state = "Fim de receção de dados"; report(state + " | Origem: " + previousRequest?.Origin + " | Máquina: " + previousRequest?.MachineId);
     }
 
     private async Task ReadAudio(AnalysisStart request, CancellationToken token)
@@ -122,8 +122,8 @@ public sealed class AnalysisEngine : IAsyncDisposable
         public AnalysisStart Start { get; } = start;
         public long Sequence { get; set; }
         public string? LastData { get; set; }
+        public MachiningContext? PreviousContext { get; set; }
         public DateTimeOffset Lease { get; set; } = DateTimeOffset.UtcNow.AddSeconds(start.LeaseSeconds);
-        public bool ExecutionCompleted { get; set; }
     }
     private readonly string ffmpeg;
     private readonly Action<string> report;
@@ -150,7 +150,7 @@ public sealed class AnalysisEngine : IAsyncDisposable
             else
             {
                 if (active.Count >= 128) throw new ArgumentException("Analysis session limit reached.");
-                selected = new AudioSession(ffmpeg, text => report(request.SessionId + " | " + text));
+                selected = new AudioSession(ffmpeg, report);
                 try { await selected.StartAsync(request); active.Add(request.SessionId, new(selected, request)); }
                 catch { await selected.DisposeAsync(); throw; }
             }
@@ -163,26 +163,22 @@ public sealed class AnalysisEngine : IAsyncDisposable
     }
     public async Task<AnalysisAccepted> DataAsync(AnalysisData data)
     {
-        if (data.Sequence < 1 || !double.IsFinite(data.PositionSeconds) || data.PositionSeconds < 0 || data.Kind is not ("context" or "event" or "playback")) throw new ArgumentException("Invalid analysis data.");
+        if (data.Sequence < 1 || !double.IsFinite(data.PositionSeconds) || data.PositionSeconds < 0 || data.Kind != "context" || data.Data.ValueKind != System.Text.Json.JsonValueKind.Object) throw new ArgumentException("Invalid analysis data.");
         await gate.WaitAsync();
         try
         {
             if (!active.TryGetValue(data.SessionId, out var entry)) throw new ArgumentException("Unknown session.");
+            var context = AnalysisContextJson.Read(data.Data);
+            if (context.MachineId != entry.Start.MachineId) throw new ArgumentException("Context machine does not match the analysis session.");
             var payload = System.Text.Json.JsonSerializer.Serialize(data);
             if (data.Sequence < entry.Sequence || (data.Sequence == entry.Sequence && payload != entry.LastData)) throw new ArgumentException("Out of order or conflicting data.");
             if (data.Sequence > entry.Sequence)
             {
                 entry.Sequence = data.Sequence; entry.LastData = payload;
-                // Context/event values are deliberately excluded from console diagnostics.
-                // Keep the sequence diagnostic available for later use.
-                bool reportSequences = false;
-                if (reportSequences) report(data.SessionId + " | " + data.Kind + " | sequência " + data.Sequence + " | posição " + data.PositionSeconds);
-                foreach (var occurrence in Occurrences(data))
-                {
-                    if (occurrence == 1) report(data.SessionId + " | Início de execução do programa");
-                    if (occurrence == 2) { entry.ExecutionCompleted = true; report(data.SessionId + " | Fim de execução do programa"); }
-                }
             }
+            report("Contexto recebido | origem " + entry.Start.Origin);
+            foreach (var line in ContextDiagnostics.Changes(entry.PreviousContext, context)) report("    " + line.Replace(Environment.NewLine, Environment.NewLine + "    "));
+            entry.PreviousContext = context;
             entry.Lease = DateTimeOffset.UtcNow.AddSeconds(entry.Start.LeaseSeconds);
             return new(data.SessionId, entry.Audio.IsReceiving ? "dataAccepted" : "audioReconnecting");
         }
@@ -191,7 +187,7 @@ public sealed class AnalysisEngine : IAsyncDisposable
     public async Task<AnalysisAccepted> HeartbeatAsync(Guid session)
     {
         await gate.WaitAsync();
-        try { if (!active.TryGetValue(session, out var entry)) throw new ArgumentException("Unknown session."); entry.Lease = DateTimeOffset.UtcNow.AddSeconds(entry.Start.LeaseSeconds); return new(session, "alive"); }
+        try { if (!active.TryGetValue(session, out var entry)) throw new ArgumentException("Unknown session."); entry.Lease = DateTimeOffset.UtcNow.AddSeconds(entry.Start.LeaseSeconds); return new(session, entry.Audio.IsReceiving ? "alive" : "audioReconnecting"); }
         finally { gate.Release(); }
     }
     public async Task<AnalysisAccepted> StopAsync(Guid session)
@@ -200,20 +196,9 @@ public sealed class AnalysisEngine : IAsyncDisposable
         try { await Stop(session); return new(session, "stopped"); }
         finally { gate.Release(); }
     }
-    private static IEnumerable<int> Occurrences(AnalysisData data)
-    {
-        using var document = System.Text.Json.JsonDocument.Parse(data.Data.GetRawText());
-        var root = document.RootElement;
-        if (data.Kind == "event" && (root.TryGetProperty("message", out var message) || root.TryGetProperty("Message", out message)) && message.TryGetProperty("occurrence", out var occurrence))
-            yield return occurrence.ValueKind == System.Text.Json.JsonValueKind.Number ? occurrence.GetInt32() : occurrence.GetString() switch { "ExecutionStarted" => 1, "ExecutionCompleted" => 2, _ => 0 };
-        if (data.Kind == "playback" && root.TryGetProperty("Events", out var events) && events.ValueKind == System.Text.Json.JsonValueKind.Array)
-            foreach (var item in events.EnumerateArray())
-                if (item.TryGetProperty("occurrence", out var value))
-                    yield return value.ValueKind == System.Text.Json.JsonValueKind.Number ? value.GetInt32() : value.GetString() switch { "ExecutionStarted" => 1, "ExecutionCompleted" => 2, _ => 0 };
-    }
     private async Task Stop(Guid session, bool remember = true)
     {
-        if (active.Remove(session, out var entry)) { if (!entry.ExecutionCompleted) report(session + " | Receção de dados interrompida"); await entry.Audio.DisposeAsync(); }
+        if (active.Remove(session, out var entry)) { report(remember ? "Sessão terminada" : "Receção de dados interrompida"); await entry.Audio.DisposeAsync(); }
         if (ended.Count >= 10000) ended.Clear();
         if (remember) ended.Add(session);
     }

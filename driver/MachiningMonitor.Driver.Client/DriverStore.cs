@@ -101,7 +101,7 @@ internal sealed class DriverStore : IDisposable
     {
         var kind = contract switch { MachiningContext => "context", MachiningEvent => "event", _ => throw new ArgumentException("Only contexts and events can be queued.", nameof(contract)) };
         // Extract metadata from the serialized snapshot so later caller mutations cannot change a queued payload.
-        var payload = JsonSerializer.Serialize(contract, contract.GetType(), SocketProtocol.Json);
+        var payload = JsonSerializer.Serialize(contract, contract.GetType(), MachiningContractJson.Options);
         var data = JsonSerializer.Deserialize<JsonElement>(payload);
         var id = data.GetProperty(kind == "context" ? "contextId" : "eventId").GetGuid();
         var session = data.GetProperty("driverSessionId").GetGuid();
@@ -128,14 +128,23 @@ internal sealed class DriverStore : IDisposable
         insert.Parameters.AddWithValue("$kind", kind); insert.Parameters.AddWithValue("$payload", payload);
         insert.ExecuteNonQuery();
         insert.CommandText = "INSERT INTO SourceSequences VALUES($session,$sequence) ON CONFLICT(Session) DO UPDATE SET Value=MAX(Value,excluded.Value)";
-        insert.ExecuteNonQuery(); return id;
+        insert.ExecuteNonQuery();
+        if (contract is MachiningEvent { Occurrence: EventOccurrence.ExecutionStarted or EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted })
+        {
+            var boundary = data.Deserialize<MachiningEvent>(MachiningContractJson.Options)!;
+            var stateSequence = NextSequence(connection, transaction, session);
+            var activitySequence = checked(stateSequence + 1);
+            foreach (var status in LifecycleEvents.StatusChanges(boundary, stateSequence, activitySequence))
+                EnqueueCore(connection, transaction, status);
+        }
+        return id;
     }
 
-    /// <summary>Queues one start occurrence with embedded context and preserves its identity across retries.</summary>
+    /// <summary>Queues a start with embedded context and both status events atomically; retries preserve identities.</summary>
     public RecordingStart StartRecording(MachiningContext context) => Access(connection =>
     {
         if (string.IsNullOrWhiteSpace(context.ExecutionId) || context.ExecutionId.Length > 256) throw new ArgumentException("A recording context requires an execution ID.");
-        var contextPayload = JsonSerializer.Serialize(context, SocketProtocol.Json);
+        var contextPayload = JsonSerializer.Serialize(context, MachiningContractJson.Options);
         using var transaction = connection.BeginTransaction(); using var command = connection.CreateCommand(); command.Transaction = transaction;
         command.CommandText = "SELECT ContextPayload,StartId FROM RecordingOperations WHERE Execution=$execution"; command.Parameters.AddWithValue("$execution", context.ExecutionId);
         using (var reader = command.ExecuteReader())
@@ -154,7 +163,7 @@ internal sealed class DriverStore : IDisposable
             Sequence = firstSequence, OccurredAtUtc = context.OccurredAtUtc,
             ExecutionId = context.ExecutionId, ContextId = context.ContextId, Occurrence = EventOccurrence.ExecutionStarted,
             ProgramName = context.ProgramName, Simulation = context.Simulation,
-            Value = JsonSerializer.SerializeToElement(initial, SocketProtocol.Json), Notes = "Execution started"
+            Value = JsonSerializer.SerializeToElement(initial, MachiningContractJson.Options), Notes = "Execution started"
         };
         EnqueueCore(connection, transaction, start);
         command.CommandText = "INSERT INTO RecordingOperations(Execution,ContextPayload,StartId) VALUES($execution,$context,$start)";
@@ -163,7 +172,7 @@ internal sealed class DriverStore : IDisposable
         command.ExecuteNonQuery(); transaction.Commit(); return new RecordingStart(context.ExecutionId, context.ContextId, start.EventId);
     });
 
-    /// <summary>Queues one normal end or abort using the remembered context and a fresh source sequence.</summary>
+    /// <summary>Queues an end or abort using the remembered context; completion and abort also queue both Idle status events.</summary>
     public Guid EndRecording(string execution, EventOccurrence occurrence, DateTimeOffset atUtc) => Access(connection =>
     {
         if (atUtc == default || atUtc.Offset != TimeSpan.Zero) throw new ArgumentException("Use the actual UTC time with zero offset.", nameof(atUtc));

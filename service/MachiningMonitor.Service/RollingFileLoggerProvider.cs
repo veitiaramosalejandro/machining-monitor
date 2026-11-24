@@ -96,6 +96,7 @@ public sealed class RollingFileLoggerProvider : ILoggerProvider
 
     private sealed class FileLogger(RollingFileLoggerProvider owner, string category) : ILogger
     {
+
         /// <summary>Accepts the logging scope interface without allocating a scope because this file format does not render scopes.</summary>
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;

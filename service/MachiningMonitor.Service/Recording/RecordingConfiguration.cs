@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 namespace MachiningMonitor.Service.Recording;
 public sealed class RecordingOptions
 {
+
     /// <summary>DirectShow audio input buffer in milliseconds; larger values can tolerate scheduling jitter at the cost of latency.</summary>
     public int AudioBufferMilliseconds { get; set; } = 50;
 
@@ -28,6 +29,7 @@ public sealed class RecordingOptions
 // PascalCase fields deliberately match the complete MA configuration.
 public sealed class MachineRecordingConfiguration
 {
+
     /// <summary>Readable machine name used for display and new recording folders; the permanent GUID remains the identity.</summary>
     public string MachineName { get; set; } = "";
     private bool legacyAnalyzerEnabled;
@@ -217,6 +219,7 @@ public sealed class MachineRecordingConfiguration
 
 public sealed class CameraConfiguration
 {
+
     /// <summary>Readable source label used in configuration and source-specific recording diagnostics.</summary>
     public string Name { get; set; } = "Câmara";
 
@@ -241,6 +244,7 @@ public sealed class CameraConfiguration
 
 public sealed class AudioProfile
 {
+
     /// <summary>Readable source label used in configuration and source-specific recording diagnostics.</summary>
     public string Name { get; set; } = "Áudio";
 
@@ -392,11 +396,23 @@ public sealed class RecordingConfigurationStore
     }
 
     /// <summary>Combines a validated unsaved draft with retained endpoint passwords for a temporary availability check.</summary>
-    public MachineRecordingConfiguration ForSourceCheck(Guid machine, MachineRecordingConfiguration draft)
+    public MachineRecordingConfiguration ForSourceCheck(Guid machine, MachineRecordingConfiguration draft, string? source = null)
     {
         var config = JsonSerializer.Deserialize<MachineRecordingConfiguration>(JsonSerializer.Serialize(draft, Json), Json)!;
         config.Validate();
         MergePasswords(config, Read(machine, true));
+        // Only this detached snapshot is changed; the draft and saved settings remain intact.
+        if (source is not (null or "live-audio" or "recorded-audio" or "cameras"))
+            throw new ArgumentException("Tipo de fonte inválido.");
+        if (source == "cameras") config.Mode = "VIDEO";
+        if (source is "live-audio" or "recorded-audio") config.Mode = "AUDIO";
+        if (source == "recorded-audio")
+        {
+            var profile = config.AudioRtspProfiles.FirstOrDefault(p => p.Name == config.RecordedAudioProfile);
+            config.AudioRtspUrl = profile?.AudioRtspUrl ?? "";
+            config.AudioRtspUsername = profile?.AudioRtspUsername ?? "";
+            config.AudioRtspPassword = profile?.AudioRtspPassword;
+        }
         return config;
     }
 
@@ -445,6 +461,7 @@ public sealed class RecordingConfigurationStore
 public sealed class ConfigurationConflictException : Exception;
 internal static class AtomicFile
 {
+
     /// <summary>Flushes new content to a unique temporary file before replacing the destination and cleaning up the staging file.</summary>
     public static void Write(string path, string content)
     {

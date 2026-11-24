@@ -22,8 +22,10 @@ public sealed class DriverClientOptions
     public TimeSpan MaximumRetryDelay { get; init; } = TimeSpan.FromSeconds(30);
     public int MaximumPendingMessages { get; init; } = 100000;
     public int MaximumPendingNotifications { get; init; } = 100000;
+
     /// <summary>Optional automatic consumer. Success acknowledges the durable notification; failure leaves it for retry.</summary>
     public Func<OperationNotification, CancellationToken, ValueTask>? NotificationHandler { get; init; }
+
     /// <summary>Optional best-effort live-data consumer; dataAck means received, not executed.</summary>
     public Func<DriverLiveData, CancellationToken, ValueTask>? DataHandler { get; init; }
 

@@ -33,7 +33,7 @@ public sealed class MessageEnvelope
     /// <summary>Serializes a validated contract canonically, hashes its payload, and adds receipt time and authenticated client metadata.</summary>
     public static MessageEnvelope Create(object contract, string clientName)
     {
-        var json = JsonSerializer.Serialize(contract, contract.GetType(), Json);
+        var json = JsonSerializer.Serialize(contract, contract.GetType(), MachiningContractJson.Options);
         var result = new MessageEnvelope
         {
             Payload = json,

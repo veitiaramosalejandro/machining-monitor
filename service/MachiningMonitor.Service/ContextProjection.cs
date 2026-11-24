@@ -49,6 +49,14 @@ public static class ContextProjection
         return start.Simulation == 1 ? (MachiningContext)SimulationData.Materialize(context) : context;
     }
 
+    public static bool TryEnum<T>(JsonElement? value, out T parsed) where T : struct, Enum
+    {
+        parsed = default;
+        if (value is null) return false;
+        try { parsed = value.Value.Deserialize<T>(MachiningContractJson.Options); return Enum.IsDefined(parsed); }
+        catch (JsonException) { return false; }
+    }
+
     public static MachiningContext? Advance(MachiningContext current, MachiningEvent item)
     {
         if (item.Occurrence is EventOccurrence.ExecutionStarted or EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted)
@@ -76,15 +84,15 @@ public static class ContextProjection
             case EventOccurrence.AlarmRaised: next.MachineState = MachineState.Alarm; break;
             case EventOccurrence.AlarmCleared: next.MachineState = null; break;
             case EventOccurrence.MachineStateChanged:
-                if (value is { ValueKind: JsonValueKind.String } && Enum.TryParse<MachineState>(value.Value.GetString(), true, out var state) && Enum.IsDefined(state)) next.MachineState = state;
+                if (TryEnum<MachineState>(value, out var state)) next.MachineState = state;
                 else return null;
                 break;
             case EventOccurrence.MachineActivityChanged:
-                if (value is { ValueKind: JsonValueKind.String } && Enum.TryParse<MachineActivity>(value.Value.GetString(), true, out var activity) && Enum.IsDefined(activity)) next.MachineActivity = activity;
+                if (TryEnum<MachineActivity>(value, out var activity)) next.MachineActivity = activity;
                 else return null;
                 break;
             case EventOccurrence.QualityClassificationChanged:
-                if (value is { ValueKind: JsonValueKind.String } && Enum.TryParse<QualityClassification>(value.Value.GetString(), true, out var quality) && Enum.IsDefined(quality)) next.QualityClassification = quality;
+                if (TryEnum<QualityClassification>(value, out var quality)) next.QualityClassification = quality;
                 else return null;
                 break;
             case EventOccurrence.ContextChanged or EventOccurrence.ToolChange or EventOccurrence.ToolMeasurement:

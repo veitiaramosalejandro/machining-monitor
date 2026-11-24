@@ -1,0 +1,8 @@
+﻿Validação v134
+
+Compilação completa: zero erros e zero avisos.
+AnalysisFlow.Checks: 370 verificações passaram com HTTPS/TLS local real.
+Confirmados: aborto seguido de ambos os estados Idle no Analyzer antes do stop; mensagem explícita Sessão terminada; contratos numéricos, indentação, filtros, notas, pausa/retoma e deduplicação preservados.
+ContextFlow.Checks: passou. Fila real do Driver com início, conclusão e aborto; pares de estado/atividade; ordem por sequência; timestamps simultâneos; reenvios sem duplicados; rollback quando não há capacidade para o grupo.
+Linha em branco antes de cada sumário XML C# verificada.
+PowerShell inalterado nesta atualização; manter v365.

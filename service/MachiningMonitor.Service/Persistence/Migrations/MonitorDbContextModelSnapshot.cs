@@ -14,6 +14,7 @@ namespace MachiningMonitor.Service.Persistence.Migrations
     [DbContext(typeof(MonitorDbContext))]
     partial class MonitorDbContextModelSnapshot : ModelSnapshot
     {
+
         /// <summary>Reconstructs the complete SQL model snapshot for future migration comparison.</summary>
         protected override void BuildModel(ModelBuilder modelBuilder)
         {

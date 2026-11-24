@@ -10,6 +10,7 @@ using System.Text.Json;
 namespace MachiningMonitor.Checks;
 internal static class ExecutionStartChecks
 {
+
     /// <summary>Verifies recording-start annotations are added once and preserve unrelated timeline content.</summary>
     public static void Run(string root)
     {

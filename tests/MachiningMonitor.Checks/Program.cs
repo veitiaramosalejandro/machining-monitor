@@ -47,7 +47,7 @@ internal static partial class Program
         PartMaterialDesignation = "AISI 316L",
         ToolType = ToolType.EndMill,
         ToolMaterial = ToolMaterial.CementedCarbide,
-        Strategy = "Roughing",
+        Strategy = MachiningStrategy.Roughing,
         ToolCornerRadiusMm = 0.5,
         ToolRemainingUsePercent = 80,
         ToolUsageTimeAtProgramStartMinutes = 125.5,
@@ -241,7 +241,7 @@ internal static partial class Program
         var sample = Context();
         var json = JsonSerializer.Serialize(sample, MessageEnvelope.Json);
         var restored = JsonSerializer.Deserialize<MachiningContext>(json, MessageEnvelope.Json)!;
-        Check(restored.Strategy == "Roughing" && restored.ToolUsageTimeAtProgramStartMinutes == 125.5, "strategy and minute-based usage survive JSON round trip");
+        Check(restored.Strategy == MachiningStrategy.Roughing && restored.ToolUsageTimeAtProgramStartMinutes == 125.5, "strategy and minute-based usage survive JSON round trip");
         Check(restored.StockXYMm == 0.3 && restored.StockZMm == 0.2 && restored.IncrementXYMm == 2 && restored.IncrementZMm == 0.5, "stock and increments preserve millimetre values");
         Check(restored.ToolCornerRadiusMm == 0.5 && restored.ToolRemainingUsePercent == 80, "tool corner radius and remaining life survive JSON round trip");
         Check(ContractValidator.Validate(sample).Count == 0, "complete MA context is valid");
@@ -901,6 +901,7 @@ internal static partial class Program
     /// <summary>Supplies independent SQL contexts using the isolated test database options.</summary>
     private sealed class TestFactory(DbContextOptions<MonitorDbContext> options) : IDbContextFactory<MonitorDbContext>
     {
+
         /// <summary>Creates a fresh SQL context so each storage operation has its own change tracker and connection lifetime.</summary>
         public MonitorDbContext CreateDbContext() => new(options);
     }
