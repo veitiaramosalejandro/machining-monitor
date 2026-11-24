@@ -42,8 +42,8 @@ public enum DeliveryState { Pending, Delivered, Blocked }
 
 /// <summary>Confirms durable local service acceptance, not physical recording startup or completion.</summary>
 public sealed record DriverReceipt(Guid MessageId, string Status, bool Duplicate, DateTimeOffset ReceivedAtUtc);
-public sealed record RecordingStart(string ExecutionId, Guid ContextMessageId, Guid StartMessageId);
-public sealed record RecordingOperationSnapshot(string ExecutionId, Guid ContextMessageId, Guid StartMessageId, Guid? EndMessageId, string? EndOccurrence);
+public sealed record RecordingStart(string ExecutionId, Guid ContextId, Guid StartMessageId);
+public sealed record RecordingOperationSnapshot(string ExecutionId, Guid ContextId, Guid StartMessageId, Guid? EndMessageId, string? EndOccurrence);
 public sealed record ServiceRejection(int Code, Guid RequestId, string? Title, Dictionary<string, string[]>? Errors);
 public sealed record DeliverySnapshot(Guid MessageId, DeliveryState State, int Attempts, int? ErrorCode, DriverReceipt? Receipt, ServiceRejection? Rejection = null);
 public sealed record OperationNotification(Guid MachineId, string ExecutionId, long Id, DateTimeOffset AtUtc, string State, string? Detail);

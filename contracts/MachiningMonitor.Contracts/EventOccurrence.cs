@@ -21,12 +21,12 @@ namespace MachiningMonitor.Contracts;
 public enum EventOccurrence
 {
     Unknown = 0, // Unspecified occurrence; not valid for a submitted event.
-    ExecutionStarted = 1, // A new program execution interval has started.
+    ExecutionStarted = 1, // A new program execution interval has started; Value contains its initial MachiningContext.
     ExecutionCompleted = 2, // A program execution interval has ended normally.
     ExecutionAborted = 3, // A program execution interval has ended abnormally.
     SpindleAdjusted = 5, // Spindle override changed: Value is 0..150 percent; 100 means programmed speed.
     FeedAdjusted = 6, // Feed override changed: Value is 0..150 percent; 100 means programmed feed.
-    ToolChange = 7, // A tool-change interval has started; ContextId references the new tool context.
+    ToolChange = 7, // A tool-change interval has started; Value contains the changed tool context fields.
     AlarmRaised = 8, // An alarm interval has started because a controller alarm became active.
     AlarmCleared = 9, // The active controller alarm interval has ended.
     QualityClassificationChanged = 10, // An instantaneous quality classification change has occurred.
@@ -37,5 +37,6 @@ public enum EventOccurrence
     ToolUsageTimeChanged = 15, // An instantaneous change in accumulated tool usage time has occurred.
     ToolMeasurement = 16, // A tool-measurement interval has started for the active tool.
     MachineActivityChanged = 17, // The current physical machine activity has changed.
-    MachineStateChanged = 18 // The normalized controller execution state has changed.
+    MachineStateChanged = 18, // The normalized controller execution state has changed.
+    ContextChanged = 19 // A partial context patch supplied by the Driver.
 }

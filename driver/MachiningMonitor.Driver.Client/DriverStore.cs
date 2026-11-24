@@ -131,7 +131,7 @@ internal sealed class DriverStore : IDisposable
         insert.ExecuteNonQuery(); return id;
     }
 
-    /// <summary>Atomically queues context and start, remembering generated identities so repeated calls and restarts are idempotent.</summary>
+    /// <summary>Queues one start occurrence with embedded context and preserves its identity across retries.</summary>
     public RecordingStart StartRecording(MachiningContext context) => Access(connection =>
     {
         if (string.IsNullOrWhiteSpace(context.ExecutionId) || context.ExecutionId.Length > 256) throw new ArgumentException("A recording context requires an execution ID.");
@@ -144,15 +144,17 @@ internal sealed class DriverStore : IDisposable
                 if (reader.GetString(0) != contextPayload) throw new DriverMessageIdentityException();
                 return new RecordingStart(context.ExecutionId, context.ContextId, Guid.Parse(reader.GetString(1)));
             }
-        EnqueueCore(connection, transaction, context);
+        var firstSequence = NextSequence(connection, transaction, context.DriverSessionId);
+        var initial = JsonSerializer.Deserialize<MachiningContext>(contextPayload, SocketProtocol.Json)!;
+        initial.Sequence = firstSequence;
         var start = new MachiningEvent
         {
             SchemaVersion = 7,
             EventId = Guid.NewGuid(), MachineId = options.MachineId, DriverSessionId = context.DriverSessionId,
-            Sequence = NextSequence(connection, transaction, context.DriverSessionId), OccurredAtUtc = context.OccurredAtUtc,
+            Sequence = firstSequence, OccurredAtUtc = context.OccurredAtUtc,
             ExecutionId = context.ExecutionId, ContextId = context.ContextId, Occurrence = EventOccurrence.ExecutionStarted,
             ProgramName = context.ProgramName, Simulation = context.Simulation,
-            Value = JsonSerializer.SerializeToElement(new { kind = "execution", state = "started" }), Notes = "Execution started"
+            Value = JsonSerializer.SerializeToElement(initial, SocketProtocol.Json), Notes = "Execution started"
         };
         EnqueueCore(connection, transaction, start);
         command.CommandText = "INSERT INTO RecordingOperations(Execution,ContextPayload,StartId) VALUES($execution,$context,$start)";

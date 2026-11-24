@@ -242,9 +242,16 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
     private async Task Driver(MessageEnvelope message, long ordinal, CancellationToken token)
     {
         var data = JsonSerializer.Deserialize<JsonElement>(message.Payload);
-        if (message.Kind == "context")
-            latestContexts[(message.MachineId, message.DriverSessionId)] = JsonSerializer.Deserialize<MachiningContext>(message.Payload, MessageEnvelope.Json)!;
         var item = message.Kind == "event" ? JsonSerializer.Deserialize<MachiningEvent>(message.Payload, MessageEnvelope.Json) : null;
+        if (item?.Occurrence == EventOccurrence.ExecutionStarted)
+            latestContexts[(message.MachineId, message.DriverSessionId)] = ContextProjection.Initial(item);
+        else if (item is not null)
+        {
+            var before = latestContexts.GetValueOrDefault((message.MachineId, message.DriverSessionId))
+                ?? journal.Context(message.MachineId, message.DriverSessionId, message.OccurredAtUtc);
+            if (before is not null && ContextProjection.Advance(before, item) is { } after)
+                latestContexts[(message.MachineId, message.DriverSessionId)] = after;
+        }
         if (item?.Occurrence == EventOccurrence.ExecutionStarted && !sessions.ContainsKey(item.EventId))
         {
             if (DateTimeOffset.UtcNow - message.OccurredAtUtc > TimeSpan.FromSeconds(60)) return;
@@ -257,7 +264,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         foreach (var (id, session) in sessions.Where(p => p.Value.Start.Origin == "Driver" && p.Value.DriverSessionId == message.DriverSessionId && p.Value.Start.MachineId == message.MachineId && (message.ExecutionId is null || p.Value.Start.ExecutionId == message.ExecutionId)).ToArray())
         {
             var context = latestContexts.GetValueOrDefault((message.MachineId, message.DriverSessionId))
-                ?? journal.Context(message.MachineId, message.DriverSessionId, message.OccurredAtUtc, item?.ContextId);
+                ?? journal.Context(message.MachineId, message.DriverSessionId, message.OccurredAtUtc);
             await Send(session, "analysis.data", new AnalysisData(id, ordinal, message.Kind,
                 JsonSerializer.SerializeToElement(new { Context = context, Message = data }, MessageEnvelope.Json)), token);
             if (item?.Occurrence is EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted)
