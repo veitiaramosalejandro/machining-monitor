@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -186,7 +186,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         if (request.MachineId == Guid.Empty || request.SessionId == Guid.Empty || string.IsNullOrWhiteSpace(request.ExecutionId) || request.ExecutionId.Length > 256 ||
             request.Token is null || request.Token.Length is < 43 or > 128 || !request.Token.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ||
             string.IsNullOrEmpty(request.Username) || request.Username.Length > 128 || request.Username.Any(c => char.IsControl(c) || c == ':') ||
-            request.ExpiresAtUtc <= DateTimeOffset.UtcNow || request.ExpiresAtUtc > DateTimeOffset.UtcNow.AddHours(1) || request.Sequence < 1 ||
+            request.ExpiresAtUtc <= DateTimeOffset.UtcNow || request.ExpiresAtUtc > DateTimeOffset.UtcNow.AddDays(3) || request.Sequence < 1 ||
             !double.IsFinite(request.PositionSeconds) || request.PositionSeconds < 0 || request.Events is null || request.Events.Length > 1000 || request.Context.ValueKind != JsonValueKind.Object)
             throw new ArgumentException("Invalid playback session, token, expiry or timeline.");
         if (stopped.ContainsKey(request.SessionId)) throw new InvalidOperationException("Playback session already stopped; create a new session.");
@@ -205,8 +205,12 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         try
         {
             if (stopped.ContainsKey(request.SessionId)) throw new InvalidOperationException("Playback session already stopped; create a new session.");
-            if (session.Owner != owner || session.Start.MachineId != request.MachineId || session.Start.Password != request.Token || session.Start.ExecutionId != request.ExecutionId || session.Expires != request.ExpiresAtUtc)
+            if (session.Owner != owner || session.Start.MachineId != request.MachineId || session.Start.Password != request.Token || session.Start.ExecutionId != request.ExecutionId)
                 throw new InvalidOperationException("Session identity conflict.");
+            // Client activity, rather than an AI acknowledgment, renews the playback lease.
+            // A retry may still carry the previous expiry: never shorten a renewed credential.
+            if (request.ExpiresAtUtc > session.Expires) session.Expires = request.ExpiresAtUtc;
+            session.Lease = DateTimeOffset.UtcNow.AddSeconds(20);
             if (request.Sequence < session.Sequence) throw new InvalidOperationException("Out of order playback packet.");
             if (request.Paused && session.LastPlaybackContext is null)
                 throw new InvalidOperationException("Playback session has no confirmed context.");
