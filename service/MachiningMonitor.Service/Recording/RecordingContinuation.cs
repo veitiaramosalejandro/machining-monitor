@@ -4,6 +4,7 @@ using System.Text.Json;
 namespace MachiningMonitor.Service.Recording;
 public static class RecordingContinuation
 {
+
     /// <summary>Creates an independent configuration snapshot so source reduction does not mutate the original recording settings.</summary>
     public static MachineRecordingConfiguration Clone(MachineRecordingConfiguration config) => JsonSerializer.Deserialize<MachineRecordingConfiguration>(JsonSerializer.Serialize(config, RecordingConfigurationStore.Json), RecordingConfigurationStore.Json)!;
 

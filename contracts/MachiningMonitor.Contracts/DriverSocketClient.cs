@@ -24,8 +24,10 @@ public sealed class DriverSocketClient(string host, int port, string apiKey, Gui
     private Task? reader;
     private long cursor;
     private bool disposed;
+
     /// <summary>Records only the cursor already processed by the Driver, used to resume the subscription after reconnection.</summary>
     public void SetNotificationCursor(long value) => Interlocked.Exchange(ref cursor, value);
+
     /// <summary>Dequeues incoming data or a notification without blocking the simulator UI loop.</summary>
     public bool TryReceive(out SocketMessage? message) => incoming.Reader.TryRead(out message);
 
@@ -134,6 +136,7 @@ public sealed class DriverSocketClient(string host, int port, string apiKey, Gui
 
     /// <summary>Interrupts pending reads and writes; the next request creates a new connection.</summary>
     private void Disconnect() { lifetime?.Cancel(); socket?.Dispose(); stream = null; }
+
     /// <summary>Closes the connection without generating program-end events or acknowledging unprocessed messages.</summary>
     public void Dispose() { disposed = true; Disconnect(); }
 }

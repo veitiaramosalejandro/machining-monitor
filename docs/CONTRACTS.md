@@ -1,3 +1,5 @@
+> Contrato atual (v132): `MachiningContext` e `MachiningEvent` usam valores numéricos nos campos enumeráveis. Usar `MachiningContractJson.Options` para serializar todos os campos, incluindo `null`. As secções e exemplos históricos abaixo que descrevem eventos anteriores ao contrato atómico não substituem as classes atuais.
+
 # MachiningMonitor — contratos de transporte
 
 Biblioteca C# para partilhar entre o Driver e o serviço. Abrir
@@ -166,8 +168,8 @@ var feedAdjustment = new MachiningEvent
 ```
 
 Para JSON com propriedades camelCase, usar JsonSerializerOptions com
-JsonSerializerDefaults.Web. As enumerações já declaram o conversor para nomes
-textuais. A validação de campos e combinações está implementada no serviço.
+JsonSerializerDefaults.Web. As enumerações partilhadas declaram um conversor que escreve valores
+numéricos. Preferir MachiningContractJson.Options para preservar também os campos null. A validação de campos e combinações está implementada no serviço.
 
 ## Classificação de qualidade, ao vivo, na análise ou pelo sistema
 
@@ -313,7 +315,7 @@ aresta de corte/pastilha, não ao porta-ferramentas ou revestimento.
 null significa não fornecido; Unknown significa explicitamente desconhecido;
 Other significa conhecido mas não incluído na lista. Para Other, enviar a respetiva
 Designation não vazia. Unknown é válido nestas três enumerações. Os valores
-numéricos são explícitos e o JSON usa nomes textuais, como nas restantes enumerações.
+numéricos são explícitos e o JSON usa os respetivos valores numéricos, como nas restantes enumerações.
 Não interpretar automaticamente textos antigos: a migração requer mapeamento.
 
 Exemplo de propriedades num inicializador de MachiningContext:
@@ -339,13 +341,13 @@ No JSON: `"toolTeethCount": 4`. Uma mudança deste valor origina um novo context
 
 A tabela anterior descreve os identificadores técnicos e o seu significado literal.
 VeryPoor corresponde a Muito má, Poor a Má e Acceptable a Aceitável. Os nomes do
-enum e do JSON permanecem estes; não devem ser traduzidos no contrato.
+enum mantêm-se para apresentação; no JSON são usados os respetivos números, sem tradução.
 
 ## Estratégia, uso da ferramenta e parâmetros herdados da MA v315
 
 | Campo C# | JSON | Unidade/valor |
 | --- | --- | --- |
-| Strategy | strategy | Texto da estratégia de maquinagem |
+| Strategy | strategy | MachiningStrategy?; valor numérico no JSON; null quando ausente |
 | ToolUsageTimeAtProgramStartMinutes | toolUsageTimeAtProgramStartMinutes | Minutos acumulados no início do programa |
 | ToolCornerRadiusMm | toolCornerRadiusMm | Raio de canto em mm |
 | ToolRemainingUsePercent | toolRemainingUsePercent | Percentagem restante, de 0 a 100 |
@@ -369,3 +371,10 @@ Os campos específicos de contexto e evento têm colunas em ma.Contexts e ma.Eve
 Os dados comuns e a versão do contrato estão em ma.Messages. As vistas
 ma.ContextDetails e ma.EventDetails permitem consultar todos os campos com os
 nomes dos contratos. Ver [SQL_SETUP.md](SQL_SETUP.md) para o script único de criação.
+
+
+## MachiningStrategy
+
+Strategy usa agora MachiningStrategy? em vez de string. O JSON usa os valores numéricos: Roughing = 1, SemiFinishing = 2 e Finishing = 3. Unknown = 0; Other = 99. Inclui estratégias de desbaste, acabamento, fresagem, furação e torneamento; consultar MachiningStrategy.cs para a lista completa. Valores numéricos não definidos são rejeitados pela validação. Textos livres antigos devem ser mapeados para o enum antes do envio (Desbaste → Roughing; Semiacabamento → SemiFinishing; Acabamento → Finishing).
+
+A projeção SQL e os metadados de gravação continuam a guardar o nome como texto, sem alteração do esquema SQL. A base PowerShell mantém-se na v362.

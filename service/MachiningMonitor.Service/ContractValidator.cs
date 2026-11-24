@@ -15,6 +15,7 @@ public static class ContractValidator
         {
             if (context.Simulation is not (0 or 1)) Error("Simulation", "Use 0 for production or 1 for simulation.");
             if (context.SchemaVersion != 6) Error("SchemaVersion", "Only context schema version 6 is supported.");
+            if (context.Strategy is { } strategy && !Enum.IsDefined(strategy)) Error("Strategy", "Use a defined MachiningStrategy value.");
             if (context.ContextId == Guid.Empty) Error("ContextId", "A non-empty context identifier is required.");
             ValidateCommon(context.MachineId, context.DriverSessionId, context.Sequence, context.OccurredAtUtc, context.ExecutionId, Error);
             return errors;
@@ -58,6 +59,12 @@ public static class ContractValidator
         var needsValue = item.Occurrence is not (EventOccurrence.ExecutionStarted or EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted or EventOccurrence.ToolChange or EventOccurrence.ToolMeasurement or EventOccurrence.AlarmRaised or EventOccurrence.AlarmCleared);
         if (item.Simulation == 0 && needsValue && (item.Value is null || item.Value.Value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null))
             Error("Value", "An atomic event value is required.");
+        if (item.Simulation == 0 && item.Value is not null)
+        {
+            if (item.Occurrence == EventOccurrence.MachineStateChanged && !ContextProjection.TryEnum<MachineState>(item.Value, out _)) Error("Value", "Invalid machine state.");
+            if (item.Occurrence == EventOccurrence.MachineActivityChanged && !ContextProjection.TryEnum<MachineActivity>(item.Value, out _)) Error("Value", "Invalid machine activity.");
+            if (item.Occurrence == EventOccurrence.QualityClassificationChanged && !ContextProjection.TryEnum<QualityClassification>(item.Value, out _)) Error("Value", "Invalid quality classification.");
+        }
         if (item.Notes is { Length: > 8192 }) Error("Notes", "Notes must not exceed 8192 characters.");
         // Adjustments are override percentages, not spindle rpm or feed units.
         if (item.Simulation == 0 && item.Occurrence is EventOccurrence.SpindleAdjusted or EventOccurrence.FeedAdjusted)

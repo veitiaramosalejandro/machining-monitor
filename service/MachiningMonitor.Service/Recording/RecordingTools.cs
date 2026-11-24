@@ -3,6 +3,7 @@ namespace MachiningMonitor.Service.Recording;
 /// <summary>Resolves capture tools relative to the deployed application, never to the Windows service working directory.</summary>
 public static class RecordingTools
 {
+
     /// <summary>Selects the packaged FFmpeg pair or an explicitly requested external installation.</summary>
     /// <param name = "options">Bound settings; FFmpegPath is replaced with the absolute path used by capture and source checks.</param>
     /// <param name = "applicationDirectory">Application base directory; tests may supply an isolated deployment directory.</param>

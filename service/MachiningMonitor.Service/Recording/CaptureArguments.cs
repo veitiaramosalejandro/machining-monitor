@@ -4,6 +4,7 @@ namespace MachiningMonitor.Service.Recording;
 // Builds segment, source and synchronization arguments. No shell is used.
 public static class CaptureArguments
 {
+
     /// <summary>Builds a source URI with escaped credentials while keeping secrets out of public configuration snapshots.</summary>
     public static string Endpoint(string url, string username, string? password)
     {

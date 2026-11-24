@@ -4,6 +4,7 @@ namespace MachiningMonitor.Service;
 // A complete synthetic snapshot, constructed once per execution and reused unchanged on retries.
 public static class SimulationData
 {
+
     /// <summary>Chooses one coherent pair; active work requires Running and inactive states use Idle activity.</summary>
     private static (MachineState State, MachineActivity Activity) StatusPair(Guid identity)
     {
@@ -47,6 +48,7 @@ public static class SimulationData
             return [Change(EventOccurrence.MachineStateChanged, pair.State)];
         return [];
     }
+
     /// <summary>Creates a read-value event at the same instant as a simulated percentage adjustment.</summary>
     public static MachiningEvent? Reading(MachiningEvent item, MachiningContext context)
     {
@@ -67,6 +69,7 @@ public static class SimulationData
             Value = System.Text.Json.JsonSerializer.SerializeToElement(value), Notes = "Service-generated simulated reading after adjustment"
         };
     }
+
     /// <summary>Materializes test data once per source identity; production payloads are returned untouched.</summary>
     public static object Materialize(object contract)
     {
@@ -132,9 +135,9 @@ public static class SimulationData
         }[sample];
         var strategy = new[]
         {
-            "Desbaste",
-            "Semiacabamento",
-            "Acabamento"
+            MachiningStrategy.Roughing,
+            MachiningStrategy.SemiFinishing,
+            MachiningStrategy.Finishing
         }[random.Next(3)];
         var teeth = random.Next(2, 7);
         var spindle = random.Next(12, 33) * 100;

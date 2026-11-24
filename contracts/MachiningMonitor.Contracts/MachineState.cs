@@ -13,7 +13,7 @@ namespace MachiningMonitor.Contracts;
 /// itself identify the beginning or end of a program execution. Null in an event
 /// means no state was supplied; Unknown is an explicitly reported unknown state.
 /// </remarks>
-[JsonConverter(typeof(JsonStringEnumConverter<MachineState>))]
+[JsonConverter(typeof(NumericEnumJsonConverterFactory))]
 public enum MachineState
 {
     Unknown = 0, // The controller state is unavailable or cannot be mapped.

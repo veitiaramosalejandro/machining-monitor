@@ -7,6 +7,7 @@ namespace MachiningMonitor.Service.Persistence.Migrations;
 [Migration("20261109120000_MachineGuid")]
 public partial class MachineGuid : Migration
 {
+
     /// <summary>Converts persistent machine columns to GUIDs while rebuilding dependent indexes for the new schema.</summary>
     protected override void Up(MigrationBuilder migrationBuilder)
     {

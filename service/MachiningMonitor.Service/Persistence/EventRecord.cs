@@ -79,11 +79,9 @@ public sealed class EventRecord
         var code = Text("code");
         MachineState? state = null;
         MachineActivity? activity = null;
-        if (value.Value is { } raw && raw.ValueKind == JsonValueKind.String)
-        {
-            if (value.Occurrence == EventOccurrence.MachineStateChanged && Enum.TryParse<MachineState>(raw.GetString(), true, out var parsedState)) state = parsedState;
-            if (value.Occurrence == EventOccurrence.MachineActivityChanged && Enum.TryParse<MachineActivity>(raw.GetString(), true, out var parsedActivity)) activity = parsedActivity;
-        }
+        if (value.Occurrence == EventOccurrence.MachineStateChanged && ContextProjection.TryEnum<MachineState>(value.Value, out var parsedState)) state = parsedState;
+        if (value.Occurrence == EventOccurrence.MachineActivityChanged && ContextProjection.TryEnum<MachineActivity>(value.Value, out var parsedActivity)) activity = parsedActivity;
+        if (value.Occurrence == EventOccurrence.QualityClassificationChanged && ContextProjection.TryEnum<QualityClassification>(value.Value, out var parsedQuality)) classificationValue = parsedQuality;
         return new()
     {
         MessageId = value.EventId,

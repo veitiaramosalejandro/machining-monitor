@@ -1,0 +1,7 @@
+﻿Validacao v131
+
+Compilacao completa: zero erros e zero avisos.
+AnalysisFlow.Checks: 156 verificacoes passaram com HTTPS/TLS local real.
+Confirmados: identificador de cada sessao aparece uma unica vez, na mensagem de inicio; linhas Contexto recebido sem prefixo de sessao; diagnostico inicial e diferencas de campos corretos; filtros de controlo e notas legiveis preservados; pausa/retoma, comparacao de contextos e isolamento entre sessoes mantidos.
+Linha em branco antes de cada sumario XML C# verificada.
+Nenhuma alteracao do PowerShell. Atualizar o AnalyzerSimulator.

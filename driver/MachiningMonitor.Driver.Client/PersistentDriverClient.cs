@@ -25,6 +25,7 @@ public sealed class PersistentDriverClient : IAsyncDisposable
     private bool disposed;
     public DriverClientStatus Status => Volatile.Read(ref status);
     public DriverClientException? NotificationProcessingError => Volatile.Read(ref processingError);
+
     /// <summary>Runs on a worker thread. UI consumers must marshal updates; handler failures do not interrupt delivery.</summary>
     public event Action<DriverClientStatus>? StatusChanged;
 
@@ -49,12 +50,16 @@ public sealed class PersistentDriverClient : IAsyncDisposable
 
     /// <summary>Commits an immutable context snapshot; successful return means locally queued, not remotely accepted.</summary>
     public Guid EnqueueContext(MachiningContext context) => store.Enqueue(context);
+
     /// <summary>Commits an immutable event, retaining its identity and source sequence through retries and process restarts.</summary>
     public Guid EnqueueEvent(MachiningEvent item) => store.Enqueue(item);
+
     /// <summary>Reserves the next source sequence for caller-created contexts/events using this same machine queue.</summary>
     public long AllocateSequence(Guid driverSessionId) => store.AllocateSequence(driverSessionId);
+
     /// <summary>Queues one start occurrence containing the initial context; returning means locally persisted.</summary>
     public RecordingStart StartRecording(MachiningContext context) => store.StartRecording(context);
+
     /// <summary>Queues and waits for service acceptance of the start occurrence, not physical recording startup.</summary>
     public async Task<RecordingStart> StartRecordingAsync(MachiningContext context, CancellationToken token = default)
     {
@@ -62,18 +67,25 @@ public sealed class PersistentDriverClient : IAsyncDisposable
         await WaitForDeliveryAsync(operation.StartMessageId, token).ConfigureAwait(false);
         return operation;
     }
+
     /// <summary>Queues the normal end once; retries preserve its generated identity and original UTC occurrence time.</summary>
     public Guid StopRecording(string executionId, DateTimeOffset occurredAtUtc) { ValidateExecution(executionId); return store.EndRecording(executionId, EventOccurrence.ExecutionCompleted, occurredAtUtc); }
+
     /// <summary>Queues an abort once; a previously queued normal end cannot be changed into an abort.</summary>
     public Guid AbortRecording(string executionId, DateTimeOffset occurredAtUtc) { ValidateExecution(executionId); return store.EndRecording(executionId, EventOccurrence.ExecutionAborted, occurredAtUtc); }
+
     /// <summary>Waits for acceptance of a normal end. Actual finalization is reported separately through service notifications.</summary>
     public Task<DriverReceipt> StopRecordingAsync(string executionId, DateTimeOffset occurredAtUtc, CancellationToken token = default) => WaitForDeliveryAsync(StopRecording(executionId, occurredAtUtc), token);
+
     /// <summary>Waits for acceptance of an abort without fabricating a successful completion.</summary>
     public Task<DriverReceipt> AbortRecordingAsync(string executionId, DateTimeOffset occurredAtUtc, CancellationToken token = default) => WaitForDeliveryAsync(AbortRecording(executionId, occurredAtUtc), token);
+
     /// <summary>Queues and waits for service acceptance of an application event; cancellation leaves it queued.</summary>
     public Task<DriverReceipt> SendEventAsync(MachiningEvent item, CancellationToken token = default) => WaitForDeliveryAsync(EnqueueEvent(item), token);
+
     /// <summary>Inspects queued, delivered, or blocked state without requiring a network connection.</summary>
     public DeliverySnapshot? GetDelivery(Guid messageId) => store.Find(messageId);
+
     /// <summary>Looks up the durable start/end identities of an execution without creating any new source messages.</summary>
     public RecordingOperationSnapshot? GetRecordingOperation(string executionId) { ValidateExecution(executionId); return store.RecordingOperation(executionId); }
 
@@ -119,14 +131,17 @@ public sealed class PersistentDriverClient : IAsyncDisposable
         if (options.DataHandler is not null) throw new InvalidOperationException("The configured callback owns live-data consumption.");
         return liveData.Reader.TryRead(out data);
     }
+
     /// <summary>Retries a retained permanent rejection only after the application/operator has corrected its cause.</summary>
     public void RetryBlockedMessage(Guid messageId) { store.Retry(messageId); Resume(); }
+
     /// <summary>Allows another authentication/TLS/protocol attempt after correcting configuration or credentials.</summary>
     public void Resume()
     {
         ObjectDisposedException.ThrowIf(disposed, this); Interlocked.Exchange(ref paused, 0);
         if (Status.State == DriverConnectionState.Paused) SetStatus(DriverConnectionState.Reconnecting);
     }
+
     /// <summary>Explicit retention control. Pending and blocked contracts are never removed.</summary>
     public int PurgeDeliveredBefore(DateTimeOffset before) => store.Purge(before);
 

@@ -1,0 +1,6 @@
+﻿Validacao v130
+
+AnalysisFlow.Checks: 153 verificacoes passaram com HTTPS/TLS local real.
+Confirmados: cabecalho Contexto recebido sem sequencia nem posicao; oito campos de controlo ocultos; notas Unicode legiveis; quebras de linha reais e indentadas; valores anterior/atual preservados; restantes testes de contexto, sessao, pausa/retoma e deduplicacao passaram.
+Formatacao XML: linha em branco antes de cada sumario.
+PowerShell inalterado. Recompilar e substituir o AnalyzerSimulator em execucao.

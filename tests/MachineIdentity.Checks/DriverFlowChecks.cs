@@ -6,6 +6,7 @@ using MachiningMonitor.DriverIntegration;
 // Exercise the integration class without using a CNC or external service.
 internal static class DriverFlowChecks
 {
+
     /// <summary>Verifies the minimal Driver client&apos;s start, stop and retry identities through an isolated fake HTTP transport.</summary>
     public static async Task Run()
     {

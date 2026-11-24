@@ -17,7 +17,7 @@ namespace MachiningMonitor.Contracts;
 /// ToolChange and ToolMeasurement mark the beginning of intervals; the next event
 /// normally establishes the end of the preceding tool interval.
 /// </remarks>
-[JsonConverter(typeof(JsonStringEnumConverter<EventOccurrence>))]
+[JsonConverter(typeof(NumericEnumJsonConverterFactory))]
 public enum EventOccurrence
 {
     Unknown = 0, // Unspecified occurrence; not valid for a submitted event.

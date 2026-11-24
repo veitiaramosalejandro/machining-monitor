@@ -14,6 +14,7 @@ public sealed record IngestionResult(int Code, string? Title = null, MessageRece
 /// <summary>Identical authorization and durable acceptance for HTTP and TLS sockets.</summary>
 public sealed class IngestionService(LocalInbox inbox, RecordingJournal journal)
 {
+
     /// <summary>Applies the same permissions and duplicate detection even when a retry changes transport.</summary>
     public async Task<IngestionResult> ReceiveAsync(object contract, ApiClient client, CancellationToken token)
     {

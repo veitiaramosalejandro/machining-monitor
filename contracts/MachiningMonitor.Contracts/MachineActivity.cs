@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace MachiningMonitor.Contracts;
 
 /// <summary>Describes the current physical CNC activity while MachineState describes controller execution.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<MachineActivity>))]
+[JsonConverter(typeof(NumericEnumJsonConverterFactory))]
 public enum MachineActivity
 {
     Unknown = 0, // The physical activity is unavailable or cannot be mapped.

@@ -4,6 +4,7 @@ namespace DriverSimulator;
 
 internal static class ConsoleSimulation
 {
+
     /// <summary>Runs a sample execution over the same persistent TCP/TLS client as the desktop UI.</summary>
     public static async Task<int> Run(string[] args)
     {

@@ -1,6 +1,7 @@
 namespace MachiningMonitor.Service.Recording;
 public static class RecordingFailureDiagnosis
 {
+
     /// <summary>Explains a required source that was never configured, before launching an availability probe.</summary>
     public static string? Missing(MachineRecordingConfiguration config)
     {

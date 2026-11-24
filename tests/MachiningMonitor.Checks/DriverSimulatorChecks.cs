@@ -12,6 +12,7 @@ using System.Text.Json;
 namespace MachiningMonitor.Checks;
 internal static class DriverSimulatorChecks
 {
+
     /// <summary>Checks simulator lifecycle, uncertainty handling and encrypted preferences using isolated test data.</summary>
     public static async Task Run(string root)
     {

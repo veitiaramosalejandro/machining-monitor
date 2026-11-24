@@ -5,6 +5,7 @@ namespace MachiningMonitor.Service;
 // Fail before processing legacy name-based data. Migration is an explicit, copy-based operation.
 internal static class MachineIdentityUpgrade
 {
+
     /// <summary>Rejects empty or legacy name-based machine identifiers before workers can process persistent data.</summary>
     public static void Validate(IConfiguration configuration)
     {

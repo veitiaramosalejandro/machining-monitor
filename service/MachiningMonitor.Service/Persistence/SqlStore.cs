@@ -66,6 +66,7 @@ public sealed class MonitorDbContext(DbContextOptions<MonitorDbContext> options)
 /// <summary>Transfers a message and its projection atomically and recognizes retries after uncertain SQL commits.</summary>
 public sealed class SqlStore(IDbContextFactory<MonitorDbContext> factory)
 {
+
     /// <summary>Stores a message with its projection in one SQL transaction, accepting identical retries and rejecting identity conflicts.</summary>
     public async Task StoreAsync(MessageEnvelope message, CancellationToken token)
     {

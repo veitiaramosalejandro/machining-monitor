@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 namespace MachiningMonitor.Checks;
 internal static class RecentExecutionsChecks
 {
+
     /// <summary>Checks that clearing the recent list preserves recordings and does not hide active executions.</summary>
     public static void Run(string root)
     {

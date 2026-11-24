@@ -9,6 +9,7 @@ using System.Text.Json;
 namespace MachiningMonitor.Checks;
 internal static class WebAdministrationChecks
 {
+
     /// <summary>Exercises browser access, account changes, machine permissions, deletion and restart persistence through real local HTTP.</summary>
     public static async Task Run(string root, string dll)
     {

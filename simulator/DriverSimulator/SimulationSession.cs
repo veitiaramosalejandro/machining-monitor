@@ -17,12 +17,16 @@ public sealed class SimulationSession : IDisposable
     private readonly SynchronizationContext? ownerContext = SynchronizationContext.Current;
     private readonly ConcurrentQueue<SimulationNotification> confirmedNotifications = new();
     private readonly HashSet<(string Execution, long Id)> displayedNotifications = new();
+
     /// <summary>Delivers unsolicited service data to the UI without interpreting it as CNC commands.</summary>
     public event Action<string>? SocketDataReceived;
+
     /// <summary>Publishes only service-issued notifications, never states inferred from polling or local timers.</summary>
     public event Action<SimulationNotification>? ServiceNotificationReceived;
+
     /// <summary>Publishes the service ingestion receipt for every context or event accepted by either transport.</summary>
     public event Action<SimulationEventReceipt>? EventReceiptReceived;
+
     /// <summary>Identifies how service confirmations reach this simulator session.</summary>
     public string TransportName => sockets is null ? "HTTP/HTTPS" : "TCP/TLS";
     // HTTP retains immutable payloads in memory; TLS also commits them to the reusable client's durable outbox.
@@ -175,7 +179,7 @@ public sealed class SimulationSession : IDisposable
         {
             SchemaVersion = 7,
             EventId = Guid.NewGuid(), MachineId = Machine, DriverSessionId = session,
-            Sequence = nextEventSequence++, OccurredAtUtc = occurredAt,
+            Sequence = sequence = sockets is not null ? sockets.AllocateSequence(session) : nextEventSequence++, OccurredAtUtc = occurredAt,
             ExecutionId = ExecutionId, ContextId = context,
             ProgramName = ProgramName, Simulation = occurrence == EventOccurrence.ExecutionStarted ? 1 : 0,
             Occurrence = occurrence,
@@ -188,6 +192,7 @@ public sealed class SimulationSession : IDisposable
         if (sockets is not null)
         {
             var id = sockets.EnqueueEvent(item);
+            nextEventSequence = Math.Max(nextEventSequence, item.Sequence + (item.Occurrence is EventOccurrence.ExecutionStarted or EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted ? 3 : 1));
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             var receipt = await sockets.WaitForDeliveryAsync(id, timeout.Token);
             var mapped = new SimulationEventReceipt("events", receipt.MessageId, receipt.Status, receipt.Duplicate, receipt.ReceivedAtUtc);
@@ -196,12 +201,21 @@ public sealed class SimulationSession : IDisposable
             return mapped;
         }
 
+        var statusChanges = LifecycleEvents.StatusChanges(item, item.Sequence + 1, item.Sequence + 2);
+        if (statusChanges.Length > 0) nextEventSequence = Math.Max(nextEventSequence, item.Sequence + 3);
         using var response = await client.PostAsync("/api/v6/events", new StringContent(json, Encoding.UTF8, "application/json"));
         response.EnsureSuccessStatusCode();
         var httpReceipt = await response.Content.ReadFromJsonAsync<SimulationEventReceipt>(Json)
             ?? throw new JsonException("O serviço não devolveu o recibo do evento.");
         var result = httpReceipt with { Route = "events" };
         EventReceiptReceived?.Invoke(result);
+        foreach (var status in statusChanges)
+        {
+            using var statusResponse = await client.PostAsync("/api/v6/events", new StringContent(JsonSerializer.Serialize(status, MachiningContractJson.Options), Encoding.UTF8, "application/json"));
+            statusResponse.EnsureSuccessStatusCode();
+            var statusReceipt = await statusResponse.Content.ReadFromJsonAsync<SimulationEventReceipt>(Json) ?? throw new JsonException("Missing status receipt.");
+            EventReceiptReceived?.Invoke(statusReceipt with { Route = "events" });
+        }
         ConfirmOccurrence(item);
         return result;
     }

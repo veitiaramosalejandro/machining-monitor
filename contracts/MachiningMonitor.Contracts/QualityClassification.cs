@@ -11,9 +11,9 @@ namespace MachiningMonitor.Contracts;
 /// <remarks>
 /// Null in an event means no quality rating was supplied;
 /// Unclassified is an explicit value and must not be treated as a missing field.
-/// Member names are transport identifiers; localized user-facing labels are defined separately.
+/// Numeric member values are transport identifiers; names and localized labels are used for display.
 /// </remarks>
-[JsonConverter(typeof(JsonStringEnumConverter<QualityClassification>))]
+[JsonConverter(typeof(NumericEnumJsonConverterFactory))]
 public enum QualityClassification
 {
     Unclassified = 0, // No quality assessment has been assigned, or the rating has been explicitly cleared.
