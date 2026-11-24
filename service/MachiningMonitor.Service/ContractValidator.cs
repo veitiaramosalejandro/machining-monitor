@@ -33,6 +33,28 @@ public static class ContractValidator
         if (item.ProgramName is { Length: > 512 }) Error("ProgramName", "ProgramName must not exceed 512 characters.");
         if (!Enum.IsDefined(item.Occurrence) || item.Occurrence == EventOccurrence.Unknown)
             Error("Occurrence", "A concrete occurrence is required.");
+        if (item.Occurrence == EventOccurrence.ExecutionStarted)
+        {
+            if (item.Value is not { ValueKind: JsonValueKind.Object }) Error("Value", "ExecutionStarted requires an initial context object.");
+            else
+            {
+                try
+                {
+                    var initial = JsonSerializer.Deserialize<MachiningContext>(item.Value.Value.GetRawText(), Persistence.MessageEnvelope.Json);
+                    if (initial is null || initial.MachineId != item.MachineId || initial.DriverSessionId != item.DriverSessionId ||
+                        initial.ExecutionId != item.ExecutionId || initial.ContextId != item.ContextId || initial.Sequence != item.Sequence ||
+                        initial.OccurredAtUtc != item.OccurredAtUtc || initial.Simulation != item.Simulation ||
+                        Validate(initial).Count != 0)
+                        Error("Value", "The initial context must match the start event identities and sequence.");
+                }
+                catch (Exception error) when (error is JsonException or InvalidOperationException)
+                { Error("Value", "The initial context is invalid."); }
+            }
+        }
+        if (item.Occurrence is EventOccurrence.ContextChanged or EventOccurrence.ToolChange or EventOccurrence.ToolMeasurement &&
+            item.Value is not { ValueKind: JsonValueKind.Object }) Error("Value", "This occurrence requires a context patch object.");
+        else if (item.Occurrence is EventOccurrence.ContextChanged or EventOccurrence.ToolChange or EventOccurrence.ToolMeasurement &&
+            item.Value is { } patch && !ContextProjection.ValidPatch(patch)) Error("Value", "The context patch is invalid.");
         var needsValue = item.Occurrence is not (EventOccurrence.ExecutionStarted or EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted or EventOccurrence.ToolChange or EventOccurrence.ToolMeasurement or EventOccurrence.AlarmRaised or EventOccurrence.AlarmCleared);
         if (item.Simulation == 0 && needsValue && (item.Value is null || item.Value.Value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null))
             Error("Value", "An atomic event value is required.");

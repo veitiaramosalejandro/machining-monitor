@@ -53,13 +53,12 @@ public sealed class PersistentDriverClient : IAsyncDisposable
     public Guid EnqueueEvent(MachiningEvent item) => store.Enqueue(item);
     /// <summary>Reserves the next source sequence for caller-created contexts/events using this same machine queue.</summary>
     public long AllocateSequence(Guid driverSessionId) => store.AllocateSequence(driverSessionId);
-    /// <summary>Atomically queues a context and generated start event; returning means locally persisted.</summary>
+    /// <summary>Queues one start occurrence containing the initial context; returning means locally persisted.</summary>
     public RecordingStart StartRecording(MachiningContext context) => store.StartRecording(context);
-    /// <summary>Queues and waits for service acceptance of the context and start, not physical recording startup.</summary>
+    /// <summary>Queues and waits for service acceptance of the start occurrence, not physical recording startup.</summary>
     public async Task<RecordingStart> StartRecordingAsync(MachiningContext context, CancellationToken token = default)
     {
         var operation = StartRecording(context);
-        await WaitForDeliveryAsync(operation.ContextMessageId, token).ConfigureAwait(false);
         await WaitForDeliveryAsync(operation.StartMessageId, token).ConfigureAwait(false);
         return operation;
     }

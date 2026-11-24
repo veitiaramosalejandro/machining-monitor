@@ -27,7 +27,8 @@ public sealed class SimulationSession : IDisposable
     public string TransportName => sockets is null ? "HTTP/HTTPS" : "TCP/TLS";
     // HTTP retains immutable payloads in memory; TLS also commits them to the reusable client's durable outbox.
     private string contextJson;
-    private bool contextAccepted;
+    private MachiningEvent? pendingStart;
+    private MachiningEvent? pendingEnd;
     private long notificationCursor;
     private long nextEventSequence = 10;
     public bool NotificationsSupported { get; private set; } = true;
@@ -158,26 +159,31 @@ public sealed class SimulationSession : IDisposable
     /// <summary>Sends a generated machining event and exposes the service receipt to the simulator UI.</summary>
     public async Task<SimulationEventReceipt> SendOccurrenceAsync(EventOccurrence occurrence, string notes)
     {
-        if (occurrence == EventOccurrence.ExecutionStarted && (ExecutionFinished || StartAccepted))
+        if (occurrence == EventOccurrence.ExecutionStarted && ExecutionFinished)
             PrepareExecution(ProgramName);
-        if (occurrence == EventOccurrence.ExecutionStarted && !StartAccepted)
-            await StartAsync();
-        if (!StartAccepted || ExecutionFinished || Finished)
+        if (occurrence == EventOccurrence.ExecutionStarted && StartAccepted)
+            throw new InvalidOperationException("A execução atual já foi iniciada.");
+        if (occurrence != EventOccurrence.ExecutionStarted && (!StartAccepted || ExecutionFinished || Finished))
             throw new InvalidOperationException("Envie primeiro a ocorrência Início de execução.");
         if (occurrence == EventOccurrence.Unknown)
             throw new ArgumentException("Escolha uma ocorrência.");
 
-        var item = new MachiningEvent
+        var occurredAt = DateTimeOffset.UtcNow;
+        var sequence = nextEventSequence;
+        var item = occurrence == EventOccurrence.ExecutionStarted && pendingStart is not null ? pendingStart :
+            occurrence is EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted && pendingEnd is not null ? pendingEnd : new MachiningEvent
         {
             SchemaVersion = 7,
             EventId = Guid.NewGuid(), MachineId = Machine, DriverSessionId = session,
-            Sequence = nextEventSequence++, OccurredAtUtc = DateTimeOffset.UtcNow,
+            Sequence = nextEventSequence++, OccurredAtUtc = occurredAt,
             ExecutionId = ExecutionId, ContextId = context,
-            ProgramName = ProgramName, Simulation = 0,
+            ProgramName = ProgramName, Simulation = occurrence == EventOccurrence.ExecutionStarted ? 1 : 0,
             Occurrence = occurrence,
-            Value = SampleValue(occurrence),
+            Value = occurrence == EventOccurrence.ExecutionStarted ? InitialValue(sequence, occurredAt) : SampleValue(occurrence),
             Notes = notes.Trim()
         };
+        if (occurrence == EventOccurrence.ExecutionStarted) { pendingStart = item; StartAttempted = true; }
+        if (occurrence is EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted) pendingEnd = item;
         var json = JsonSerializer.Serialize(item, Json);
         if (sockets is not null)
         {
@@ -200,13 +206,22 @@ public sealed class SimulationSession : IDisposable
         return result;
     }
 
+    private JsonElement InitialValue(long sequence, DateTimeOffset occurredAt)
+    {
+        var initial = JsonSerializer.Deserialize<MachiningContext>(contextJson, Json)!;
+        initial.Sequence = sequence;
+        initial.OccurredAtUtc = occurredAt;
+        return JsonSerializer.SerializeToElement(initial, Json);
+    }
+
     private void ConfirmOccurrence(MachiningEvent item)
     {
         if (item.Occurrence == EventOccurrence.ExecutionStarted)
-            StartedAt = item.OccurredAtUtc;
+        { StartedAt = item.OccurredAtUtc; StartAccepted = true; }
         else if (item.Occurrence is EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted)
         {
             EndedAt = item.OccurredAtUtc;
+            EndAccepted = true;
             ExecutionFinished = true;
         }
     }
@@ -221,7 +236,7 @@ public sealed class SimulationSession : IDisposable
         ExecutionId = Guid.NewGuid().ToString("N");
         session = Guid.NewGuid(); context = Guid.NewGuid(); nextEventSequence = 10;
         contextJson = JsonSerializer.Serialize(SimulatedContext.Create(Machine, ProgramName, session, context, ExecutionId, DateTimeOffset.UtcNow, machineName), Json);
-        contextAccepted = false; StartAttempted = false; StartAccepted = false;
+        pendingStart = null; pendingEnd = null; StartAttempted = false; StartAccepted = false;
         EndAccepted = false; RecordingTerminated = false; ExecutionFinished = false;
         StartedAt = null; EndedAt = null; notificationCursor = 0; displayedNotifications.Clear();
         sockets?.Subscribe(ExecutionId);
@@ -237,40 +252,19 @@ public sealed class SimulationSession : IDisposable
         EventOccurrence.QualityClassificationChanged => JsonSerializer.SerializeToElement(QualityClassification.Good),
         EventOccurrence.MachineStateChanged => JsonSerializer.SerializeToElement(MachineState.Running),
         EventOccurrence.MachineActivityChanged => JsonSerializer.SerializeToElement(MachineActivity.Machining),
+        EventOccurrence.ToolChange => JsonSerializer.SerializeToElement(new { tool = "T" + Random.Shared.Next(1, 21).ToString("00") }),
+        EventOccurrence.ToolMeasurement => JsonSerializer.SerializeToElement(new { toolHeightMm = Random.Shared.Next(35, 76) }),
+        EventOccurrence.ContextChanged => JsonSerializer.SerializeToElement(new { @operator = "Operador " + Random.Shared.Next(1, 5) }),
         _ => null
     };
 
-    // Starting data transmission sends only a context. Execution boundaries are explicit occurrences.
-
-    /// <summary>Sends the context while retaining acceptance state for safe retries.</summary>
-    public async Task StartAsync()
-    {
-        // Reuse cached payloads after a lost response; do not allocate another execution just to retry a request.
-        if (Finished)
-            throw new InvalidOperationException("Esta execução já foi terminada.");
-        if (StartAccepted)
-            return;
-        StartAttempted = true;
-        if (!contextAccepted)
-        {
-            await Send("contexts", contextJson);
-            contextAccepted = true;
-        }
-        StartAccepted = true;
-    }
+    /// <summary>Compatibility helper for console/tests; sends only the start occurrence.</summary>
+    public async Task StartAsync() => await SendOccurrenceAsync(EventOccurrence.ExecutionStarted, "");
 
     // Stopping data transmission does not assert that the program execution completed.
 
     /// <summary>Stops this simulator's data transmission without creating a machining occurrence.</summary>
-    public Task StopAsync()
-    {
-        if (Finished)
-            return Task.CompletedTask;
-        if (!StartAttempted)
-            throw new InvalidOperationException("Ainda não foi enviado um início de execução.");
-        EndAccepted = true;
-        return Task.CompletedTask;
-    }
+    public async Task StopAsync() => await SendOccurrenceAsync(EventOccurrence.ExecutionCompleted, "");
 
     /// <summary>Marshals shared-client callbacks to the simulator UI without blocking the network reader or acknowledging before handling.</summary>
     private async Task DispatchToOwnerAsync(Action action, CancellationToken token)

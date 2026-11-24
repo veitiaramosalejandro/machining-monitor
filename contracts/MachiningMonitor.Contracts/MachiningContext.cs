@@ -7,9 +7,10 @@ namespace MachiningMonitor.Contracts;
 /// workpiece, tool, commanded parameters, and available machine measurements.
 /// </summary>
 /// <remarks>
-/// Send on connection and context changes. OccurredAtUtc marks when the snapshot
-/// became valid; null means unknown, not an unchanged value. Measurement changes
-/// can be sent as events. Preserve ContextId and payload when retrying.
+/// Place the initial snapshot in ExecutionStarted.Value. The service derives later
+/// snapshots from events; use ContextChanged.Value for fields without a dedicated
+/// occurrence. OccurredAtUtc marks when the snapshot became valid. Preserve the
+/// initial payload when retrying the event.
 /// </remarks>
 public sealed class MachiningContext
 {
@@ -27,7 +28,7 @@ public sealed class MachiningContext
     /// <summary>Non-empty identifier of the Driver session. Reuse during that session; do not create a new session for each event.</summary>
     public required Guid DriverSessionId { get; set; }
 
-    /// <summary>Positive, monotonically increasing message number within the machine/Driver session, shared by contexts and events. Preserve it on retries.</summary>
+    /// <summary>Sequence of the associated ExecutionStarted event for an initial snapshot. Preserve it on retries.</summary>
     public long Sequence { get; set; }
 
     /// <summary>Actual time when the snapshot became valid or the event occurred, with zero UTC offset. Do not replace it with the retry time.</summary>
@@ -140,6 +141,10 @@ public sealed class MachiningContext
 
     /// <summary>The central axis or W channel load/power signal (W Power), as a controller-reported percentage.</summary>
     public double? WPowerPercent { get; set; }
+    public MachineState? MachineState { get; set; }
+    public MachineActivity? MachineActivity { get; set; }
+    public QualityClassification? QualityClassification { get; set; }
+    public double? ToolUsageTimeMinutes { get; set; }
 
     /// <summary>Additional Driver context notes; null when absent. Do not include API keys, passwords or other secrets.</summary>
     public string? Notes { get; set; }

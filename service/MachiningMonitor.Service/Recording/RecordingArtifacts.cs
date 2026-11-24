@@ -7,7 +7,7 @@ namespace MachiningMonitor.Service.Recording;
 public static class RecordingArtifacts
 {
     /// <summary>Creates a public context snapshot that retains the permanent machine GUID and readable machine name.</summary>
-    public static JsonObject Context(MachiningContext? c, Guid machine, string machineName = "") => JsonSerializer.SerializeToNode(new { ProgramName = c?.ProgramName ?? "", ProgramPath = c?.ProgramPath ?? "", MachineId = machine, MachineName = c?.MachineName ?? machineName, Machine = c?.MachineName ?? (string.IsNullOrEmpty(machineName) ? machine.ToString("D") : machineName), Operator = c?.Operator ?? "", Work = c?.Work ?? "", Part = c?.Part ?? "", PartMaterial = c?.PartMaterialDesignation ?? c?.PartMaterial?.ToString() ?? "", Operation = c?.Operation ?? "", Strategy = c?.Strategy ?? "", Tool = new { Tool = c?.Tool ?? "", Type = c?.ToolTypeDesignation ?? c?.ToolType?.ToString() ?? "", Material = c?.ToolMaterialDesignation ?? c?.ToolMaterial?.ToString() ?? "", HeightMm = c?.ToolHeightMm, DiameterMm = c?.ToolDiameterMm, CornerRadiusMm = c?.ToolCornerRadiusMm, Flutes = c?.ToolTeethCount, RemainingUsePercent = c?.ToolRemainingUsePercent, UsageTimeAtProgramStartMinutes = c?.ToolUsageTimeAtProgramStartMinutes }, Parameters = new { StkXY = c?.StockXYMm, StkZ = c?.StockZMm, IncXY = c?.IncrementXYMm, IncZ = c?.IncrementZMm, SpindleSpeed = new { ProgrammedRpm = c?.ProgrammedSpindleRpm, AdjustmentPercent = c?.SpindleOverridePercent, AdjustedRpm = c?.AdjustedSpindleRpm }, FeedRate = new { ProgrammedMmPerMin = c?.ProgrammedFeedMmPerMin, AdjustmentPercent = c?.FeedOverridePercent, AdjustedMmPerMin = c?.AdjustedFeedMmPerMin } }, Notes = c?.Notes ?? "" })!.AsObject();
+    public static JsonObject Context(MachiningContext? c, Guid machine, string machineName = "") => JsonSerializer.SerializeToNode(new { ProgramName = c?.ProgramName ?? "", ProgramPath = c?.ProgramPath ?? "", MachineId = machine, MachineName = c?.MachineName ?? machineName, Machine = c?.MachineName ?? (string.IsNullOrEmpty(machineName) ? machine.ToString("D") : machineName), Operator = c?.Operator ?? "", Work = c?.Work ?? "", Part = c?.Part ?? "", PartMaterial = c?.PartMaterialDesignation ?? c?.PartMaterial?.ToString() ?? "", Operation = c?.Operation ?? "", Strategy = c?.Strategy ?? "", Tool = new { Tool = c?.Tool ?? "", Type = c?.ToolTypeDesignation ?? c?.ToolType?.ToString() ?? "", Material = c?.ToolMaterialDesignation ?? c?.ToolMaterial?.ToString() ?? "", HeightMm = c?.ToolHeightMm, DiameterMm = c?.ToolDiameterMm, CornerRadiusMm = c?.ToolCornerRadiusMm, Flutes = c?.ToolTeethCount, RemainingUsePercent = c?.ToolRemainingUsePercent, UsageTimeAtProgramStartMinutes = c?.ToolUsageTimeAtProgramStartMinutes, UsageTimeMinutes = c?.ToolUsageTimeMinutes }, Parameters = new { StkXY = c?.StockXYMm, StkZ = c?.StockZMm, IncXY = c?.IncrementXYMm, IncZ = c?.IncrementZMm, SpindleSpeed = new { ProgrammedRpm = c?.ProgrammedSpindleRpm, AdjustmentPercent = c?.SpindleOverridePercent, AdjustedRpm = c?.AdjustedSpindleRpm }, FeedRate = new { ProgrammedMmPerMin = c?.ProgrammedFeedMmPerMin, AdjustmentPercent = c?.FeedOverridePercent, AdjustedMmPerMin = c?.AdjustedFeedMmPerMin } }, MachineState = c?.MachineState?.ToString(), MachineActivity = c?.MachineActivity?.ToString(), QualityClassification = c?.QualityClassification?.ToString(), ActualSpindleRpm = c?.ActualSpindleRpm, ActualFeedMmPerMin = c?.ActualFeedMmPerMin, SPowerPercent = c?.SPowerPercent, WPowerPercent = c?.WPowerPercent, Notes = c?.Notes ?? "" })!.AsObject();
 
     /// <summary>Exports capture metadata, context and event history into the execution&apos;s existing recording folder.</summary>
     public static void Write(ExecutionRecording e, MachineRecordingConfiguration config, RecordingJournal journal)
@@ -43,18 +43,6 @@ public static class RecordingArtifacts
             var seconds = Math.Max(0, relative);
             // Ordinary events outside recorded media remain only in the raw messages; the triggering start is anchored below.
             var within = e.State is "starting" or "recording" || seconds <= e.DurationSeconds;
-            if (message.Kind == "context" && within)
-            {
-                var c = JsonSerializer.Deserialize<MachiningContext>(message.Payload, MessageEnvelope.Json)!;
-                contexts[seconds] = new
-                {
-                    id = c.ContextId.ToString(),
-                    timestamp_seconds = seconds,
-                    context = Context(c, e.MachineId, e.MachineName)
-                };
-                parameters = Context(c, e.MachineId, e.MachineName)["Parameters"]!.DeepClone();
-            }
-
             if (message.Kind != "event")
                 continue;
             var item = JsonSerializer.Deserialize<MachiningEvent>(message.Payload, MessageEnvelope.Json)!;
@@ -70,7 +58,9 @@ public static class RecordingArtifacts
                 seconds = 0;
             else if (!within || relative < 0)
                 continue;
-            double? Number(string name) => item.Value is { } value && value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var property) && property.TryGetDouble(out var number) ? number : ScalarNumber(name);
+            double? Number(string name) => item.Value is { ValueKind: JsonValueKind.Object } value &&
+                value.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.Number &&
+                property.TryGetDouble(out var number) ? number : ScalarNumber(name);
             double? ScalarNumber(string name)
             {
                 if (item.Value is not { ValueKind: JsonValueKind.Number } scalar || !scalar.TryGetDouble(out var number)) return null;
@@ -86,6 +76,10 @@ public static class RecordingArtifacts
             string? ScalarText() => item.Value is { } scalar && scalar.ValueKind == JsonValueKind.String ? scalar.GetString() : null;
             var atomicState = item.Occurrence == EventOccurrence.MachineStateChanged ? ScalarText() : Text("state");
             var atomicClassification = Number("classification");
+            if (atomicClassification is null && item.Occurrence == EventOccurrence.QualityClassificationChanged &&
+                item.Value is { ValueKind: JsonValueKind.String } classificationValue &&
+                Enum.TryParse<QualityClassification>(classificationValue.GetString(), true, out var parsedClassification))
+                atomicClassification = (int)parsedClassification;
             var atomicSpindleAdjusted = Number("adjustedSpindleRpm");
             var atomicFeedAdjusted = Number("adjustedFeedMmPerMin");
             var atomicFeedOverride = Number("feedOverridePercent");

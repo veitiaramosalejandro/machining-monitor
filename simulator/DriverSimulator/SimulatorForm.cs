@@ -116,6 +116,7 @@ public sealed class SimulatorForm : Form
         var labels = new Dictionary<EventOccurrence, string> {
             [EventOccurrence.ExecutionStarted]="Início de execução", [EventOccurrence.ExecutionCompleted]="Execução concluída",
             [EventOccurrence.ExecutionAborted]="Execução abortada",
+            [EventOccurrence.ContextChanged]="Alteração do contexto",
             [EventOccurrence.SpindleAdjusted]="Ajuste da rotação", [EventOccurrence.FeedAdjusted]="Ajuste do avanço",
             [EventOccurrence.ToolChange]="Troca de ferramenta", [EventOccurrence.AlarmRaised]="Alarme ativado",
             [EventOccurrence.AlarmCleared]="Alarme limpo", [EventOccurrence.QualityClassificationChanged]="Alteração da classificação",
@@ -294,7 +295,7 @@ public sealed class SimulatorForm : Form
         try
         {
             var selected = ((OccurrenceChoice)occurrence.SelectedItem!).Value;
-            if (selected == EventOccurrence.ExecutionStarted && (!session.StartAccepted || session.ExecutionFinished))
+            if (selected == EventOccurrence.ExecutionStarted && (!session.StartAttempted || session.ExecutionFinished))
             {
                 session.PrepareExecution(program.Text);
                 elapsed.Text = "Tempo desde o início: 00:00:00";

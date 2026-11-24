@@ -25,7 +25,7 @@ public sealed class MachiningEvent
     public required Guid MachineId { get; set; }
     /// <summary>Identifier of the source Driver session. Reuse it across events within that session.</summary>
     public required Guid DriverSessionId { get; set; }
-    /// <summary>Positive source sequence shared by contexts and events within the machine and Driver session.</summary>
+    /// <summary>Positive source sequence shared by events within the machine and Driver session.</summary>
     public required long Sequence { get; set; }
     /// <summary>Source occurrence timestamp with zero UTC offset. Interval occurrences mark their start; retries retain the original time.</summary>
     public required DateTimeOffset OccurredAtUtc { get; set; }
@@ -39,7 +39,7 @@ public sealed class MachiningEvent
     public Guid? ContextId { get; set; }
     /// <summary>The single atomic occurrence represented by this message; Unknown is not a valid submitted occurrence.</summary>
     public required EventOccurrence Occurrence { get; set; }
-    /// <summary>Occurrence-specific value: null for valueless occurrences, an enum name for status transitions, or a numeric measurement. Adjustments use 0 to 150 percent, where 100 means the programmed value.</summary>
+    /// <summary>Occurrence-specific value. ExecutionStarted carries the complete MachiningContext; ContextChanged and tool occurrences carry context patches; status and measurements use typed values. Adjustments use 0 to 150 percent, where 100 means the programmed value.</summary>
     public JsonElement? Value { get; set; }
     /// <summary>Optional human-readable notes about this occurrence; they do not replace the typed occurrence or value.</summary>
     public string? Notes { get; set; }
