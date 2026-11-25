@@ -51,7 +51,7 @@ public sealed class MachiningEvent
     /// <summary>The single atomic occurrence represented by this message; Unknown is not a valid submitted occurrence.</summary>
     public required EventOccurrence Occurrence { get; set; }
 
-    /// <summary>Occurrence-specific value. ExecutionStarted carries the complete MachiningContext; ContextChanged and tool occurrences carry context patches; status and measurements use typed values. Adjustments use 0 to 150 percent, where 100 means the programmed value.</summary>
+    /// <summary>Occurrence-specific value. ExecutionStarted carries the initial MachiningContext; ExecutionCompleted/ExecutionAborted use null. ContextChanged and tool occurrences carry patches; status and measurements use typed values. Adjustments use 0 to 150 percent, where 100 means the programmed value.</summary>
     public JsonElement? Value { get; set; }
 
     /// <summary>Optional human-readable notes about this occurrence; they do not replace the typed occurrence or value.</summary>

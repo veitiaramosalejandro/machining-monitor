@@ -2,4 +2,7 @@
 /service/MachiningMonitor.Service/Tools/FFmpeg/ffmpeg.exe filter=lfs diff=lfs merge=lfs -text
 /service/MachiningMonitor.Service/Tools/FFmpeg/ffprobe.exe filter=lfs diff=lfs merge=lfs -text
 /simulator/AnalyzerSimulator/Tools/FFmpeg/ffmpeg.exe filter=lfs diff=lfs merge=lfs -text
+/recording-manager/MachiningMonitor.RecordingManager/Tools/FFmpeg/ffmpeg.exe filter=lfs diff=lfs merge=lfs -text
+/recording-manager/MachiningMonitor.RecordingManager/Tools/FFmpeg/ffprobe.exe filter=lfs diff=lfs merge=lfs -text
+/recording-manager/MachiningMonitor.RecordingManager/Tools/mediamtx.exe filter=lfs diff=lfs merge=lfs -text
 MachiningMonitor.RecordingManager/Tools/mediamtx.exe filter=lfs diff=lfs merge=lfs -text

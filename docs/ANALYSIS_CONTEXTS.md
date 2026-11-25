@@ -1,4 +1,4 @@
-# Contextos enviados ao Analyzer
+﻿# Contextos enviados ao Analyzer
 
 Em tempo real, o Serviço recebe eventos do Driver e aplica `ContextProjection` ao contexto inicial de `ExecutionStarted`. Cada contexto inicial ou atualizado é enviado ao Analyzer. O evento de fim termina a sessão sem retransmitir o evento.
 
@@ -68,9 +68,9 @@ Na consola, os valores enum são apresentados como `4 (Good)`. O nome é apenas 
 
 ## Eventos de fronteira e indentação (v133)
 
-A biblioteca do Driver guarda os estados de fronteira atomicamente com o evento principal. No início, envia `Running` e `Machining`; na conclusão normal, envia `Idle` para ambos. Os eventos têm o mesmo timestamp e sequências crescentes, com IDs derivados estáveis. O produtor deve reservar sequências dos eventos manuais com `AllocateSequence` e não adicionar os mesmos eventos automáticos novamente.
+Na v144, apenas ExecutionStarted.Value transporta o contexto completo. ExecutionCompleted.Value e ExecutionAborted.Value são null. O Driver envia os eventos atómicos de estado e atividade para Idle; o Serviço conserva os restantes valores atuais e, quando ambos são Idle, confirma um único contexto final antes da paragem. Os gestores mantêm a leitura dos formatos antigos, sem aplicar contextos finais vazios/desatualizados sobre os valores em vigor.
 
-O Serviço espera pelos estados de fecho para enviar o contexto inativo antes de terminar a análise; há um limite de dois segundos para produtores antigos que não os enviam. Na consola, as linhas de campos recebem quatro espaços de indentação, enquanto o cabeçalho de receção fica sem essa indentação.
+O Serviço espera pelos estados de fecho para enviar o contexto inativo antes de terminar a análise; mantém-se o prazo de 30 segundos após conclusão/aborto para produtores antigos que não os enviam. Na consola, as linhas de campos recebem quatro espaços de indentação, enquanto o cabeçalho de receção fica sem essa indentação.
 
 ## Aborto com estados inativos (v134)
 

@@ -1,4 +1,16 @@
 <Solution>
+  <Folder Name="/contracts/" />
+  <Folder Name="/recording-manager/">
+    <Project Path="recording-manager/MachiningMonitor.RecordingManager/MachiningMonitor.RecordingManager.csproj" />
+  </Folder>
+  <Folder Name="/shared/">
+    <Project Path="shared/MachiningMonitor.Core/MachiningMonitor.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RecordingManager.AnalysisChecks/RecordingManager.AnalysisChecks.csproj" />
+    <Project Path="tests/RecordingManager.CoreChecks/RecordingManager.CoreChecks.csproj" />
+    <Project Path="tests/RecordingManager.DocumentationChecks/RecordingManager.DocumentationChecks.csproj" />
+  </Folder>
   <Project Path="contracts/MachiningMonitor.Contracts/MachiningMonitor.Contracts.csproj" />
   <Project Path="service/MachiningMonitor.Service/MachiningMonitor.Service.csproj" />
   <Project Path="simulator/DriverSimulator/DriverSimulator.csproj" />

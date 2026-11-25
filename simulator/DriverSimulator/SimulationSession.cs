@@ -1,4 +1,4 @@
-// Module: SimulationSession.cs
+﻿// Module: SimulationSession.cs
 // Preserves context and event identities across HTTP and TCP TLS, including retries.
 using System.Net.Http.Json;
 using System.Text;
@@ -183,7 +183,7 @@ public sealed class SimulationSession : IDisposable
             ExecutionId = ExecutionId, ContextId = context,
             ProgramName = ProgramName, Simulation = occurrence == EventOccurrence.ExecutionStarted ? 1 : 0,
             Occurrence = occurrence,
-            Value = occurrence == EventOccurrence.ExecutionStarted ? InitialValue(sequence, occurredAt) : SampleValue(occurrence),
+            Value = occurrence == EventOccurrence.ExecutionStarted ? InitialValue(sequence, occurredAt) : occurrence is EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted ? null : SampleValue(occurrence),
             Notes = notes.Trim()
         };
         if (occurrence == EventOccurrence.ExecutionStarted) { pendingStart = item; StartAttempted = true; }
@@ -200,6 +200,7 @@ public sealed class SimulationSession : IDisposable
             ConfirmOccurrence(item);
             return mapped;
         }
+
 
         var statusChanges = LifecycleEvents.StatusChanges(item, item.Sequence + 1, item.Sequence + 2);
         if (statusChanges.Length > 0) nextEventSequence = Math.Max(nextEventSequence, item.Sequence + 3);
@@ -223,13 +224,20 @@ public sealed class SimulationSession : IDisposable
     private JsonElement InitialValue(long sequence, DateTimeOffset occurredAt)
     {
         var initial = JsonSerializer.Deserialize<MachiningContext>(contextJson, Json)!;
+        initial.ContextId = context; initial.MachineId = Machine; initial.DriverSessionId = session; initial.ExecutionId = ExecutionId;
+        initial.Simulation = 1;
         initial.Sequence = sequence;
         initial.OccurredAtUtc = occurredAt;
+        initial.MachineState = MachineState.Running;
+        initial.MachineActivity = MachineActivity.Machining;
         return JsonSerializer.SerializeToElement(initial, Json);
     }
 
     private void ConfirmOccurrence(MachiningEvent item)
     {
+        var previous = JsonSerializer.Deserialize<MachiningContext>(contextJson, Json)!;
+        var next = MachiningMonitor.Core.MachiningContextReducer.Advance(previous, item);
+        if (next is not null) contextJson = JsonSerializer.Serialize(next, Json);
         if (item.Occurrence == EventOccurrence.ExecutionStarted)
         { StartedAt = item.OccurredAtUtc; StartAccepted = true; }
         else if (item.Occurrence is EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted)
