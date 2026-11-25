@@ -7,7 +7,7 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../shared/MachiningMonitor.Core/MachiningMonitor.Core.csproj" />
+    <ProjectReference Include="../../MachiningMonitor.Core/MachiningMonitor.Core.csproj" />
     <ProjectReference Include="../../driver/MachiningMonitor.Driver.Client/MachiningMonitor.Driver.Client.csproj" />
     <ProjectReference Include="../../contracts/MachiningMonitor.Contracts/MachiningMonitor.Contracts.csproj" />
   </ItemGroup>

@@ -1,0 +1,28 @@
+VALIDAÇÃO v339 / MACHINING MONITOR v88 — 2026-11-18
+
+PASS: compilação da solução completa com AnalyzerSimulator incluído,
+      0 avisos e 0 erros. DriverSimulator continua a compilar.
+PASS: publicação Windows x64 autocontida e teste real do executável publicado.
+PASS: adaptador PowerShell 5.1/.NET Framework compilado.
+PASS: gestor envia envelopes compatíveis com SocketProtocol do servidor,
+      recebe ACK correlacionado e retenta ligações sem bloquear reprodução.
+PASS: nenhuma análise antes de iniciar reprodução, mesmo com RTSP em silêncio.
+PASS: Iniciar análise ao receber comando com URL/credenciais.
+PASS: A analisar áudio... apenas após receber PCM descodificado do RTSP.
+PASS: autenticação real com palavra-passe contendo @, percentagem e ç.
+PASS: pausa e fecho produzem Análise terminada; retoma inicia nova sessão.
+PASS: heartbeats/repetição não duplicam os arranques.
+PASS: reinício do simulador durante reprodução recupera a sessão atual.
+PASS: configuração persistente, palavra-passe retida, cancelar sem aplicar.
+PASS: janela renderizada e inspecionada; Atualizar redes com texto completo,
+      controlos dentro dos limites, fonte igual à aplicação e botão global fixo.
+PASS: sintaxe dos scripts do pacote e preservação dos ficheiros de configuração.
+
+Nas execuções locais, o teste observou a receção de áudio entre cerca de 79 e
+437 ms após observar a indicação inicial. É uma medição local de chegada dos
+primeiros dados, não uma garantia de latência ou sincronização para outra rede.
+Não foi testada a ligação entre dois PCs físicos nem a firewall de destino.
+
+A compilação usou os pacotes já instalados e NuGetAudit=false apenas na linha
+de comando, porque o acesso à fonte de auditoria não estava disponível.
+Não foram alteradas as opções de auditoria do repositório.

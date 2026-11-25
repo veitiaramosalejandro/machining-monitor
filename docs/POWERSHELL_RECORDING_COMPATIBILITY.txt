@@ -1,0 +1,12 @@
+CORREÇÃO DO GESTOR POWERSHELL v369
+
+1. Fechar o gestor PowerShell.
+2. Copiar os dois ficheiros da pasta MA deste pacote para a pasta MA da aplicação, substituindo os existentes:
+   - Events.ps1
+   - Recording_Contexts.ps1
+3. Abrir novamente o gestor e a gravação.
+
+A leitura aceita a ausência de AdjustedRpm e AdjustedMmPerMin, completando apenas a estrutura em memória com null. Os valores existentes são preservados. Não é necessário editar nem converter as gravações.
+A contagem de dentes igual a zero é aceite como desconhecida, em conformidade com o valor inicial de ToolTeethCount.
+
+A fonte C# também foi corrigida para que as novas exportações voltem a incluir as chaves obrigatórias do formato PowerShell com valor null. Os campos ajustados de MachiningContext continuam suspensos.

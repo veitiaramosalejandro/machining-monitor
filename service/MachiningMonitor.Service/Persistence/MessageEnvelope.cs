@@ -26,6 +26,7 @@ public sealed class MessageEnvelope
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
+        TypeInfoResolver = MachiningContextCompatibility.CreateResolver(),
         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
         ,DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };

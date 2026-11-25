@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Version>1.0.0</Version>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Content Remove="Legacy/**/*;Tools/**/*;Data/**/*;Recordings/**/*;ExtractedRecordings/**/*" />
+    <None Remove="Legacy/**/*;Tools/**/*" />
+    <Content Include="Tools/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Iniciar_GestorWeb.ps1;Iniciar_GestorWeb.bat" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../docs/RECORDING_MANAGER.txt" Link="LEIA-ME_RecordingManager.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <ProjectReference Include="../contracts/MachiningMonitor.Contracts/MachiningMonitor.Contracts.csproj" />
+    <ProjectReference Include="../MachiningMonitor.Core/MachiningMonitor.Core.csproj" />
+  </ItemGroup>
+</Project>

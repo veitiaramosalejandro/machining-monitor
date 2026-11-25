@@ -1,0 +1,37 @@
+VALIDAÇÃO DA v97 E POWERSHELL v343
+
+Compilação da solução .NET 10: zero erros e zero avisos.
+AnalysisFlow.Checks: 59 verificações passaram, incluindo preparação antecipada,
+autorização, cifra, um único início por sessão, canais persistentes de dados e
+de paragem, rejeição de pacotes após stop, reconexão TLS, Driver, leases e
+cancelamento durante arranque e perante dados bloqueados de outra sessão.
+No ensaio local com destinatário TLS controlado, os pacotes preparados tiveram
+máximo de 5 ms na última execução (2 a 5 ms nas execuções anteriores).
+
+Cliente PowerShell real, .NET Framework 4.x, HTTPS e certificado temporário:
+30 pacotes foram entregues na mesma ligação, sem crescimento da fila.
+O último pedido mediu 0 ms na resolução do relógio do teste. A paragem cancelou
+um envio bloqueado e seis pacotes pendentes; confirmações entre 10 e 21 ms.
+
+RTSP real com MediaMTX v1.21.3 e FFmpeg: leitura contínua de 12 segundos sem EOF
+prematuro, revogação de leitores existentes, recusa do token antigo, nova sessão
+com os mesmos processos, e expiração que não termina o servidor/publisher.
+
+Analyzer real com FFmpeg: áudio inicial recebido em 348 ms numa execução,
+interrupção forçada seguida de recuperação, treze segundos de sessão e paragem
+em 31 ms nessa execução. O servidor e o emissor conservaram os mesmos processos.
+
+Regressão de certificados/configuração: 10 verificações de certificados e 12
+de appsettings passaram, incluindo chave não exportável e arranque sem parâmetros.
+PowerShell: sintaxe, compilação das classes, migração, DPAPI, contexto/eventos,
+pausa/revogação, espera de confirmação antes de reproduzir e pausa em atraso.
+
+Os tempos são de ensaios em localhost e não constituem uma garantia de latência
+noutra rede ou sob debugger parado. O percurso de controlo foi ensaiado com
+pares HTTPS/TLS controlados; RTSP e recuperação do motor foram ensaiados com
+processos reais. Não foi usado um CNC real nem feita uma gravação de 30 minutos.
+A expiração do token foi verificada com prazo curto, sem reiniciar a emissão.
+Não é validado alinhamento ao nível da amostra nem calibração entre PCs.
+
+Os ZIPs são reabertos para verificar CRC e têm ficheiro SHA-256 correspondente.
+Não incluem certificados privados nem configurações com credenciais de testes.

@@ -142,8 +142,8 @@ public static class SimulationData
         var teeth = random.Next(2, 7);
         var spindle = random.Next(12, 33) * 100;
         var feed = random.Next(5, 16) * 100;
-        var spindleOverride = random.Next(8, 11) * 10.0;
-        var feedOverride = random.Next(8, 11) * 10.0;
+        const double spindleOverride = 100;
+        const double feedOverride = 100;
         // Sequence=1 belongs to this sample session; a continuous Driver must increase Sequence within DriverSessionId across programs.
         return new MachiningContext
         {
@@ -186,10 +186,10 @@ public static class SimulationData
             IncrementZMm = random.Next(2, 11) / 10.0,
             ProgrammedSpindleRpm = spindle,
             SpindleOverridePercent = spindleOverride,
-            AdjustedSpindleRpm = spindle * spindleOverride / 100,
+            // Suspended: AdjustedSpindleRpm = spindle * spindleOverride / 100,
             ProgrammedFeedMmPerMin = feed,
             FeedOverridePercent = feedOverride,
-            AdjustedFeedMmPerMin = feed * feedOverride / 100,
+            // Suspended: AdjustedFeedMmPerMin = feed * feedOverride / 100,
             ActualSpindleRpm = spindle * spindleOverride / 100 - 2,
             ActualFeedMmPerMin = feed * feedOverride / 100 - 2,
             SPowerPercent = random.Next(30, 81),

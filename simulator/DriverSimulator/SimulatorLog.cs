@@ -1,17 +1,42 @@
 using System.Globalization;
+using System.Text.Json;
+using MachiningMonitor.Contracts;
 
 namespace DriverSimulator;
 // Convert service states into UI messages. The Driver must not treat these descriptions as its contract.
 public static class SimulatorLog
 {
 
-    /// <summary>Formats the durable service receipt that confirms ingestion of a context or machining event.</summary>
+    /// <summary>Displays a concise acknowledgment without transport metadata or message identifiers.</summary>
     public static string EventReceipt(string transport, SimulationEventReceipt receipt) =>
-        $"Serviço ({transport}): receção confirmada — {receipt.Route ?? "mensagem"}, #{receipt.MessageId}, estado {receipt.Status}{(receipt.Duplicate ? ", duplicado" : "")}.";
+        receipt.Occurrence is { } occurrence
+            ? "Evento enviado: " + occurrence + "; Value = " + EventValue(occurrence,receipt.Value) + (receipt.Duplicate ? " (já aceite pelo serviço)." : ".")
+            : (receipt.Route == "contexts" ? "Contexto" : "Evento") + (receipt.Duplicate ? " já aceite pelo serviço." : " aceite pelo serviço.");
 
-    /// <summary>Marks an actual service notification with its transport and stable ID so reception is visible in the log.</summary>
+    /// <summary>Formats transmitted values without exposing initial context identities or transport metadata.</summary>
+    public static string EventValue(EventOccurrence occurrence,JsonElement? value)
+    {
+        if(value is null || value.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)return "null";
+        if(occurrence==EventOccurrence.ExecutionStarted)return "contexto inicial";
+        if(occurrence==EventOccurrence.MachineStateChanged && MachiningMonitor.Core.MachiningContextReducer.TryEnum<MachineState>(value,out var state))return ((int)state).ToString(CultureInfo.InvariantCulture)+" ("+state+")";
+        if(occurrence==EventOccurrence.MachineActivityChanged && MachiningMonitor.Core.MachiningContextReducer.TryEnum<MachineActivity>(value,out var activity))return ((int)activity).ToString(CultureInfo.InvariantCulture)+" ("+activity+")";
+        if(value.Value.ValueKind==JsonValueKind.Object)
+            return "{" + string.Join(", ",value.Value.EnumerateObject().Select(property=>{
+                var field=typeof(MachiningContext).GetProperty(property.Name,System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.IgnoreCase);
+                var type=field is null?null:Nullable.GetUnderlyingType(field.PropertyType)??field.PropertyType;
+                var formatted=property.Value.GetRawText();
+                if(type?.IsEnum==true&&property.Value.ValueKind!=JsonValueKind.Null) {
+                    var parsed=(Enum?)property.Value.Deserialize(type,MachiningContractJson.Options);
+                    if(parsed is not null)formatted=Convert.ToInt32(parsed,CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)+" ("+parsed+")";
+                }
+                return (field?.Name??property.Name)+" = "+formatted;
+            })) + "}";
+        return value.Value.GetRawText();
+    }
+
+    /// <summary>Displays the actual service lifecycle confirmation without internal identifiers.</summary>
     public static string ServiceConfirmation(string transport, SimulationNotification notification) =>
-        $"Serviço ({transport}, #{notification.Id}{(notification.ExecutionId is { } execution ? $", execução {execution}" : "")}): {Describe(notification.State, notification.Detail)}";
+        $"Serviço: {Describe(notification.State, notification.Detail)}";
 
     // Highlight warning states/details; this color rule does not control the execution lifecycle.
 
@@ -64,6 +89,6 @@ public static class SimulatorLog
     public static string Format(DateTimeOffset at, string message)
     {
         var singleLine = string.Join(" ", message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
-        return at.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture) + "  " + singleLine + Environment.NewLine;
+        return "[" + at.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture) + "] " + singleLine + Environment.NewLine;
     }
 }

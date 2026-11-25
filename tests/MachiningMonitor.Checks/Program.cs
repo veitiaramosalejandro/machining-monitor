@@ -70,10 +70,10 @@ internal static partial class Program
         ToolTeethCount = 4,
         ProgrammedSpindleRpm = 1200,
         SpindleOverridePercent = 90,
-        AdjustedSpindleRpm = 1080,
+        // Suspended: AdjustedSpindleRpm = 1080,
         ProgrammedFeedMmPerMin = 500,
         FeedOverridePercent = 90,
-        AdjustedFeedMmPerMin = 450,
+        // Suspended: AdjustedFeedMmPerMin = 450,
         ActualSpindleRpm = 1078,
         ActualFeedMmPerMin = 448,
         SPowerPercent = 58,
@@ -118,8 +118,29 @@ internal static partial class Program
                 const string detail = "Gravação automática desativada para esta máquina.";
                 Check(DriverSimulator.SimulatorLog.Describe("disabled", detail) == detail, "disabled message is shown once");
                 Check(DriverSimulator.SimulatorLog.Describe("disabled", detail + " Consulte a configuração.") == detail + " Consulte a configuração.", "additional diagnostics are preserved");
-                Console.WriteLine("PASS: disabled recording message is shown once; additional diagnostic detail is preserved.");
+                var timestamp = new DateTimeOffset(2026,11,25,14,16,39,TimeSpan.Zero);
+                var line = DriverSimulator.SimulatorLog.Format(timestamp, "Ligação ao serviço: Connected");
+                Check(line.StartsWith("[" + timestamp.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + "] "), "local date and time are enclosed in square brackets");
+                var receipt = new DriverSimulator.SimulationEventReceipt("events", Guid.NewGuid(), "stored", false, timestamp);
+                Check(DriverSimulator.SimulatorLog.EventReceipt("TCP/TLS", receipt) == "Evento aceite pelo serviço.", "receipt log omits IDs and internal status metadata");
+                var notification = new DriverSimulator.SimulationNotification { Id = 12, ExecutionId = "internal-execution", State = "completed" };
+                Check(DriverSimulator.SimulatorLog.ServiceConfirmation("TCP/TLS", notification) == "Serviço: Gravação concluída.", "service confirmation preserves meaning without internal identifiers");
+                var stateReceipt=receipt with { Occurrence=EventOccurrence.MachineStateChanged, Value=JsonSerializer.SerializeToElement(3) };
+                Check(DriverSimulator.SimulatorLog.EventReceipt("TCP/TLS",stateReceipt)=="Evento enviado: MachineStateChanged; Value = 3 (Paused).","state event log includes event name, number and enum name");
+                Check(DriverSimulator.SimulatorLog.EventValue(EventOccurrence.MachineActivityChanged,JsonSerializer.SerializeToElement(4))=="4 (ToolChange)","activity event log includes number and enum name");
+                Check(DriverSimulator.SimulatorLog.EventValue(EventOccurrence.FeedAdjusted,JsonSerializer.SerializeToElement(123.5))=="123.5","numeric event log preserves the chosen value");
+                Check(DriverSimulator.SimulatorLog.EventValue(EventOccurrence.ExecutionCompleted,null)=="null","end event logs its actual null value");
+                Console.WriteLine("PASS: 9 event log and bracketed timestamp checks.");
                 return 0;
+            }
+            if (args.Contains("--driver-values-only")) {
+                void Valid(MachiningMonitor.Contracts.EventOccurrence occurrence,object value) { DriverSimulator.EventValueRules.Validate(occurrence,JsonSerializer.SerializeToElement(value)); Check(true,"valid manual value"); }
+                void Invalid(MachiningMonitor.Contracts.EventOccurrence occurrence,object value) { var rejected=false;try{DriverSimulator.EventValueRules.Validate(occurrence,JsonSerializer.SerializeToElement(value));}catch(ArgumentException){rejected=true;}Check(rejected,"invalid manual value rejected"); }
+                Valid(EventOccurrence.FeedAdjusted,0);Valid(EventOccurrence.SpindleAdjusted,150);Valid(EventOccurrence.ActualSpindleSpeedChanged,1234.5);Valid(EventOccurrence.MachineStateChanged,3);Valid(EventOccurrence.MachineActivityChanged,4);Valid(EventOccurrence.ToolMeasurement,new{toolHeightMm=42.5});Valid(EventOccurrence.ContextChanged,new{@operator="Operador A"});
+                Invalid(EventOccurrence.FeedAdjusted,151);Invalid(EventOccurrence.ActualFeedRateChanged,-1);Invalid(EventOccurrence.MachineStateChanged,99);Invalid(EventOccurrence.ToolMeasurement,new{@operator="A"});Invalid(EventOccurrence.ContextChanged,new{qualityClassification=4});Invalid(EventOccurrence.ExecutionStarted,1);
+                Valid(EventOccurrence.ToolMeasurement,new{toolDiameterMm=8,toolCornerRadiusMm=0.5});
+                Invalid(EventOccurrence.ToolMeasurement,new{tool="T02"});Invalid(EventOccurrence.ToolMeasurement,new{toolMaterial=1});Invalid(EventOccurrence.ToolMeasurement,new{toolUsageTimeMinutes=10});
+                Console.WriteLine($"PASS: {assertions} manual Driver value checks.");return 0;
             }
             if (args.Contains("--simulation-only")) { CheckSimulation(); Console.WriteLine($"PASS: {assertions} simulation assertions."); return 0; }
             if (args.Contains("--persistent-only")) { await CheckPersistentClientAsync(root); Console.WriteLine($"PASS: {assertions} persistent client assertions."); return 0; }
@@ -245,7 +266,7 @@ internal static partial class Program
         Check(fields.EnumerateObject().Count() == 27, "27 source MA context fields inventoried");
         foreach (var field in fields.EnumerateObject())
             foreach (var target in field.Value.EnumerateArray())
-                Check(typeof(MachiningContext).GetProperty(target.GetString()!)is not null, "MA context field mapped: " + field.Name);
+                Check(typeof(MachiningContext).GetProperty(target.GetString()!)is not null || MachiningContextCompatibility.IsSuspended(target.GetString()!), "MA context field mapped or temporarily suspended: " + field.Name);
         var sample = Context();
         var json = JsonSerializer.Serialize(sample, MessageEnvelope.Json);
         var restored = JsonSerializer.Deserialize<MachiningContext>(json, MessageEnvelope.Json)!;

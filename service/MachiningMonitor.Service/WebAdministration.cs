@@ -28,7 +28,7 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
         public List<Guid> ReleasedMachineIds { get; set; } = [];
     }
 
-    public sealed record Machine(Guid Id, string Owner, string DriverName, string KeySha256, string? ProtectedDriverKey = null);
+    public sealed record Machine(Guid Id, string Owner, string DriverName, string KeySha256, string? ProtectedDriverKey = null, string? QualityKeySha256 = null, string? ProtectedQualityKey = null);
     public sealed record Credentials(string Username, string Password);
     public sealed record PageIdleRequest(int PageIdleMinutes);
     public sealed record NewMachine(string MachineName, Guid? MachineId = null);
@@ -78,8 +78,20 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
         // Deleted machines are removed from effective permissions while retained historical data remains untouched.
         lock (gate)
         {
-            var existing = security.Value.Clients.Select(c => new ApiClient { Name = c.Name, KeySha256 = c.KeySha256, CanConfigureRecording = c.CanConfigureRecording, QualitySources = c.QualitySources, MachineIds = c.MachineIds.Where(m => !state.DeletedMachines.Contains(m)).Concat(state.Machines.Where(m => m.Owner == c.Name).Select(m => m.Id)).Distinct().ToArray() });
-            return existing.Concat(state.Machines.Select(m => new ApiClient { Name = m.DriverName, KeySha256 = m.KeySha256, MachineIds = [m.Id], QualitySources = Enum.GetValues<Contracts.QualityAssessmentSource>().Where(x => x != Contracts.QualityAssessmentSource.Unknown).ToArray() })).ToArray();
+            if (state.Machines.Any(m => m.QualityKeySha256 is null))
+            {
+                var upgraded = Clone();
+                for (var i = 0; i < upgraded.Machines.Count; i++)
+                    if (upgraded.Machines[i].QualityKeySha256 is null)
+                    {
+                        var qualityKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+                        var machine = upgraded.Machines[i];
+                        upgraded.Machines[i] = machine with { QualityKeySha256 = Digest(qualityKey), ProtectedQualityKey = ProtectQuality(machine.Id, qualityKey) };
+                    }
+                Save(upgraded);
+            }
+            var existing = security.Value.Clients.Select(c => new ApiClient { Name = c.Name, KeySha256 = c.KeySha256, CanConfigureRecording = c.CanConfigureRecording, DeviceRole = c.DeviceRole, QualitySources = c.QualitySources, MachineIds = c.MachineIds.Where(m => !state.DeletedMachines.Contains(m)).Concat(state.Machines.Where(m => m.Owner == c.Name).Select(m => m.Id)).Distinct().ToArray() });
+            return existing.Concat(state.Machines.Where(m => m.QualityKeySha256 is not null).Select(m => new ApiClient { Name = "Quality-" + m.Id.ToString("N"), DeviceRole = "Quality", KeySha256 = m.QualityKeySha256!, MachineIds = [m.Id] })).Concat(state.Machines.Select(m => new ApiClient { Name = m.DriverName, KeySha256 = m.KeySha256, MachineIds = [m.Id], QualitySources = Enum.GetValues<Contracts.QualityAssessmentSource>().Where(x => x != Contracts.QualityAssessmentSource.Unknown).ToArray() })).ToArray();
         }
     }
 
@@ -226,7 +238,8 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
             config.MachineName = machineName;
             configurations.Save(id, config);
             var next = Clone();
-            next.Machines.Add(new(id, client.Name, name, Digest(key), Protect(id, key)));
+            var qualityKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            next.Machines.Add(new(id, client.Name, name, Digest(key), Protect(id, key), Digest(qualityKey), ProtectQuality(id, qualityKey)));
             Save(next);
             return Results.Ok(new { machineId = id, machineName, driverName = name, driverKey = key });
         }
@@ -257,7 +270,8 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
             // Destination authentication is newly generated; no source verifier or ciphertext is trusted.
             var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             var next = Clone();
-            var entry = new Machine(machine, client.Name, existing?.DriverName ?? "Driver-" + Guid.NewGuid().ToString("N"), Digest(key), Protect(machine, key));
+            var qualityKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            var entry = new Machine(machine, client.Name, existing?.DriverName ?? "Driver-" + Guid.NewGuid().ToString("N"), Digest(key), Protect(machine, key), existing?.QualityKeySha256 ?? Digest(qualityKey), existing?.ProtectedQualityKey ?? ProtectQuality(machine, qualityKey));
             if (existing is null)
                 next.Machines.Add(entry);
             else
@@ -282,7 +296,7 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
             if (journal.All([machine]).Any(e => e.State is "starting" or "recording" or "stopping")) return Results.Problem(statusCode: 409, title: "Termine a gravação antes de alterar o MachineId.");
             var key = entry.ProtectedDriverKey is null ? null : protection.CreateProtector("MachiningMonitor.DriverKeys.v1", machine.ToString("D")).Unprotect(entry.ProtectedDriverKey);
             var next = Clone();
-            next.Machines[next.Machines.FindIndex(m => m.Id == machine)] = entry with { Id = id, ProtectedDriverKey = key is null ? null : Protect(id, key) };
+            next.Machines[next.Machines.FindIndex(m => m.Id == machine)] = entry with { Id = id, ProtectedDriverKey = key is null ? null : Protect(id, key), ProtectedQualityKey = entry.ProtectedQualityKey is null ? null : ProtectQuality(id, protection.CreateProtector("MachiningMonitor.QualityKeys.v1", machine.ToString("D")).Unprotect(entry.ProtectedQualityKey)) };
             var previous = Clone();
             configurations.ChangeIdentity(machine, id, () =>
             {
@@ -464,6 +478,64 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
         }
     }
 
+    /// <summary>Returns the recoverable classification-device key to its machine administrator.</summary>
+    public IResult QualityKey(HttpContext http, Guid machine)
+    {
+        // Decryption is tied to the machine purpose and Windows-protected key ring; the recovered key must still match its verifier.
+        var client = ApiSecurity.Client(http);
+        if (!client.CanConfigureRecording || !ApiSecurity.CanAccess(client, machine))
+            return Results.StatusCode(403);
+        lock (gate)
+        {
+            var entry = state.Machines.FirstOrDefault(m => m.Id == machine && m.Owner == client.Name);
+            if (entry is null)
+                return Results.Ok(new { available = false, canRotate = false, reason = "external" });
+            if (string.IsNullOrEmpty(entry.ProtectedQualityKey))
+                return Results.Ok(new { available = false, canRotate = true, reason = "legacy" });
+            try
+            {
+                var key = protection.CreateProtector("MachiningMonitor.QualityKeys.v1", machine.ToString("D")).Unprotect(entry.ProtectedQualityKey);
+                if (!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(Digest(key)), Convert.FromHexString(entry.QualityKeySha256 ?? "")))
+                    throw new CryptographicException();
+                return Results.Ok(new { available = true, canRotate = true, machineId = machine, qualityKey = key });
+            }
+            catch (CryptographicException)
+            {
+                return Results.Ok(new { available = false, canRotate = true, reason = "unreadable" });
+            }
+        }
+    }
+
+    /// <summary>Rotates a machine&apos;s dispositivo de classificação key after explicit confirmation and persists its new verifier and protected copy.</summary>
+    public IResult ReplaceQualityKey(HttpContext http, Guid machine, RotateKey request)
+    {
+        // Replacing the verifier immediately invalidates the previous key; callers must distribute the replacement to the dispositivo de classificação.
+        var client = ApiSecurity.Client(http);
+        if (!client.CanConfigureRecording || !ApiSecurity.CanAccess(client, machine))
+            return Results.StatusCode(403);
+        if (!request.Confirm)
+            return Results.Problem(statusCode: 400, title: "Confirme a substituição da chave do dispositivo de classificação.");
+        lock (gate)
+        {
+            var index = state.Machines.FindIndex(m => m.Id == machine && m.Owner == client.Name);
+            if (index < 0)
+                return Results.StatusCode(403);
+            var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            var next = Clone();
+            next.Machines[index] = next.Machines[index] with
+            {
+                QualityKeySha256 = Digest(key),
+                ProtectedQualityKey = ProtectQuality(machine, key)
+            };
+            Save(next);
+            return Results.Ok(new { machineId = machine, qualityKey = key });
+        }
+    }
+
+
+    /// <summary>Protects classification-device credentials independently of Driver keys and machine identities.</summary>
+    private string ProtectQuality(Guid machine, string key) => protection.CreateProtector("MachiningMonitor.QualityKeys.v1", machine.ToString("D")).Protect(key);
+
     /// <summary>Registers browser authentication, administrator account and machine-management HTTP endpoints.</summary>
     public static void Map(WebApplication app)
     {
@@ -493,6 +565,8 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
         });
         app.MapPut("/api/recording/access/credentials", (HttpContext http, Credentials credentials, WebAdministration access) => access.SetCredentials(http, credentials));
         app.MapPost("/api/recording/machines", (HttpContext http, NewMachine request, WebAdministration access, RecordingConfigurationStore configurations) => access.AddMachine(http, request, configurations));
+        app.MapGet("/api/recording/quality-key/{machine}", (HttpContext http, Guid machine, WebAdministration access) => access.QualityKey(http, machine));
+        app.MapPost("/api/recording/quality-key/{machine}", (HttpContext http, Guid machine, RotateKey request, WebAdministration access) => access.ReplaceQualityKey(http, machine, request));
         app.MapGet("/api/recording/driver-key/{machine}", (HttpContext http, Guid machine, WebAdministration access) => access.DriverKey(http, machine));
         app.MapPost("/api/recording/driver-key/{machine}", (HttpContext http, Guid machine, RotateKey request, WebAdministration access) => access.ReplaceDriverKey(http, machine, request));
         app.MapPost("/api/recording/remove-machine/{machine}", (HttpContext http, Guid machine, DeleteMachineRequest request, WebAdministration access, RecordingJournal journal, RecordingConfigurationStore configurations) => access.DeleteMachine(http, machine, request, journal, configurations));

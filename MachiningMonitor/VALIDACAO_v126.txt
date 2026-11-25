@@ -1,0 +1,9 @@
+﻿Validacao v126
+
+AnalysisFlow.Checks: 117 verificacoes passaram com HTTPS/TLS local real.
+Inclui: 30 pacotes sem alteracao com posicao/sequence/sentAtUtc diferentes geram apenas o contexto inicial; alteracao enviada uma vez; repeticao suprimida; regresso a null enviado; sequencia em conflito rejeitada; heartbeat em vez de contexto repetido; restauracao apos reconexao; repeticao de alteracao apos falha; isolamento entre sessoes; estrutura MachiningContext; diagnostico de campos; cancelamento, expiracao e modos independentes.
+Sumarios XML C#: linha em branco antes de cada summary.
+Nenhuma alteracao do PowerShell nesta versao.
+
+Tambem confirmada a deteccao de audio indisponivel pelo heartbeat no motor Analyzer e no fluxo HTTPS do Servico, sem reenviar o contexto.
+Compilacao completa: zero erros e zero avisos.

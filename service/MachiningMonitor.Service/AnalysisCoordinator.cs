@@ -13,7 +13,7 @@ namespace MachiningMonitor.Service;
 
 /// <summary>Routes Driver and playback analysis through Service-owned authenticated Analyzer channels.</summary>
 public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfigurationStore configurations,
-    RecordingJournal journal, ILogger<AnalysisCoordinator> logger) : BackgroundService
+    RecordingJournal journal, ILogger<AnalysisCoordinator> logger, DriverSocketServer? deviceSockets = null) : BackgroundService
 {
 
     /// <summary>Stores Service-owned analysis routing and session lifecycle state.</summary>
@@ -54,7 +54,11 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, type == AnalysisProtocol.Stop ? CancellationToken.None : session.Pending.Token);
         var channel = Channel(session.Start.MachineId, session.Host, session.Port, session.Certificate, type == AnalysisProtocol.Stop);
-        try { return await channel.Send(type, payload, deadline.Token, type == AnalysisProtocol.Stop ? null : session.Start); }
+        try {
+            var accepted = await channel.Send(type, payload, deadline.Token, type == AnalysisProtocol.Stop ? null : session.Start);
+            if (type == "analysis.data") deviceSockets?.SendQuality(session.Start.MachineId, JsonSerializer.SerializeToElement(payload, SocketProtocol.Json));
+            return accepted;
+        }
         catch (Exception e) when (type == AnalysisProtocol.Stop && !deadline.IsCancellationRequested && e is IOException or SocketException)
         {
             // Stop is idempotent. Recover an idle priority connection once without
@@ -325,11 +329,11 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         }
         else if (item is not null)
         {
-            var before = latestContexts.GetValueOrDefault((message.MachineId, message.DriverSessionId, message.ExecutionId))
+            var before = (item.Occurrence == EventOccurrence.QualityClassificationChanged ? latestContexts.Where(p => p.Key.Machine == message.MachineId && p.Key.Execution == message.ExecutionId).Select(p => p.Value).FirstOrDefault() ?? journal.LatestContext(message.MachineId, message.OccurredAtUtc, message.ExecutionId) : null) ?? latestContexts.GetValueOrDefault((message.MachineId, message.DriverSessionId, message.ExecutionId))
                 ?? journal.Context(message.MachineId, message.DriverSessionId, message.OccurredAtUtc);
             if (before is not null && ContextProjection.Advance(before, item) is { } after)
             {
-                latestContexts[(message.MachineId, message.DriverSessionId, message.ExecutionId)] = after;
+                latestContexts[(message.MachineId, after.DriverSessionId, message.ExecutionId)] = after;
                 contextChanged = true;
             }
         }
@@ -342,9 +346,9 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             var session = new Session(new(item.EventId, config.AudioRtspUrl, config.AudioRtspUsername, config.AudioRtspPassword ?? "", message.MachineId, "Driver", item.ExecutionId), config.AnalyzerHost, config.AnalyzerPort, "Driver", config.AnalyzerCertificateSha256) { Lease = DateTimeOffset.MaxValue, DriverSessionId = message.DriverSessionId };
             sessions.TryAdd(item.EventId, session);
         }
-        foreach (var (id, session) in sessions.Where(p => p.Value.Start.Origin == "Driver" && p.Value.DriverSessionId == message.DriverSessionId && p.Value.Start.MachineId == message.MachineId && (message.ExecutionId is null || p.Value.Start.ExecutionId == message.ExecutionId)).ToArray())
+        foreach (var (id, session) in sessions.Where(p => p.Value.Start.Origin == "Driver" && (p.Value.DriverSessionId == message.DriverSessionId || item?.Occurrence == EventOccurrence.QualityClassificationChanged) && p.Value.Start.MachineId == message.MachineId && (message.ExecutionId is null || p.Value.Start.ExecutionId == message.ExecutionId)).ToArray())
         {
-            var context = latestContexts.GetValueOrDefault((message.MachineId, message.DriverSessionId, session.Start.ExecutionId))
+            var context = latestContexts.GetValueOrDefault((message.MachineId, session.DriverSessionId, session.Start.ExecutionId))
                 ?? journal.Context(message.MachineId, message.DriverSessionId, message.OccurredAtUtc);
             if (item?.Occurrence is EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted)
             {

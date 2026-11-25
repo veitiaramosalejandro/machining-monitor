@@ -1,0 +1,53 @@
+// Module: IngestionService.cs
+// Shared HTTP/TCP acceptance rules: validate, authorize, and persist before acknowledging the Driver.
+using MachiningMonitor.Contracts;
+using MachiningMonitor.Service.Persistence;
+using Microsoft.Data.Sqlite;
+using System.Text.Json;
+using MachiningMonitor.Service.Recording;
+
+namespace MachiningMonitor.Service;
+
+/// <summary>Transport-independent result; the HTTP adapter preserves the public v65 receipts.</summary>
+public sealed record IngestionResult(int Code, string? Title = null, MessageReceipt? Receipt = null, Dictionary<string, string[]>? Errors = null);
+
+/// <summary>Identical authorization and durable acceptance for HTTP and TLS sockets.</summary>
+public sealed class IngestionService(LocalInbox inbox, RecordingJournal journal)
+{
+
+    /// <summary>Applies the same permissions and duplicate detection even when a retry changes transport.</summary>
+    public async Task<IngestionResult> ReceiveAsync(object contract, ApiClient client, CancellationToken token)
+    {
+        var errors = ContractValidator.Validate(contract);
+        if (errors.Count > 0) return new(400, "Invalid contract.", Errors: errors);
+        var envelope = MessageEnvelope.Create(contract, client.Name);
+        if (!ApiSecurity.CanAccess(client, envelope.MachineId)) return new(403, "This client is not authorized for the requested machine.");
+        // Only explicit simulation requests are expanded; stable identities make expansion retry-safe.
+        contract = SimulationData.Materialize(contract);
+        envelope = MessageEnvelope.Create(contract, client.Name);
+        try
+        {
+            // AcceptAsync returns only after the local commit: a lost response can be retried with the same ID.
+            MessageEnvelope[] messages = [envelope];
+            // Boundary status events are separate atomic messages, committed with the lifecycle request.
+            if (contract is MachiningEvent lifecycle)
+                messages = [envelope, .. SimulationData.LifecycleStatus(lifecycle).Select(item => MessageEnvelope.Create(item, "service-simulation"))];
+            if (contract is MachiningEvent { Simulation: 1, Occurrence: EventOccurrence.SpindleAdjusted or EventOccurrence.FeedAdjusted } adjustment)
+            {
+                var context = adjustment.ContextId is { } contextId && inbox.Find(contextId) is { Message.Kind: "context" } receipt
+                    ? JsonSerializer.Deserialize<MachiningContext>(receipt.Message.Payload, MessageEnvelope.Json)
+                    : journal.Context(adjustment.MachineId, adjustment.DriverSessionId, adjustment.OccurredAtUtc, adjustment.ContextId);
+                if (context is null || SimulationData.Reading(adjustment, context) is not { } reading)
+                    return new(503, "The simulation context is not available yet; retry this event.");
+                messages = [envelope, MessageEnvelope.Create(reading, "service-simulation")];
+            }
+            var result = (await inbox.AcceptManyAsync(messages, token))[0];
+            if (result.State == "blocked") return new(409, "This message is blocked by an SQL identity conflict.");
+            return new(result.State == "stored" ? 200 : 202, Receipt: new(result.Message.MessageId, result.State, result.Duplicate, result.Message.ReceivedAtUtc));
+        }
+        catch (IdentityConflictException) { return new(409, "The message identifier or source sequence has already been used with different content."); }
+        catch (InboxFullException) { return new(503, "The local inbox is full. Retain this message and retry later."); }
+        catch (Exception error) when (error is SqliteException or IOException or UnauthorizedAccessException)
+        { return new(503, "Durable local storage is unavailable. Retain this message and retry later."); }
+    }
+}

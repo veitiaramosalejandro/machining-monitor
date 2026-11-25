@@ -10,6 +10,7 @@ public static class SimulatedContext
     {
         ContextId = context, MachineId = machine, DriverSessionId = session, Sequence = 1,
         OccurredAtUtc = at, ExecutionId = execution, ProgramName = program,
-        MachineName = string.IsNullOrWhiteSpace(machineName) ? null : machineName, Simulation = 1
+        MachineName = string.IsNullOrWhiteSpace(machineName) ? null : machineName, Simulation = 1,
+        SpindleOverridePercent = 100, FeedOverridePercent = 100
     };
 }
