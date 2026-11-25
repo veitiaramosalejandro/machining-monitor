@@ -56,7 +56,9 @@ internal sealed class TlsSession : IAsyncDisposable
             await stream.AuthenticateAsClientAsync(tls, timeout.Token).ConfigureAwait(false);
             var key = await options.ApiKeyProvider(timeout.Token).ConfigureAwait(false);
             if (key is null || key.Length is < 32 or > 1024 || key.Any(char.IsWhiteSpace)) throw new DriverServiceException(401, Guid.Empty);
-            var hello = SocketMessage.Create("hello", Guid.NewGuid(), new { apiKey = key, machineId = options.MachineId });
+            var hello = SocketMessage.Create("hello", Guid.NewGuid(), options.ReceiveCurrentContext
+                ? (object)new { apiKey = key, machineId = options.MachineId, receiveContexts = true }
+                : new { apiKey = key, machineId = options.MachineId });
             await SocketProtocol.WriteAsync(stream, hello, timeout.Token).ConfigureAwait(false);
             var welcome = await SocketProtocol.ReadAsync(stream, timeout.Token).ConfigureAwait(false);
             if (welcome.RequestId != hello.RequestId) throw new DriverProtocolException("The authentication response has an unexpected request ID.");
@@ -161,6 +163,7 @@ internal sealed class TlsSession : IAsyncDisposable
                 timeout.CancelAfter(TimeSpan.FromSeconds(45));
                 var message = await SocketProtocol.ReadAsync(stream, timeout.Token).ConfigureAwait(false);
                 if (pending.TryGetValue(message.RequestId, out var completion)) completion.TrySetResult(message);
+                else if (message.Type == "ping") await WriteAsync(SocketMessage.Create("pong", message.RequestId, new { atUtc = DateTimeOffset.UtcNow }), timeout.Token).ConfigureAwait(false);
                 else if (message.Type == "heartbeat") await WriteAsync(SocketMessage.Create("ping", Guid.NewGuid(), new { }), timeout.Token).ConfigureAwait(false);
                 else if (message.Type is "notification" or "data")
                 {

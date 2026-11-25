@@ -1,0 +1,81 @@
+Instalação do Machining Monitor
+
+1 Instalar o certificado
+
+No novo PC, abra o Windows PowerShell de 64 bits como administrador. Os comandos seguintes usam a pasta de instalação C:\MachiningMonitor\Service. Execute os scripts a partir da respetiva subpasta scripts.
+
+Set-Location 'C:\MachiningMonitor\Service\scripts'
+.\New-MachiningMonitorCertificate.ps1 -DnsName @($env:COMPUTERNAME)
+
+O script cria o certificado HTTPS neste PC, instala a confiança local e guarda o certificado público e o manifesto em C:\MachiningMonitor\Certificate. A chave privada permanece no repositório de certificados do Windows deste PC.
+
+Use o nome do PC para abrir a página. Se pretender usar também um nome DNS alternativo, inclua-o ao criar o certificado, por exemplo -DnsName @($env:COMPUTERNAME, 'monitor.empresa.local'). Não indique um endereço IP, URL ou porta em DnsName.
+
+2 Instalar e iniciar o serviço
+
+Escolha uma conta Windows existente, com palavra-passe, para executar o serviço. No pedido de credenciais, indique DOMÍNIO\utilizador ou .\utilizador para uma conta local. Esta conta é independente do utilizador da página de configuração e dos utilizadores das câmaras.
+
+$credencial = Get-Credential
+.\Install-MachiningMonitorHttpsService.ps1 `
+    -ServiceCredential $credencial -InitialSetup -Start
+
+InitialSetup prepara uma instalação sem máquinas. O instalador cria os dados locais em C:\ProgramData\MachiningMonitor, configura HTTPS na porta 7243, as permissões, a firewall e o arranque automático do serviço. A pasta inicial das gravações é C:\MachiningMonitor\Recordings.
+
+Não é necessário copiar ProgramData do outro PC nem indicar um MachineId nesta fase. O instalador não cria um backup automático.
+
+Get-Service MachiningMonitor
+
+Confirme que o estado apresentado é Running antes de continuar.
+
+3 Entrar com a chave inicial
+
+A preparação inicial gera uma chave de acesso própria deste PC. No PowerShell aberto como administrador, consulte o ficheiro:
+
+Get-Content -LiteralPath `
+    'C:\ProgramData\MachiningMonitor\initial-access-key.txt' 
+
+Abra no navegador o endereço seguinte, substituindo NOME-DO-PC pelo nome usado no certificado:
+
+https://NOME-DO-PC:7243/settings
+
+No primeiro acesso, introduza a chave em Chave de acesso e clique em Ligar. Se estiver visível o formulário de utilizador e palavra-passe, escolha Entrar com chave de acesso.
+
+Em Acesso à configuração do serviço, indique o utilizador que pretende usar na página, preencha a nova palavra-passe e a confirmação e clique em Guardar acesso. A palavra-passe deve ter pelo menos oito caracteres. Se a página pedir nova autenticação, entre com estas credenciais.
+
+Conserve a chave inicial num local reservado: permite recuperar o acesso e redefinir o utilizador e a palavra-passe. Esta chave não é a chave do Driver da máquina.
+
+4 Importar a configuração da máquina
+
+Com a instalação ainda sem máquinas, clique em Importar configuração e selecione o ficheiro JSON exportado para essa máquina no PC de origem. Reveja o nome, o MachineId, as fontes e a pasta de gravações apresentados e confirme a importação.
+
+A máquina é criada com o MachineId do ficheiro. Para a mesma máquina CNC, mantenha o identificador do recurso usado no sistema. A importação gera uma nova chave local do Driver e deixa a gravação desativada para revisão.
+
+Copie a chave do Driver apresentada para a configuração do Driver no novo destino. Pode voltar a consultá-la em Chave do Driver. A chave do PC de origem não é reutilizada.
+
+Se já existirem outras máquinas e pretender criar mais uma, use Adicionar máquina e depois Carregar configuração existente. Confirme o nome e o MachineId antes de clicar em Criar máquina. Importar configuração com uma máquina selecionada substitui as definições dessa máquina, conservando o seu nome.
+
+5 Rever as fontes e a pasta de gravações
+
+Na máquina importada, confirme a pasta de gravações no servidor. O caminho tem de existir ou poder ser criado no novo PC, e a conta Windows do serviço tem de ter permissão de escrita. O instalador atribui acesso à pasta inicial C:\MachiningMonitor\Recordings; se escolher outra, atribua também essa permissão à conta do serviço.
+
+Reveja os endereços e os utilizadores das câmaras e das fontes de áudio RTSP. Introduza novamente as palavras-passe: não são transportadas no ficheiro exportado. Para editar uma palavra-passe, clique no campo ou use o teclado. Guardada indica que o serviço já conserva uma palavra-passe; não é necessário reintroduzi-la em cada acesso.
+
+Se usar áudio local, selecione um dispositivo detetado no novo PC. Confirme também as câmaras selecionadas, a ordem, os desfasamentos, o modo de gravação e as opções para falha das fontes.
+
+Clique em Verificar disponibilidade. Corrija as fontes indisponíveis antes de ativar a gravação. Ative Ativar nesta máquina e clique em Guardar configuração. As definições são usadas na próxima execução.
+
+6 Configurar o Driver e testar
+
+No Driver, configure o endereço HTTPS deste serviço, o MachineId da máquina e a nova chave do Driver. A chave inicial de acesso à página não deve ser colocada no Driver.
+
+Se o Driver ou o navegador estiver noutro PC, esse PC tem de confiar no certificado público do serviço e usar um nome incluído no certificado. O script Trust-MachiningMonitorCertificate.ps1 permite instalar essa confiança, após confirmar a impressão digital no servidor.
+
+Inicie e termine uma execução de teste pelo Driver. Na página de configuração, confirme que a execução aparece na máquina correta e termina no estado esperado. Verifique os ficheiros na pasta de gravações e confirme que contêm o vídeo e o áudio pretendidos.
+
+7 Confirmar o funcionamento
+
+Get-Service MachiningMonitor
+
+O serviço deve permanecer em Running. Se o arranque falhar, consulte os logs em C:\ProgramData\MachiningMonitor\logs e confirme a conta Windows, as permissões e o certificado. Não execute a consola e o serviço em simultâneo com os mesmos dados.
+
+Para cada máquina adicional, repita a criação ou importação da configuração, a revisão das fontes e o teste do Driver. As máquinas do mesmo serviço devem ter MachineIds distintos.

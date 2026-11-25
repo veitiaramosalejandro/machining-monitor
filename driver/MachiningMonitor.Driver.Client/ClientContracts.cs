@@ -13,6 +13,8 @@ public sealed class DriverClientOptions
     public required Guid MachineId { get; init; }
     public required string QueueDirectory { get; init; }
     public required Func<CancellationToken, ValueTask<string>> ApiKeyProvider { get; init; }
+    /// <summary>Opts in to current machine-context snapshots on this connection.</summary>
+    public bool ReceiveCurrentContext { get; init; }
     public string? TrustedCaCertificatePath { get; init; }
     public X509RevocationMode RevocationMode { get; init; } = X509RevocationMode.Online;
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(10);

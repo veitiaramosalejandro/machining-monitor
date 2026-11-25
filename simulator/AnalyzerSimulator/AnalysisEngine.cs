@@ -177,7 +177,7 @@ public sealed class AnalysisEngine : IAsyncDisposable
             {
                 entry.Sequence = data.Sequence; entry.LastData = payload;
             }
-            report("Contexto recebido | origem " + entry.Start.Origin);
+            report(entry.PreviousContext is null ? "Contexto inicial recebido" : "Contexto recebido | origem " + entry.Start.Origin);
             foreach (var line in ContextDiagnostics.Changes(entry.PreviousContext, context)) report("    " + line.Replace(Environment.NewLine, Environment.NewLine + "    "));
             entry.PreviousContext = context;
             Contact(entry);

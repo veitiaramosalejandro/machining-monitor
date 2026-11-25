@@ -126,7 +126,7 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
         var item = JsonSerializer.Deserialize<MachiningEvent>(message.Payload, MessageEnvelope.Json)!;
         if (item.Occurrence == EventOccurrence.ExecutionStarted)
             journal.SaveContext(ContextProjection.Initial(item));
-        else if (journal.Context(item.MachineId, item.DriverSessionId, item.OccurredAtUtc) is { } previous &&
+        else if ((item.Occurrence == EventOccurrence.QualityClassificationChanged ? journal.LatestContext(item.MachineId, item.OccurredAtUtc, item.ExecutionId) : journal.Context(item.MachineId, item.DriverSessionId, item.OccurredAtUtc)) is { } previous &&
             ContextProjection.Advance(previous, item) is { } updated)
             journal.SaveContext(updated);
         var executionId = item.ExecutionId ?? (active.TryGetValue(item.MachineId, out var currentCapture) && item.DriverSessionId == currentCapture.Execution.DriverSessionId ? currentCapture.Execution.ExecutionId : null);

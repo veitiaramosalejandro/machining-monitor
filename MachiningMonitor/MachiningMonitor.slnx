@@ -1,0 +1,25 @@
+<Solution>
+  <Project Path="MachiningMonitor.RecordingManager/MachiningMonitor.RecordingManager.csproj" />
+  <Project Path="MachiningMonitor.Core/MachiningMonitor.Core.csproj" />
+  <Folder Name="/tests/">
+    <Project Path="tests/AnalysisFlow.Checks/AnalysisFlow.Checks.csproj" />
+    <Project Path="tests/AnalyzerCertificate.Checks/AnalyzerCertificate.Checks.csproj" />
+    <Project Path="tests/AnalyzerLifecycleDisplay.Checks/AnalyzerLifecycleDisplay.Checks.csproj" />
+    <Project Path="tests/AnalyzerTools.Checks/AnalyzerTools.Checks.csproj" />
+    <Project Path="tests/AudioContinuity.Checks/AudioContinuity.Checks.csproj" />
+    <Project Path="tests/ContextFlow.Checks/ContextFlow.Checks.csproj" />
+    <Project Path="tests/FileLogging.Checks/FileLogging.Checks.csproj" />
+    <Project Path="tests/MachineIdentity.Checks/MachineIdentity.Checks.csproj" />
+    <Project Path="tests/MachiningMonitor.Checks/MachiningMonitor.Checks.csproj" />
+    <Project Path="tests/RecordingManager.AnalysisChecks/RecordingManager.AnalysisChecks.csproj" />
+    <Project Path="tests/RecordingManager.CoreChecks/RecordingManager.CoreChecks.csproj" />
+    <Project Path="tests/RecordingManager.DocumentationChecks/RecordingManager.DocumentationChecks.csproj" />
+    <Project Path="tests/SourceAvailability.Checks/SourceAvailability.Checks.csproj" />
+  </Folder>
+  <Project Path="contracts/MachiningMonitor.Contracts/MachiningMonitor.Contracts.csproj" />
+  <Project Path="service/MachiningMonitor.Service/MachiningMonitor.Service.csproj" />
+  <Project Path="simulator/DriverSimulator/DriverSimulator.csproj" />
+  <Project Path="simulator/AnalyzerSimulator/AnalyzerSimulator.csproj" />
+  <Project Path="driver/MachiningMonitor.Driver.Client/MachiningMonitor.Driver.Client.csproj" />
+  <Project Path="examples/CompleteDriverUsage/CompleteDriverUsage.csproj" />
+</Solution>

@@ -18,6 +18,20 @@ public sealed class IngestionService(LocalInbox inbox, RecordingJournal journal)
     /// <summary>Applies the same permissions and duplicate detection even when a retry changes transport.</summary>
     public async Task<IngestionResult> ReceiveAsync(object contract, ApiClient client, CancellationToken token)
     {
+        if (client.DeviceRole == "Quality" && contract is not MachiningEvent { Occurrence: EventOccurrence.QualityClassificationChanged })
+            return new(403, "The classification device can send only quality classification events.");
+        if (client.DeviceRole != "Quality" && !client.CanConfigureRecording && contract is MachiningEvent { Occurrence: EventOccurrence.QualityClassificationChanged })
+            return new(403, "Quality classification requires the classification device key.");
+        if (client.DeviceRole == "Quality" && contract is MachiningEvent quality)
+        {
+            if (!ApiSecurity.CanAccess(client, quality.MachineId)) return new(403, "This device is not authorized for the requested machine.");
+            if (quality.Simulation != 0) return new(400, "Classification devices must send real classification values.");
+            var current = journal.LatestContext(quality.MachineId, DateTimeOffset.UtcNow);
+            // Retries retain their immutable payload and can be acknowledged after execution completion.
+            if (inbox.Find(quality.EventId) is null && (current is null || current.ExecutionId != quality.ExecutionId ||
+                journal.Find(quality.MachineId, quality.ExecutionId ?? "")?.DriverEndedAtUtc is not null))
+                return new(409, "There is no matching active execution for this quality event.");
+        }
         var errors = ContractValidator.Validate(contract);
         if (errors.Count > 0) return new(400, "Invalid contract.", Errors: errors);
         var envelope = MessageEnvelope.Create(contract, client.Name);

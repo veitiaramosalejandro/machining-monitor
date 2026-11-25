@@ -275,6 +275,15 @@ public sealed class RecordingJournal
     }
 
     /// <summary>Finds the explicit or most recent eligible context for the machine, Driver session and event instant.</summary>
+    public MachiningContext? LatestContext(Guid machine, DateTimeOffset at, string? execution = null)
+    {
+        using var c = Open(); using var q = c.CreateCommand();
+        q.CommandText = "SELECT Payload FROM Contexts WHERE Machine=$m AND At <= $at" + (execution is null ? "" : " AND json_extract(Payload, '$.executionId')=$e") + " ORDER BY At DESC, Sequence DESC LIMIT 1";
+        q.Parameters.AddWithValue("$m", machine.ToString("D")); q.Parameters.AddWithValue("$at", at.ToString("O"));
+        if (execution is not null) q.Parameters.AddWithValue("$e", execution);
+        return q.ExecuteScalar() is string payload ? JsonSerializer.Deserialize<MachiningContext>(payload, Persistence.MessageEnvelope.Json) : null;
+    }
+
     public MachiningContext? Context(Guid machine, Guid session, DateTimeOffset at, Guid? id = null)
     {
         using var c = Open();

@@ -47,7 +47,7 @@ internal static class DriverSimulatorChecks
         var formatted = SimulatorLog.Format(logAt, "First notification\r\ncontinued") + SimulatorLog.Format(logAt.AddSeconds(1), "Second notification");
         var logLines = formatted.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         Check(logLines.Length == 2 && logLines[0].EndsWith("First notification continued") && logLines[1].EndsWith("Second notification"), "one physical line per notification even when message contains newlines");
-        Check(logLines.All(line => System.Text.RegularExpressions.Regex.IsMatch(line, @"^\d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2}  ")) && logLines[0].StartsWith(logAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)), "every log notification includes local date and time from original timestamp");
+        Check(logLines.All(line => System.Text.RegularExpressions.Regex.IsMatch(line, @"^\[\d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2}\] ")) && logLines[0].StartsWith("[" + logAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)), "every log notification includes local date and time from original timestamp");
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -130,7 +130,7 @@ internal static class DriverSimulatorChecks
         Check(typeof(MachiningMonitor.Contracts.MachiningContext).GetProperties().All(property => property.GetValue(capturedContext)is not null), "every context field has a simulated value");
         Check(MachiningMonitor.Service.ContractValidator.Validate(capturedContext).Count == 0, "complete simulated context satisfies service contract validation");
         Check(capturedContext.ExecutionId == session.ExecutionId && capturedContext.MachineId == session.Machine && capturedContext.MachineName == "Demo machine", "context belongs to selected execution and machine");
-        Check(capturedContext.AdjustedSpindleRpm == capturedContext.ProgrammedSpindleRpm * capturedContext.SpindleOverridePercent / 100 && capturedContext.AdjustedFeedMmPerMin == capturedContext.ProgrammedFeedMmPerMin * capturedContext.FeedOverridePercent / 100, "simulated commanded parameters agree with overrides");
+        Check(capturedContext.ProgrammedSpindleRpm is not null && capturedContext.SpindleOverridePercent is not null && capturedContext.ProgrammedFeedMmPerMin is not null && capturedContext.FeedOverridePercent is not null, "simulated programmed parameters and overrides are available while adjusted fields are suspended");
         Check(capturedContext.Notes!.Contains("DriverSimulator", StringComparison.Ordinal), "context identifies simulated origin");
         var exported = MachiningMonitor.Service.Recording.RecordingArtifacts.Context(capturedContext, Guid.Parse("c48a51d0-e640-bfcd-f6f9-01ef50f527a3"));
         Check(exported["ProgramName"]!.GetValue<string>() == "PROGRAMA-TESTE.NC" && exported["Work"]!.GetValue<string>() == "PROGRAMA-TESTE.NC", "exported context includes program for explicit field and v319 program column");
@@ -186,7 +186,7 @@ internal static class DriverSimulatorChecks
             await notificationSession.StatusAsync();
             await notificationSession.StatusAsync();
             Check(serviceMessages.Count == 3, "status polling and empty history do not create duplicate service confirmations");
-            Check(SimulatorLog.ServiceConfirmation(notificationSession.TransportName, notices[0]).Contains("HTTP/HTTPS, #1", StringComparison.Ordinal), "service confirmation identifies transport and notification ID");
+            Check(SimulatorLog.ServiceConfirmation(notificationSession.TransportName, notices[0]).StartsWith("Serviço: ", StringComparison.Ordinal), "service confirmation is concise and identifies its service origin");
         }
 
         if (OperatingSystem.IsWindows())

@@ -9,6 +9,7 @@
     <None Update="appsettings.example.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Remove="Tools/FFmpeg/**/*" />
     <Content Include="Tools/FFmpeg/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <ProjectReference Include="../../MachiningMonitor.Core/MachiningMonitor.Core.csproj" />
     <ProjectReference Include="../../contracts/MachiningMonitor.Contracts/MachiningMonitor.Contracts.csproj" />
   </ItemGroup>
 </Project>

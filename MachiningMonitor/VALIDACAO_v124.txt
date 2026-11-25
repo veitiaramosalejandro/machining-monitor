@@ -1,0 +1,7 @@
+﻿Validacao v124
+
+Compilacao da solucao completa: zero erros e zero avisos.
+AnalysisFlow.Checks: 91 verificacoes passaram com HTTPS/TLS real entre o endpoint de reproducao, Servico e peer Analyzer; teste do motor Analyzer incluido.
+Confirmados: contexto de reproducao sem eventos nem invólucros; eventos do Driver aplicados antes do envio de contextos; apenas contexto inicial e atualizado transmitidos; fim termina a sessao; consola indica cada contexto aceite; Analyzer rejeita dados do tipo event; reconexao, ordenacao, repeticoes, cancelamento e modos de analise independentes.
+Verificacao automatica: todos os sumarios XML C# sao precedidos de linha em branco.
+PowerShell: nenhuma alteracao nesta atualizacao; usar a v363 corrigida anteriormente.

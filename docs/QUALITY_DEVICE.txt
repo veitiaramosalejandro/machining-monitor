@@ -1,0 +1,21 @@
+DISPOSITIVO DE CLASSIFICAÇÃO — BASE SOLUÇÃO v144 / POWERSHELL v369
+
+QualityDeviceSimulator: simulador Windows Forms, ligação automática ao serviço por TCP/TLS na mesma porta do Driver (7443 por omissão). Introduzir endereço, MachineId, nome da máquina e chave do dispositivo. As preferências e a chave protegida são independentes das do DriverSimulator.
+
+Na configuração do serviço, aba Identificação da máquina e chaves, obter a Chave do dispositivo de classificação. As máquinas já geridas pela página recebem uma chave independente na atualização; máquinas novas recebem as duas chaves. Para máquinas definidas apenas em Security:Clients, adicionar um cliente separado com DeviceRole=Quality e a mesma MachineIds, com chave SHA-256 própria; a página não recupera chaves externas.
+
+Os botões Verificar ligação ao Driver / ao dispositivo exigem uma resposta ping/pong pela ligação autenticada, sem iniciar uma execução. Necessitam de atualizar também o DriverSimulator / SDK para responderem a este pedido.
+
+Iniciar o programa no DriverSimulator. No novo simulador escolher a classificação e Enviar evento. A única ocorrência autorizada com a chave Quality é QualityClassificationChanged; contextos e outros eventos são rejeitados. O Driver deixou de disponibilizar e de poder enviar classificações. Os nomes apresentados nas duas janelas usam Evento.
+
+O dispositivo possui sessão e sequência próprias. O serviço aplica a classificação ao contexto da mesma máquina e execução, preserva a sessão do Driver e os restantes campos, e mantém o evento no histórico da gravação. O dispositivo recebe o mesmo envelope analysis.data enviado ao Analyzer, incluindo o contexto completo. Recebe ainda o contexto de produção ao ligar e quando muda, mesmo com análise desativada; o log apresenta apenas «Contexto inicial recebido» no primeiro contexto de cada execução; nos seguintes, apresenta todos os campos de maquinagem alterados, com o valor anterior e o novo. Estados, atividades e restantes enums usam número e nome (por exemplo 2 (Running)). Metadados de transporte não geram linhas de alteração. Contextos de reprodução recebidos não substituem a execução de produção usada para classificar.
+
+A fila local é persistente: um tempo de espera não elimina o evento. A confirmação indica aceitação durável pelo serviço. O envio de contextos ao dispositivo é em direto; após reconexão recebe o contexto atual, sem reproduzir todos os contextos intermédios.
+
+Não altera a porta do serviço, a base de dados SQL nem o PowerShell v369. Não é necessário atualizar gravações existentes.
+
+Verificações: QualityDevice.Checks testa serviço, SDK, ClassificationSession e Analyzer TLS de teste. As gravações multimédia estão desativadas no teste; não são necessários CNC, câmaras, áudio real ou SQL Server.
+
+O DriverSimulator permite introduzir valores por tipo de evento: estados e atividades em listas, números com unidades para ajustes/medições e campos selecionados para alterações de contexto/ferramenta. Apenas os campos marcados são enviados; os restantes são preservados. Os eventos de início/fim e alarme não pedem um valor manual. O ajuste de avanço/rotação aceita entre 0 e 150%.
+
+Os recibos do Driver indicam o nome do evento efetivamente enviado e o seu Value, sem IDs. Estados e atividades incluem número e nome do enum. O valor inicial completo é identificado como «contexto inicial», sem expor IDs. O Analyzer indica «Contexto inicial recebido» e conserva a lista de campos iniciais e a política anterior de apresentação das diferenças.
