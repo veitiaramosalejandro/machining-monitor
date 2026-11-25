@@ -1,10 +1,10 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
 namespace MachiningMonitor.Contracts;
 
-/// <summary>Creates ordered, retry-stable state and activity events for execution boundaries.</summary>
+/// <summary>Creates stable atomic boundary status events alongside complete lifecycle contexts; redundant values do not generate another context.</summary>
 public static class LifecycleEvents
 {
 

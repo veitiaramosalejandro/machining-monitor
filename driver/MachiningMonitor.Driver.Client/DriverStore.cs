@@ -1,4 +1,4 @@
-// Module: DriverStore.cs
+﻿// Module: DriverStore.cs
 // Commits immutable outgoing contracts, service receipts, notification cursors, and unread confirmations to SQLite.
 using System.Text.Json;
 using MachiningMonitor.Contracts;
@@ -47,6 +47,7 @@ internal sealed class DriverStore : IDisposable
                       Execution TEXT NOT NULL, Id INTEGER NOT NULL, Payload TEXT NOT NULL, PRIMARY KEY(Execution,Id));
                     CREATE TABLE IF NOT EXISTS RecordingOperations(
                       Execution TEXT PRIMARY KEY, ContextPayload TEXT NOT NULL, StartId TEXT NOT NULL, EndId TEXT, EndOccurrence TEXT);
+                    CREATE TABLE IF NOT EXISTS CurrentContexts(Session TEXT NOT NULL, Execution TEXT NOT NULL, Payload TEXT NOT NULL, PRIMARY KEY(Session,Execution));
                     CREATE TABLE IF NOT EXISTS SourceSequences(Session TEXT PRIMARY KEY, Value INTEGER NOT NULL);
                     INSERT INTO SourceSequences SELECT Session,MAX(Sequence) FROM Outbox GROUP BY Session
                       ON CONFLICT(Session) DO UPDATE SET Value=MAX(Value,excluded.Value);
@@ -99,6 +100,21 @@ internal sealed class DriverStore : IDisposable
     /// <summary>Inserts within the caller's transaction so compound recording operations cannot be partially committed.</summary>
     private Guid EnqueueCore(SqliteConnection connection, SqliteTransaction transaction, object contract)
     {
+        if (contract is MachiningEvent boundary && boundary.Occurrence is EventOccurrence.ExecutionStarted or EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted)
+        {
+            // Normalize a private copy; caller mutations cannot change queued/retried payloads.
+            boundary = JsonSerializer.Deserialize<MachiningEvent>(JsonSerializer.Serialize(boundary, MachiningContractJson.Options), MachiningContractJson.Options)!;
+            if (boundary.Occurrence == EventOccurrence.ExecutionStarted &&
+                boundary.Value is { ValueKind: JsonValueKind.Object } value && value.TryGetProperty("contextId", out _))
+            {
+                var snapshot=value.Deserialize<MachiningContext>(MachiningContractJson.Options)!;
+                boundary.ContextId ??= snapshot.ContextId;
+                boundary.Value=JsonSerializer.SerializeToElement(LifecycleContexts.ForEvent(snapshot,boundary),MachiningContractJson.Options);
+            }
+            else if (boundary.Occurrence is EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted)
+                boundary.Value=null;
+            contract = boundary;
+        }
         var kind = contract switch { MachiningContext => "context", MachiningEvent => "event", _ => throw new ArgumentException("Only contexts and events can be queued.", nameof(contract)) };
         // Extract metadata from the serialized snapshot so later caller mutations cannot change a queued payload.
         var payload = JsonSerializer.Serialize(contract, contract.GetType(), MachiningContractJson.Options);
@@ -129,18 +145,63 @@ internal sealed class DriverStore : IDisposable
         insert.ExecuteNonQuery();
         insert.CommandText = "INSERT INTO SourceSequences VALUES($session,$sequence) ON CONFLICT(Session) DO UPDATE SET Value=MAX(Value,excluded.Value)";
         insert.ExecuteNonQuery();
-        if (contract is MachiningEvent { Occurrence: EventOccurrence.ExecutionStarted or EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted })
+        // Keep the latest context independently of receipt retention/purging.
+        MachiningContext? currentSnapshot = contract as MachiningContext;
+        if (contract is MachiningEvent queued && queued.ExecutionId is not null)
         {
-            var boundary = data.Deserialize<MachiningEvent>(MachiningContractJson.Options)!;
+            if (queued.Occurrence is EventOccurrence.ExecutionStarted or EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted &&
+                queued.Value is { ValueKind: JsonValueKind.Object } full && full.TryGetProperty("contextId", out _))
+                currentSnapshot = full.Deserialize<MachiningContext>(MachiningContractJson.Options);
+            else if (LatestContext(connection, transaction, queued.DriverSessionId, queued.ExecutionId) is { } previous)
+                currentSnapshot = MachiningMonitor.Core.MachiningContextReducer.Advance(previous, queued);
+        }
+        if (currentSnapshot?.ExecutionId is { } snapshotExecution)
+        {
+            using var save = connection.CreateCommand(); save.Transaction = transaction;
+            save.CommandText = "INSERT INTO CurrentContexts VALUES($session,$execution,$payload) ON CONFLICT(Session,Execution) DO UPDATE SET Payload=excluded.Payload";
+            save.Parameters.AddWithValue("$session", currentSnapshot.DriverSessionId.ToString("D"));
+            save.Parameters.AddWithValue("$execution", snapshotExecution);
+            save.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(currentSnapshot, MachiningContractJson.Options));
+            save.ExecuteNonQuery();
+        }
+        if (contract is MachiningEvent lifecycle && lifecycle.Occurrence is EventOccurrence.ExecutionStarted or EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted)
+        {
             var stateSequence = NextSequence(connection, transaction, session);
-            var activitySequence = checked(stateSequence + 1);
-            foreach (var status in LifecycleEvents.StatusChanges(boundary, stateSequence, activitySequence))
+            foreach (var status in LifecycleEvents.StatusChanges(lifecycle, stateSequence, checked(stateSequence + 1)))
                 EnqueueCore(connection, transaction, status);
         }
         return id;
     }
 
-    /// <summary>Queues a start with embedded context and both status events atomically; retries preserve identities.</summary>
+    private static MachiningContext? LatestContext(SqliteConnection connection, SqliteTransaction transaction, Guid session, string? execution)
+    {
+        using var saved = connection.CreateCommand(); saved.Transaction = transaction;
+        saved.CommandText = "SELECT Payload FROM CurrentContexts WHERE Session=$session AND Execution=$execution";
+        saved.Parameters.AddWithValue("$session", session.ToString("D")); saved.Parameters.AddWithValue("$execution", execution ?? "");
+        if (saved.ExecuteScalar() is string stored) return JsonSerializer.Deserialize<MachiningContext>(stored, MachiningContractJson.Options);
+        using var query = connection.CreateCommand(); query.Transaction = transaction;
+        query.CommandText = "SELECT Kind,Payload FROM Outbox WHERE Session=$session ORDER BY Sequence";
+        query.Parameters.AddWithValue("$session", session.ToString("D"));
+        MachiningContext? current = null;
+        using var rows = query.ExecuteReader();
+        while (rows.Read())
+        {
+            if (rows.GetString(0) == "context")
+            {
+                var context = JsonSerializer.Deserialize<MachiningContext>(rows.GetString(1), MachiningContractJson.Options)!;
+                if (context.ExecutionId == execution) current = context;
+                continue;
+            }
+            var item = JsonSerializer.Deserialize<MachiningEvent>(rows.GetString(1), MachiningContractJson.Options)!;
+            if (item.ExecutionId != execution) continue;
+            if (item.Occurrence == EventOccurrence.ExecutionStarted && item.Value is { ValueKind: JsonValueKind.Object } initial)
+                current = initial.Deserialize<MachiningContext>(MachiningContractJson.Options);
+            else if (current is not null) current = MachiningMonitor.Core.MachiningContextReducer.Advance(current, item) ?? current;
+        }
+        return current;
+    }
+
+    /// <summary>Atomically queues a start with complete context and two stable atomic status events.</summary>
     public RecordingStart StartRecording(MachiningContext context) => Access(connection =>
     {
         if (string.IsNullOrWhiteSpace(context.ExecutionId) || context.ExecutionId.Length > 256) throw new ArgumentException("A recording context requires an execution ID.");
@@ -156,6 +217,7 @@ internal sealed class DriverStore : IDisposable
         var firstSequence = NextSequence(connection, transaction, context.DriverSessionId);
         var initial = JsonSerializer.Deserialize<MachiningContext>(contextPayload, SocketProtocol.Json)!;
         initial.Sequence = firstSequence;
+        initial.MachineState = MachineState.Running; initial.MachineActivity = MachineActivity.Machining;
         var start = new MachiningEvent
         {
             SchemaVersion = 7,
@@ -172,7 +234,7 @@ internal sealed class DriverStore : IDisposable
         command.ExecuteNonQuery(); transaction.Commit(); return new RecordingStart(context.ExecutionId, context.ContextId, start.EventId);
     });
 
-    /// <summary>Queues an end or abort using the remembered context; completion and abort also queue both Idle status events.</summary>
+    /// <summary>Atomically queues an end/abort with null Value and two Idle status events.</summary>
     public Guid EndRecording(string execution, EventOccurrence occurrence, DateTimeOffset atUtc) => Access(connection =>
     {
         if (atUtc == default || atUtc.Offset != TimeSpan.Zero) throw new ArgumentException("Use the actual UTC time with zero offset.", nameof(atUtc));
@@ -196,7 +258,7 @@ internal sealed class DriverStore : IDisposable
             Sequence = NextSequence(connection, transaction, context.DriverSessionId), OccurredAtUtc = atUtc,
             ExecutionId = execution, ContextId = context.ContextId, Occurrence = occurrence,
             ProgramName = context.ProgramName, Simulation = context.Simulation,
-            Value = JsonSerializer.SerializeToElement(new { kind = "execution", state = occurrence == EventOccurrence.ExecutionAborted ? "aborted" : "completed" }), Notes = "Execution ended"
+            Value = null, Notes = "Execution ended"
         };
         EnqueueCore(connection, transaction, end);
         command.CommandText = "UPDATE RecordingOperations SET EndId=$id,EndOccurrence=$occurrence WHERE Execution=$execution";

@@ -1,14 +1,16 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Nodes;
 using MachiningMonitor.Contracts;
 using MachiningMonitor.Service.Persistence;
 
 namespace MachiningMonitor.Service.Recording;
+
+/// <summary>Exports recording metadata and event history from the Service journal.</summary>
 public static class RecordingArtifacts
 {
 
     /// <summary>Creates a public context snapshot that retains the permanent machine GUID and readable machine name.</summary>
-    public static JsonObject Context(MachiningContext? c, Guid machine, string machineName = "") => JsonSerializer.SerializeToNode(new { Simulation = c?.Simulation ?? 0, ProgramName = c?.ProgramName ?? "", ProgramPath = c?.ProgramPath ?? "", MachineId = machine, MachineName = c?.MachineName ?? machineName, Machine = c?.MachineName ?? (string.IsNullOrEmpty(machineName) ? machine.ToString("D") : machineName), Operator = c?.Operator ?? "", Work = c?.Work ?? "", Part = c?.Part ?? "", PartMaterial = c?.PartMaterial?.ToString() ?? "", PartMaterialDesignation = c?.PartMaterialDesignation, Operation = c?.Operation ?? "", Strategy = c?.Strategy?.ToString() ?? "", Tool = new { Tool = c?.Tool ?? "", Type = c?.ToolType?.ToString() ?? "", TypeDesignation = c?.ToolTypeDesignation, Material = c?.ToolMaterial?.ToString() ?? "", MaterialDesignation = c?.ToolMaterialDesignation, HeightMm = c?.ToolHeightMm, DiameterMm = c?.ToolDiameterMm, CornerRadiusMm = c?.ToolCornerRadiusMm, Flutes = c?.ToolTeethCount, RemainingUsePercent = c?.ToolRemainingUsePercent, UsageTimeAtProgramStartMinutes = c?.ToolUsageTimeAtProgramStartMinutes, UsageTimeMinutes = c?.ToolUsageTimeMinutes }, Parameters = new { StkXY = c?.StockXYMm, StkZ = c?.StockZMm, IncXY = c?.IncrementXYMm, IncZ = c?.IncrementZMm, SpindleSpeed = new { ProgrammedRpm = c?.ProgrammedSpindleRpm, AdjustmentPercent = c?.SpindleOverridePercent, AdjustedRpm = c?.AdjustedSpindleRpm }, FeedRate = new { ProgrammedMmPerMin = c?.ProgrammedFeedMmPerMin, AdjustmentPercent = c?.FeedOverridePercent, AdjustedMmPerMin = c?.AdjustedFeedMmPerMin } }, MachineState = c?.MachineState?.ToString(), MachineActivity = c?.MachineActivity?.ToString(), QualityClassification = c?.QualityClassification?.ToString(), ActualSpindleRpm = c?.ActualSpindleRpm, ActualFeedMmPerMin = c?.ActualFeedMmPerMin, SPowerPercent = c?.SPowerPercent, WPowerPercent = c?.WPowerPercent, Notes = c?.Notes ?? "" })!.AsObject();
+    public static JsonObject Context(MachiningContext? c, Guid machine, string machineName = "") => RecordingContextAdapter.ToLegacy(c, machine, machineName);
 
     /// <summary>Exports capture metadata, context and event history into the execution&apos;s existing recording folder.</summary>
     public static void Write(ExecutionRecording e, MachineRecordingConfiguration config, RecordingJournal journal)
@@ -38,6 +40,7 @@ public static class RecordingArtifacts
         var state = "machining";
         var parameters = Context(initial, e.MachineId, e.MachineName)["Parameters"]!.DeepClone();
         var annotations = new List<object>();
+        var projectedContext = initial;
         foreach (var message in messages)
         {
             var relative = (message.OccurredAtUtc - start).TotalSeconds;
@@ -52,8 +55,9 @@ public static class RecordingArtifacts
             var initialStart = item.Occurrence == EventOccurrence.ExecutionStarted && item.EventId == e.StartEventId;
             if (item.Occurrence == EventOccurrence.ExecutionStarted && !initialStart)
                 continue;
-            // Simulated status changes share the original start instant, before the first media sample.
-            var initialStatus = item.Simulation == 1 && item.OccurredAtUtc == e.DriverStartedAtUtc &&
+            // Lifecycle status events share the start instant and may precede media capture.
+            // They carry definite values (Simulation = 0), including when sent by the simulator.
+            var initialStatus = item.DriverSessionId == e.DriverSessionId && item.OccurredAtUtc == e.DriverStartedAtUtc &&
                 item.Occurrence is EventOccurrence.MachineStateChanged or EventOccurrence.MachineActivityChanged;
             if (initialStart || initialStatus)
                 seconds = 0;
@@ -75,8 +79,20 @@ public static class RecordingArtifacts
             }
             string? Text(string name) => item.Value is { } value && value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() : null;
             string? ScalarText() => item.Value is { } scalar && scalar.ValueKind == JsonValueKind.String ? scalar.GetString() : null;
-            var atomicState = item.Occurrence == EventOccurrence.MachineStateChanged ? (ContextProjection.TryEnum<MachineState>(item.Value, out var parsedState) ? parsedState.ToString() : ScalarText()) : Text("state");
-            var atomicClassification = Number("classification");
+            if (projectedContext is not null && !initialStart)
+            {
+                // Rebuild this recording from its actual events, including Service-generated readings.
+                var projectionEvent = JsonSerializer.Deserialize<MachiningEvent>(JsonSerializer.Serialize(item, MachiningContractJson.Options), MachiningContractJson.Options)!;
+                projectionEvent.DriverSessionId = e.DriverSessionId;
+                projectedContext = ContextProjection.Advance(projectedContext, projectionEvent) ?? projectedContext;
+            }
+            var boundaryContext = item.Occurrence is EventOccurrence.ExecutionStarted or EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted
+                && item.Value is { ValueKind: JsonValueKind.Object } boundaryValue && boundaryValue.TryGetProperty("contextId", out _)
+                ? projectedContext : null;
+            var atomicState = item.Occurrence == EventOccurrence.MachineStateChanged ? (ContextProjection.TryEnum<MachineState>(item.Value, out var parsedState) ? parsedState.ToString() : ScalarText()) : boundaryContext?.MachineState?.ToString() ?? Text("state");
+            double? atomicClassification = boundaryContext?.QualityClassification is { } boundaryQuality ? (int)boundaryQuality : Number("classification");
+            if (boundaryContext is not null)
+                parameters = Context(boundaryContext, e.MachineId, e.MachineName)["Parameters"]!.DeepClone();
             if (atomicClassification is null && item.Occurrence == EventOccurrence.QualityClassificationChanged &&
                 item.Value is { ValueKind: JsonValueKind.String } classificationValue &&
                 Enum.TryParse<QualityClassification>(classificationValue.GetString(), true, out var parsedClassification))
@@ -123,7 +139,7 @@ public static class RecordingArtifacts
                 feedChanges.Add("AdjustedMmPerMin");
             }
 
-            annotations.Add(new { id = item.EventId.ToString(), timestamp_seconds = seconds, quality, occurrence = item.Occurrence.ToString(), value = item.Value, observations = item.Notes ?? item.Occurrence.ToString(), observations_format = "manual", created_at_utc = message.ReceivedAtUtc, updated_at_utc = message.ReceivedAtUtc, machine_state = state, machine_state_label = state, event_changes = new { quality = atomicClassification is not null, machine_state = stateChanged }, parameters = parameters.DeepClone(), parameter_changes = new { SpindleSpeed = spindleChanges.ToArray(), FeedRate = feedChanges.ToArray() }, occurrences = Array.Empty<string>(), driver = item });
+            annotations.Add(new { id = item.EventId.ToString(), timestamp_seconds = seconds, quality, occurrence = item.Occurrence.ToString(), value = boundaryContext is null ? item.Value : JsonSerializer.SerializeToElement(boundaryContext, MachiningContractJson.Options), observations = item.Notes ?? item.Occurrence.ToString(), observations_format = "manual", created_at_utc = message.ReceivedAtUtc, updated_at_utc = message.ReceivedAtUtc, machine_state = state, machine_state_label = state, event_changes = new { quality = atomicClassification is not null, machine_state = stateChanged }, parameters = parameters.DeepClone(), parameter_changes = new { SpindleSpeed = spindleChanges.ToArray(), FeedRate = feedChanges.ToArray() }, occurrences = Array.Empty<string>(), driver = item });
         }
 
         Json(folder, "contexts.json", new { schema_version = 1, time_reference = "playback_seconds", contexts = contexts.Values.ToArray() });

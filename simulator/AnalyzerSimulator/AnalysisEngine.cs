@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using MachiningMonitor.Contracts;
 
 namespace AnalyzerSimulator;
@@ -120,6 +120,7 @@ public sealed class AnalysisEngine : IAsyncDisposable
     {
         public AudioSession Audio { get; } = audio;
         public AnalysisStart Start { get; } = start;
+        public bool ControlInterrupted { get; set; }
         public long Sequence { get; set; }
         public string? LastData { get; set; }
         public MachiningContext? PreviousContext { get; set; }
@@ -145,7 +146,7 @@ public sealed class AnalysisEngine : IAsyncDisposable
             if (active.TryGetValue(request.SessionId, out var old))
             {
                 if (old.Start != request) throw new ArgumentException("Session identity conflict.");
-                old.Lease = DateTimeOffset.UtcNow.AddSeconds(request.LeaseSeconds); selected = old.Audio;
+                Contact(old); selected = old.Audio;
             }
             else
             {
@@ -179,7 +180,7 @@ public sealed class AnalysisEngine : IAsyncDisposable
             report("Contexto recebido | origem " + entry.Start.Origin);
             foreach (var line in ContextDiagnostics.Changes(entry.PreviousContext, context)) report("    " + line.Replace(Environment.NewLine, Environment.NewLine + "    "));
             entry.PreviousContext = context;
-            entry.Lease = DateTimeOffset.UtcNow.AddSeconds(entry.Start.LeaseSeconds);
+            Contact(entry);
             return new(data.SessionId, entry.Audio.IsReceiving ? "dataAccepted" : "audioReconnecting");
         }
         finally { gate.Release(); }
@@ -187,7 +188,7 @@ public sealed class AnalysisEngine : IAsyncDisposable
     public async Task<AnalysisAccepted> HeartbeatAsync(Guid session)
     {
         await gate.WaitAsync();
-        try { if (!active.TryGetValue(session, out var entry)) throw new ArgumentException("Unknown session."); entry.Lease = DateTimeOffset.UtcNow.AddSeconds(entry.Start.LeaseSeconds); return new(session, entry.Audio.IsReceiving ? "alive" : "audioReconnecting"); }
+        try { if (!active.TryGetValue(session, out var entry)) throw new ArgumentException("Unknown session."); Contact(entry); return new(session, entry.Audio.IsReceiving ? "alive" : "audioReconnecting"); }
         finally { gate.Release(); }
     }
     public async Task<AnalysisAccepted> StopAsync(Guid session)
@@ -202,9 +203,41 @@ public sealed class AnalysisEngine : IAsyncDisposable
         if (ended.Count >= 10000) ended.Clear();
         if (remember) ended.Add(session);
     }
+    private void Contact(Entry entry)
+    {
+        entry.Lease = DateTimeOffset.UtcNow.AddSeconds(entry.Start.LeaseSeconds);
+        if (!entry.ControlInterrupted) return;
+        entry.ControlInterrupted = false;
+        report("Ligação de controlo restabelecida; sessão de maquinagem preservada.");
+    }
     private async Task Watch()
     {
-        try { while (true) { await Task.Delay(1000, lifetime.Token); await gate.WaitAsync(lifetime.Token); try { foreach (var id in active.Where(p => p.Value.Lease <= DateTimeOffset.UtcNow).Select(p => p.Key).ToArray()) await Stop(id, false); } finally { gate.Release(); } } }
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(1000, lifetime.Token);
+                await gate.WaitAsync(lifetime.Token);
+                try
+                {
+                    foreach (var (id, entry) in active.Where(p => p.Value.Lease <= DateTimeOffset.UtcNow).ToArray())
+                    {
+                        // A missing control connection says nothing about whether the machine
+                        // has finished. Keep its audio, context and sequence until explicit stop.
+                        if (entry.Start.Origin == "Driver")
+                        {
+                            if (!entry.ControlInterrupted)
+                            {
+                                entry.ControlInterrupted = true;
+                                report("Ligação de controlo interrompida; análise de maquinagem mantida em curso.");
+                            }
+                        }
+                        else await Stop(id, false); // Abandoned recording-manager sessions.
+                    }
+                }
+                finally { gate.Release(); }
+            }
+        }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
     }
     public async ValueTask DisposeAsync()

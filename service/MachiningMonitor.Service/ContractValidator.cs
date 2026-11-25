@@ -52,6 +52,22 @@ public static class ContractValidator
                 { Error("Value", "The initial context is invalid."); }
             }
         }
+        // Legacy completion markers remain valid; a new complete final snapshot must match its envelope.
+        if (item.Occurrence is EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted &&
+            item.Value is { ValueKind: JsonValueKind.Object } finalValue && finalValue.TryGetProperty("contextId", out _))
+        {
+            try
+            {
+                var final = finalValue.Deserialize<MachiningContext>(MachiningContractJson.Options);
+                if (final is null || final.MachineId != item.MachineId || final.DriverSessionId != item.DriverSessionId ||
+                    final.ExecutionId != item.ExecutionId || final.ContextId != item.ContextId || final.Sequence != item.Sequence ||
+                    final.OccurredAtUtc != item.OccurredAtUtc || final.Simulation != item.Simulation || Validate(final).Count != 0 ||
+                    final.MachineState != MachineState.Idle || final.MachineActivity != MachineActivity.Idle)
+                    Error("Value", "The final context must match the end event and contain both Idle values.");
+            }
+            catch (Exception error) when (error is JsonException or InvalidOperationException)
+            { Error("Value", "The final context is invalid."); }
+        }
         if (item.Occurrence is EventOccurrence.ContextChanged or EventOccurrence.ToolChange or EventOccurrence.ToolMeasurement &&
             item.Value is not { ValueKind: JsonValueKind.Object }) Error("Value", "This occurrence requires a context patch object.");
         else if (item.Occurrence is EventOccurrence.ContextChanged or EventOccurrence.ToolChange or EventOccurrence.ToolMeasurement &&

@@ -49,6 +49,8 @@ public static class SimulatorLog
         if (string.IsNullOrWhiteSpace(detail))
             return description + ".";
         var text = detail.Trim();
+        if (state == "disabled" && text.StartsWith("Gravação automática desativada para esta máquina.", StringComparison.OrdinalIgnoreCase))
+            return text;
         if (text.Equals(description, StringComparison.OrdinalIgnoreCase))
             return text + ".";
         if (text.StartsWith(description + ".", StringComparison.OrdinalIgnoreCase) || text.StartsWith(description + " ", StringComparison.OrdinalIgnoreCase) || text.StartsWith("A gravação foi interrompida.", StringComparison.OrdinalIgnoreCase) || text.StartsWith("A gravação falhou", StringComparison.OrdinalIgnoreCase))

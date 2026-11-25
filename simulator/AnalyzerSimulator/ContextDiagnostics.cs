@@ -22,6 +22,9 @@ public static class ContextDiagnostics
         nameof(MachiningContext.Sequence),
         nameof(MachiningContext.OccurredAtUtc),
         nameof(MachiningContext.ExecutionId),
+        // These values remain in the analysis context but are hidden from console diagnostics.
+        nameof(MachiningContext.AdjustedSpindleRpm),
+        nameof(MachiningContext.AdjustedFeedMmPerMin),
     ];
     private static readonly HashSet<string> InitialFields =
     [
@@ -52,6 +55,8 @@ public static class ContextDiagnostics
         nameof(MachiningContext.IncrementZMm),
         nameof(MachiningContext.ProgrammedSpindleRpm),
         nameof(MachiningContext.ProgrammedFeedMmPerMin),
+        nameof(MachiningContext.MachineState),
+        nameof(MachiningContext.MachineActivity),
         nameof(MachiningContext.Notes),
     ];
 
