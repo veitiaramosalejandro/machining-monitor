@@ -1,0 +1,144 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+using MachiningMonitor.Contracts;
+using MachiningMonitor.Driver.Client;
+using MachiningMonitor.Service;
+using MachiningMonitor.Service.Persistence;
+using MachiningMonitor.Service.Recording;
+using Microsoft.AspNetCore.DataProtection;
+using QualityDeviceSimulator;
+
+var root=Path.Combine(Path.GetTempPath(),"quality-device-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
+Environment.SetEnvironmentVariable("MACHININGMONITOR_HOME",root);
+Environment.SetEnvironmentVariable("QUALITYDEVICESIMULATOR_QUEUE_HOME",Path.Combine(root,"quality-queue"));
+int checks=0;
+void Check(bool value,string message){if(!value)throw new Exception(message);checks++;Console.WriteLine("PASS "+message);}
+async Task Until(Func<bool> ready,string label){using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));try{while(!ready())await Task.Delay(50,timeout.Token);}catch(OperationCanceledException){throw new Exception("Timed out: "+label);}Check(true,label);}
+if(args.Contains("--ui-values-only")){await DriverValueUiChecks.Run(root);Console.WriteLine("PASS: actual Driver form value controls.");return;}
+if(args.Contains("--compatibility-only")){
+    var original=new MachiningContext{MachineId=Guid.NewGuid(),ContextId=Guid.NewGuid(),DriverSessionId=Guid.NewGuid(),Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow,ExecutionId="compatibility",ProgrammedFeedMmPerMin=1000,FeedOverridePercent=120};
+    var old=System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(original,MachiningContractJson.Options))!.AsObject();old["adjustedFeedMmPerMin"]=1200;old["adjustedSpindleRpm"]=3000;
+    var restored=AnalysisContextJson.Read(JsonSerializer.SerializeToElement(old));
+    Check(restored.FeedOverridePercent==120,"Historical context still reads while adjusted properties are commented out");
+    foreach(var options in new[]{MachiningContractJson.Options,SocketProtocol.Json,MessageEnvelope.Json}){
+        var compatContext=JsonSerializer.Deserialize<MachiningContext>(old.ToJsonString(),options)!;
+        var json=JsonSerializer.SerializeToElement(compatContext,options);
+        Check(!json.TryGetProperty("adjustedFeedMmPerMin",out _)&&!json.TryGetProperty("adjustedSpindleRpm",out _),"Suspended fields are read-only compatibility inputs and are never emitted");
+    }
+    old["unexpectedField"]=1;var denied=false;try{AnalysisContextJson.Read(JsonSerializer.SerializeToElement(old));}catch(ArgumentException){denied=true;}
+    Check(denied,"Unrelated unknown context fields are still rejected");old.Remove("unexpectedField");
+    var change=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=original.MachineId,DriverSessionId=original.DriverSessionId,Sequence=2,OccurredAtUtc=DateTimeOffset.UtcNow,ExecutionId=original.ExecutionId,Occurrence=EventOccurrence.ContextChanged,Value=JsonSerializer.SerializeToElement(new{adjustedFeedMmPerMin=1200,@operator="Legacy operator"})};
+    Check(ContractValidator.Validate(change).Count==0&&ContextProjection.Advance(original,change)?.Operator=="Legacy operator","Old patches ignore suspended fields without discarding their other changes");
+    Check(!MachiningMonitor.Core.MachiningContextReducer.AllowedPatchFields.Contains("adjustedFeedMmPerMin")&&!MachiningMonitor.Core.ContractOptions.ToJson()["contextFields"]!.AsArray().Any(p=>MachiningContextCompatibility.IsSuspended(p!["name"]!.ToString())),"Suspended properties disappear from editor choices");
+    var legacyStart=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=original.MachineId,DriverSessionId=original.DriverSessionId,ContextId=original.ContextId,Sequence=1,OccurredAtUtc=original.OccurredAtUtc,ExecutionId=original.ExecutionId,Occurrence=EventOccurrence.ExecutionStarted,Value=JsonSerializer.SerializeToElement(old)};
+    Check(ContractValidator.Validate(legacyStart).Count==0&&ContextProjection.Initial(legacyStart).FeedOverridePercent==120,"Old initial execution snapshots remain valid");
+    Console.WriteLine($"PASS: {checks} suspended-field compatibility checks.");return;
+}
+int FreePort(){var l=new TcpListener(IPAddress.Loopback,0);l.Start();var p=((IPEndPoint)l.LocalEndpoint).Port;l.Stop();return p;}
+using var rsa=RSA.Create(2048);
+var request=new CertificateRequest("CN=localhost",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+var san=new SubjectAlternativeNameBuilder();san.AddDnsName("localhost");request.CertificateExtensions.Add(san.Build());request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true,false,0,true));
+using var generated=request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddDays(1));
+using var cert=X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx),null,X509KeyStorageFlags.DefaultKeySet);
+var pfx=Path.Combine(root,"tls.pfx");File.WriteAllBytes(pfx,generated.Export(X509ContentType.Pfx));var ca=Path.Combine(root,"ca.cer");File.WriteAllBytes(ca,cert.Export(X509ContentType.Cert));Environment.SetEnvironmentVariable("MACHININGMONITOR_TLS_CA",ca);
+var analyzerListener=new TcpListener(IPAddress.Loopback,0);analyzerListener.Start();var analyzerPort=((IPEndPoint)analyzerListener.LocalEndpoint).Port;
+var analyzed=new ConcurrentQueue<JsonElement>();using var life=new CancellationTokenSource();var peers=new ConcurrentBag<Task>();
+var listenerTask=Task.Run(async()=>{try{while(!life.IsCancellationRequested){var socket=await analyzerListener.AcceptTcpClientAsync(life.Token);peers.Add(Task.Run(async()=>{using(socket)using(var stream=new SslStream(socket.GetStream())){try{await stream.AuthenticateAsServerAsync(new SslServerAuthenticationOptions{ServerCertificate=cert},life.Token);while(!life.IsCancellationRequested){var frame=await SocketProtocol.ReadAsync(stream,life.Token);if(frame.Type=="analysis.data")analyzed.Enqueue(frame.Payload.Clone());await SocketProtocol.WriteAsync(stream,SocketMessage.Create(AnalysisProtocol.Accepted,frame.RequestId,new{state="accepted"}),life.Token);}}catch(Exception e)when(e is IOException or OperationCanceledException){}}}));}}catch(OperationCanceledException){}});
+var socketPort=FreePort();var adminKey=new string('a',64);var owner="test-admin";
+var builder=WebApplication.CreateBuilder();builder.Logging.ClearProviders();builder.WebHost.UseUrls("http://127.0.0.1:0");
+builder.Services.Configure<IngestionOptions>(o=>o.DataDirectory=Path.Combine(root,"data"));
+builder.Services.Configure<SecurityOptions>(o=>o.Clients=[new ApiClient{Name=owner,KeySha256=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(adminKey))),CanConfigureRecording=true}]);
+builder.Services.Configure<RecordingOptions>(_=>{});
+builder.Services.Configure<DriverSocketOptions>(o=>{o.Enabled=true;o.ListenAddress="127.0.0.1";o.Port=socketPort;o.CertificatePath=pfx;});
+builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(root,"keys")));
+builder.Services.AddSingleton<LocalInbox>();builder.Services.AddSingleton<RecordingJournal>();builder.Services.AddSingleton<RecordingConfigurationStore>();builder.Services.AddSingleton<WebAdministration>();builder.Services.AddSingleton<IngestionService>();
+builder.Services.AddSingleton<DriverSocketServer>();builder.Services.AddHostedService(p=>p.GetRequiredService<DriverSocketServer>());
+builder.Services.AddSingleton<AnalysisCoordinator>();builder.Services.AddHostedService(p=>p.GetRequiredService<AnalysisCoordinator>());builder.Services.AddHostedService<RecordingWorker>();
+await using var app=builder.Build();app.Use((context,next)=>ApiSecurity.AuthenticateAsync(context,next,new SecurityOptions(),true,app.Services.GetRequiredService<WebAdministration>()));WebAdministration.Map(app);DriverSocketServer.Map(app);
+await app.StartAsync();using var http=new HttpClient{BaseAddress=new Uri(app.Urls.Single())};http.DefaultRequestHeaders.Add("X-Api-Key",adminKey);
+var added=await http.PostAsJsonAsync("/api/recording/machines",new{machineName="Quality test CNC"});added.EnsureSuccessStatusCode();var machineJson=await added.Content.ReadFromJsonAsync<JsonElement>();var machine=machineJson.GetProperty("machineId").GetGuid();var driverKey=machineJson.GetProperty("driverKey").GetString()!;
+var qualityResponse=await http.GetFromJsonAsync<JsonElement>("/api/recording/quality-key/"+machine);var qualityKey=qualityResponse.GetProperty("qualityKey").GetString()!;Check(qualityKey!=driverKey,"Independent recoverable machine keys");
+var admin=app.Services.GetRequiredService<WebAdministration>();Check(!admin.Clients().Single(c=>c.DeviceRole=="Quality").CanConfigureRecording,"Classification grant cannot configure service");
+var store=app.Services.GetRequiredService<RecordingConfigurationStore>();var config=store.Read(machine);config.Enabled=false;config.AnalyzerRealtimeEnabled=true;config.AnalyzerHost="localhost";config.AnalyzerPort=analyzerPort;config.AnalyzerCertificateSha256=Convert.ToHexString(SHA256.HashData(cert.RawData));config.AudioSourceType="RTSP";config.AudioRtspUrl="rtsp://localhost/test";store.Save(machine,config);
+var journalForHistory=app.Services.GetRequiredService<RecordingJournal>();
+var past=new MachiningContext{MachineId=machine,DriverSessionId=Guid.NewGuid(),ContextId=Guid.NewGuid(),Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow.AddHours(-1),ExecutionId="past-completed",MachineState=MachineState.Idle};
+journalForHistory.SaveContext(past);journalForHistory.Save(new ExecutionRecording{MachineId=machine,ExecutionId=past.ExecutionId,DriverSessionId=past.DriverSessionId,DriverStartedAtUtc=past.OccurredAtUtc,DriverEndedAtUtc=past.OccurredAtUtc.AddMinutes(1),State="completed"});
+var live=new ConcurrentQueue<JsonElement>();
+await using var driver=new PersistentDriverClient(new DriverClientOptions{Host="localhost",Port=socketPort,MachineId=machine,QueueDirectory=Path.Combine(root,"driver-queue"),ApiKeyProvider=_=>ValueTask.FromResult(driverKey),TrustedCaCertificatePath=ca,RevocationMode=X509RevocationMode.NoCheck});driver.Start();
+using var device=new ClassificationSession("tls://localhost:"+socketPort,machine,qualityKey);device.ServiceDataReceived+=p=>live.Enqueue(p);device.Start();
+var server=app.Services.GetRequiredService<DriverSocketServer>();
+await Until(()=>admin.Clients().Any(c=>c.DeviceRole=="Quality"),"Classification role registered");
+using var probeDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+while(!await server.ProbeAsync(machine,"Driver",probeDeadline.Token))await Task.Delay(50,probeDeadline.Token);
+Check(await server.ProbeAsync(machine,"Quality",probeDeadline.Token),"Both devices answer service-originated probes before any execution");
+Check(!await server.ProbeAsync(Guid.NewGuid(),"Quality",probeDeadline.Token),"Disconnected device is not reported connected");
+var otherAdmin=new HttpClient{BaseAddress=http.BaseAddress};otherAdmin.DefaultRequestHeaders.Add("X-Api-Key",qualityKey);using(var denied=await otherAdmin.PostAsJsonAsync($"/api/recording/device-check/{machine}/Driver",new{}))Check(denied.StatusCode==HttpStatusCode.Forbidden,"Device key cannot probe or administer other devices");otherAdmin.Dispose();
+await Task.Delay(1500);Check(live.IsEmpty&&!device.CanClassify,"Device waits for execution start instead of receiving a completed historical context");
+var source=Guid.NewGuid();var execution=Guid.NewGuid().ToString("N");var at=DateTimeOffset.UtcNow;
+var context=new MachiningContext{MachineId=machine,MachineName="Quality test CNC",DriverSessionId=source,ContextId=Guid.NewGuid(),ExecutionId=execution,Sequence=1,OccurredAtUtc=at,ProgramName="PART.NC",MachineState=MachineState.Running,MachineActivity=MachineActivity.Machining,Operator="Steel",QualityClassification=QualityClassification.Unclassified};
+var start=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=source,Sequence=1,OccurredAtUtc=at,ExecutionId=execution,ContextId=context.ContextId,ProgramName=context.ProgramName,Occurrence=EventOccurrence.ExecutionStarted,Value=AnalysisContextJson.Write(context)};
+using var delivery=new CancellationTokenSource(TimeSpan.FromSeconds(20));await driver.WaitForDeliveryAsync(driver.EnqueueEvent(start),delivery.Token);
+await Until(()=>device.CanClassify,"Device receives active context without starting its own CNC execution");
+Environment.SetEnvironmentVariable("QUALITYDEVICESIMULATOR_QUEUE_HOME",Path.Combine(root,"late-device-queue"));
+using(var lateDevice=new ClassificationSession("tls://localhost:"+socketPort,machine,qualityKey)){
+    lateDevice.Start();await Until(()=>lateDevice.CanClassify,"A device joining an already running execution receives its current context");
+}
+var receipt=await device.ClassifyAsync(QualityClassification.Excellent,"Operator classified the cut");Check(receipt.MessageId!=Guid.Empty,"Classification accepted durably with device key");Check(device.LastDeliveredClassification==QualityClassification.Excellent,"Classification log uses the actual accepted classification, including its enum number/name");
+var journal=app.Services.GetRequiredService<RecordingJournal>();
+await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow)?.QualityClassification==QualityClassification.Excellent,"Recording context updated from independent device session");
+await Until(()=>analyzed.Any(p=>p.GetProperty("data").GetProperty("qualityClassification").GetInt32()==(int)QualityClassification.Excellent),"Analyzer receives updated complete context");
+await Until(()=>live.Any(p=>p.TryGetProperty("data",out var mirrored)&&mirrored.GetProperty("qualityClassification").GetInt32()==(int)QualityClassification.Excellent),"Device receives the same analysis context envelope as Analyzer");
+var latest=journal.LatestContext(machine,DateTimeOffset.UtcNow)!;Check(latest.DriverSessionId==source&&latest.Operator=="Steel"&&latest.ProgramName=="PART.NC","Device classification preserves CNC session and machining fields");
+var ingestion=app.Services.GetRequiredService<IngestionService>();var qualityGrant=admin.Clients().Single(c=>c.DeviceRole=="Quality");var driverGrant=admin.Clients().Single(c=>c.KeySha256==Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(driverKey))));
+Check((await ingestion.ReceiveAsync(context,qualityGrant,default)).Code==403,"Device cannot submit full contexts");
+var qualityEvent=JsonSerializer.Deserialize<MachiningEvent>(app.Services.GetRequiredService<LocalInbox>().Find(receipt.MessageId)!.Message.Payload,SocketProtocol.Json)!;
+Check((await ingestion.ReceiveAsync(qualityEvent,driverGrant,default)).Code==403,"Driver cannot submit quality classifications");
+Check((await ingestion.ReceiveAsync(qualityEvent,qualityGrant,default)).Receipt?.Duplicate==true,"Quality retry is idempotent");
+var foreign=JsonSerializer.Deserialize<MachiningEvent>(JsonSerializer.Serialize(qualityEvent,SocketProtocol.Json),SocketProtocol.Json)!;foreign.EventId=Guid.NewGuid();foreign.MachineId=Guid.NewGuid();Check((await ingestion.ReceiveAsync(foreign,qualityGrant,default)).Code is 403 or 409,"Device cannot classify another machine");
+var end=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=source,Sequence=driver.AllocateSequence(source),OccurredAtUtc=DateTimeOffset.UtcNow,ExecutionId=execution,ContextId=context.ContextId,Occurrence=EventOccurrence.ExecutionCompleted};await driver.WaitForDeliveryAsync(driver.EnqueueEvent(end),delivery.Token);
+await Until(()=>journal.Find(machine,execution)?.DriverEndedAtUtc is not null,"CNC completion processed independently of device session");
+qualityEvent.EventId=Guid.NewGuid();qualityEvent.Sequence++;qualityEvent.OccurredAtUtc=DateTimeOffset.UtcNow;Check((await ingestion.ReceiveAsync(qualityEvent,qualityGrant,default)).Code==409,"Classification rejected after execution completion");
+var oldKey=qualityKey;using(var rotated=await http.PostAsJsonAsync("/api/recording/quality-key/"+machine,new{confirm=true}))rotated.EnsureSuccessStatusCode();Check(!admin.Clients().Any(c=>c.KeySha256==Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(oldKey)))) ,"Rotating device key revokes old key without rotating Driver key");Check(admin.Clients().Any(c=>c.KeySha256==driverGrant.KeySha256),"Driver key survives device key rotation");
+Check(!await server.ProbeAsync(machine,"Quality",default),"Revoked device connection no longer passes probe");
+// Exercise manually chosen Driver values over the real persistent TLS client.
+Environment.SetEnvironmentVariable("DRIVERSIMULATOR_QUEUE_HOME",Path.Combine(root,"manual-driver-queue"));
+using(var simulator=new DriverSimulator.SimulationSession("tls://localhost:"+socketPort,machine,driverKey,"MANUAL.NC","Manual values")) {
+    await simulator.SendOccurrenceAsync(EventOccurrence.ExecutionStarted,"");
+    await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow,simulator.ExecutionId) is {SpindleOverridePercent:100,FeedOverridePercent:100},"Random Driver context starts with both overrides at 100 percent");
+    await Until(()=>simulator.CurrentContext.ActualSpindleRpm is not null && simulator.CurrentContext.Tool is not null,"Driver editor receives actual generated values from the service context");
+    var eventReceipts=new List<DriverSimulator.SimulationEventReceipt>();simulator.EventReceiptReceived+=eventReceipts.Add;
+    await simulator.SendOccurrenceAsync(EventOccurrence.FeedAdjusted,"",JsonSerializer.SerializeToElement(123.5));
+    Check(eventReceipts.Any(r=>r.Occurrence==EventOccurrence.FeedAdjusted&&r.Value?.GetDouble()==123.5),"Driver receipt exposes the exact transmitted event and value for logging");
+    await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow,simulator.ExecutionId)?.FeedOverridePercent==123.5,"Driver sends the exact manually entered percentage");
+    await simulator.SendOccurrenceAsync(EventOccurrence.SpindleAdjusted,"",JsonSerializer.SerializeToElement(135));
+    await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow,simulator.ExecutionId) is {SpindleOverridePercent:135,FeedOverridePercent:123.5},"Subsequent adjustment events independently update spindle and feed percentages");
+    await simulator.SendOccurrenceAsync(EventOccurrence.MachineStateChanged,"",JsonSerializer.SerializeToElement((int)MachineState.Paused));
+    await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow,simulator.ExecutionId)?.MachineState==MachineState.Paused,"Driver sends the selected machine state");
+    await simulator.SendOccurrenceAsync(EventOccurrence.ToolMeasurement,"",JsonSerializer.SerializeToElement(new{toolHeightMm=45.75}));
+    await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow,simulator.ExecutionId)?.ToolHeightMm==45.75,"Driver sends only the selected tool measurement fields");
+    await simulator.SendOccurrenceAsync(EventOccurrence.ContextChanged,"",JsonSerializer.SerializeToElement(new{@operator="Operador manual"}));
+    await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow,simulator.ExecutionId)?.Operator=="Operador manual","Driver sends the manually edited context patch");
+    var before=app.Services.GetRequiredService<LocalInbox>().ReadAfter(0,1000).Count;
+    var invalid=false;try{await simulator.SendOccurrenceAsync(EventOccurrence.FeedAdjusted,"",JsonSerializer.SerializeToElement(151));}catch(ArgumentException){invalid=true;}
+    Check(invalid&&app.Services.GetRequiredService<LocalInbox>().ReadAfter(0,1000).Count==before,"Invalid manual percentage is rejected before entering the service inbox");
+    await simulator.SendOccurrenceAsync(EventOccurrence.ExecutionCompleted,"");
+}
+var contextLog=new DeviceContextLog();
+var logContext=new MachiningContext {MachineId=machine,DriverSessionId=Guid.NewGuid(),ContextId=Guid.NewGuid(),Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow,ExecutionId="log-execution",MachineState=MachineState.Running,MachineActivity=MachineActivity.Machining};
+Check(contextLog.Receive(logContext).SequenceEqual(new[]{"Contexto inicial recebido","MachineState = 2 (Running)"}),"Device initial context logs the compact receipt message and MachineState");
+logContext.MachineState=MachineState.Paused;logContext.MachineActivity=MachineActivity.ToolChange;logContext.ActualFeedMmPerMin=300;
+var differences=contextLog.Receive(logContext);
+Check(differences.Contains("MachineState: 2 (Running) -> 3 (Paused)")&&differences.Contains("MachineActivity: 3 (Machining) -> 4 (ToolChange)"),"Device changed enums use Analyzer number/name formatting");
+Check(differences.Contains("ActualFeedMmPerMin: null -> 300")&&!differences.Any(line=>line.StartsWith("AdjustedSpindleRpm",StringComparison.Ordinal)||line.StartsWith("AdjustedFeedMmPerMin",StringComparison.Ordinal)),"Device reports actual field changes while hiding adjusted feed and spindle values");
+logContext.ContextId=Guid.NewGuid();logContext.Sequence++;logContext.OccurredAtUtc=DateTimeOffset.UtcNow;
+Check(!contextLog.Receive(logContext).Any(),"Repeated context with only transport changes adds no log lines");
+logContext.ExecutionId="another-execution";
+Check(contextLog.Receive(logContext).SequenceEqual(new[]{"Contexto inicial recebido","MachineState = 3 (Paused)"}),"New execution has an independent initial context receipt");
+await app.StopAsync();life.Cancel();analyzerListener.Stop();await listenerTask;await Task.WhenAll(peers);Console.WriteLine($"PASS: {checks} quality-device integration checks.");
