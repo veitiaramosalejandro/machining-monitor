@@ -22,6 +22,7 @@
     <Content Include="../../LEIA-ME_v70.txt" Link="LEIA-ME_v70.txt" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../LEIA-ME_v76.txt" Link="LEIA-ME_v76.txt" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="../../contracts/MachiningMonitor.Contracts/MachiningMonitor.Contracts.csproj" />
+    <ProjectReference Include="../../shared/MachiningMonitor.Core/MachiningMonitor.Core.csproj" />
     <Content Include="../../database/001_CreateMachiningMonitor.sql" Link="database/001_CreateMachiningMonitor.sql" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.12" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />

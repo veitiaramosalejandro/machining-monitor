@@ -1,4 +1,4 @@
-// Module: MachiningContext.cs
+﻿// Module: MachiningContext.cs
 // Defines the complete CNC context snapshot exchanged between the Driver and the ingestion service.
 namespace MachiningMonitor.Contracts;
 
@@ -10,7 +10,10 @@ namespace MachiningMonitor.Contracts;
 /// Place the initial snapshot in ExecutionStarted.Value. The service derives later
 /// snapshots from events; use ContextChanged.Value for fields without a dedicated
 /// occurrence. OccurredAtUtc marks when the snapshot became valid. Preserve the
-/// initial payload when retrying the event.
+/// initial payload when retrying the event. Enum properties default to their zero
+/// member; explicit null remains readable for compatibility with older snapshots.
+/// ExecutionCompleted/ExecutionAborted.Value is null. Separate atomic status events
+/// move the existing Service context to Idle without replacing its machining values.
 /// </remarks>
 public sealed class MachiningContext
 {
@@ -30,7 +33,7 @@ public sealed class MachiningContext
     /// <summary>Non-empty identifier of the Driver session. Reuse during that session; do not create a new session for each event.</summary>
     public required Guid DriverSessionId { get; set; }
 
-    /// <summary>Sequence of the associated ExecutionStarted event for an initial snapshot. Preserve it on retries.</summary>
+    /// <summary>Sequence of the event carrying this snapshot, including execution start/end. Preserve it on retries.</summary>
     public long Sequence { get; set; }
 
     /// <summary>Actual time when the snapshot became valid or the event occurred, with zero UTC offset. Do not replace it with the retry time.</summary>
@@ -57,8 +60,8 @@ public sealed class MachiningContext
     /// <summary>Workpiece reference or part number; null when unknown.</summary>
     public string? Part { get; set; }
 
-    /// <summary>Normalized workpiece material category; null when unknown. Other requires PartMaterialDesignation.</summary>
-    public WorkpieceMaterial? PartMaterial { get; set; }
+    /// <summary>Normalized workpiece material category; defaults to Unknown (0). Legacy null remains readable. Other requires PartMaterialDesignation.</summary>
+    public WorkpieceMaterial? PartMaterial { get; set; } = (WorkpieceMaterial)0;
 
     /// <summary>The exact material grade or original workpiece material designation, when available.</summary>
     public string? PartMaterialDesignation { get; set; }
@@ -67,19 +70,19 @@ public sealed class MachiningContext
     public string? Operation { get; set; }
 
     /// <summary>The machining strategy associated with this context, such as roughing or finishing.</summary>
-    public MachiningStrategy? Strategy { get; set; }
+    public MachiningStrategy? Strategy { get; set; } = (MachiningStrategy)0;
 
     /// <summary>Actual tool reference or number, such as T01; null when unknown. This is not ToolType.</summary>
     public string? Tool { get; set; }
 
-    /// <summary>Normalized tool geometry/type; null when unknown. Other requires ToolTypeDesignation.</summary>
-    public ToolType? ToolType { get; set; }
+    /// <summary>Normalized tool geometry/type; defaults to Unknown (0). Legacy null remains readable. Other requires ToolTypeDesignation.</summary>
+    public ToolType? ToolType { get; set; } = (ToolType)0;
 
     /// <summary>Original or more specific tool type designation; null when unknown; required when ToolType is Other.</summary>
     public string? ToolTypeDesignation { get; set; }
 
-    /// <summary>Normalized cutting-tool material; null when unknown. Other requires ToolMaterialDesignation.</summary>
-    public ToolMaterial? ToolMaterial { get; set; }
+    /// <summary>Normalized cutting-tool material; defaults to Unknown (0). Legacy null remains readable. Other requires ToolMaterialDesignation.</summary>
+    public ToolMaterial? ToolMaterial { get; set; } = (ToolMaterial)0;
 
     /// <summary>The cutting material grade or original designation, not the tool coating.</summary>
     public string? ToolMaterialDesignation { get; set; }
@@ -144,14 +147,14 @@ public sealed class MachiningContext
     /// <summary>The central axis or W channel load/power signal (W Power), as a controller-reported percentage.</summary>
     public double? WPowerPercent { get; set; }
 
-    /// <summary>The normalized controller operating state at the snapshot time; null when not supplied, Unknown when explicitly reported as unknown.</summary>
-    public MachineState? MachineState { get; set; }
+    /// <summary>The normalized controller operating state at the snapshot time; defaults to Unknown (0). Legacy null remains readable.</summary>
+    public MachineState? MachineState { get; set; } = (MachineState)0;
 
-    /// <summary>The physical activity being performed at the snapshot time, independently of the controller operating state; null when not supplied.</summary>
-    public MachineActivity? MachineActivity { get; set; }
+    /// <summary>The physical activity at the snapshot time; defaults to Unknown (0), independently of controller state. Legacy null remains readable.</summary>
+    public MachineActivity? MachineActivity { get; set; } = (MachineActivity)0;
 
-    /// <summary>The machining quality assessment at the snapshot time; null when not supplied, Unclassified when explicitly unclassified or cleared.</summary>
-    public QualityClassification? QualityClassification { get; set; }
+    /// <summary>The machining quality assessment; defaults to Unclassified (0). Legacy null remains readable.</summary>
+    public QualityClassification? QualityClassification { get; set; } = (QualityClassification)0;
 
     /// <summary>The current accumulated tool usage time, in minutes; null when unknown. Unlike ToolUsageTimeAtProgramStartMinutes, this value can change during execution.</summary>
     public double? ToolUsageTimeMinutes { get; set; }

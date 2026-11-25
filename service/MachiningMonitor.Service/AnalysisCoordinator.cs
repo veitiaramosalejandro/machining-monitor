@@ -8,15 +8,15 @@ using MachiningMonitor.Service.Recording;
 
 namespace MachiningMonitor.Service;
 
-public sealed record PlaybackAnalysisRequest(Guid MachineId, Guid SessionId, string ExecutionId,
-    string Token, string Username, DateTimeOffset ExpiresAtUtc, long Sequence,
-    double PositionSeconds, JsonElement Context, JsonElement[] Events, DateTimeOffset? SentAtUtc = null, bool Paused = false);
-
 // Recorded data never enters the production inbox or the recording worker.
 // Acknowledgments mean the Analyzer accepted the command; network failures remain retryable.
+
+/// <summary>Routes Driver and playback analysis through Service-owned authenticated Analyzer channels.</summary>
 public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfigurationStore configurations,
     RecordingJournal journal, ILogger<AnalysisCoordinator> logger) : BackgroundService
 {
+
+    /// <summary>Stores Service-owned analysis routing and session lifecycle state.</summary>
     private sealed class Session(AnalysisStart start, string host, int port, string owner, string certificate = "")
     {
         public AnalysisStart Start { get; } = start;
@@ -45,8 +45,11 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
     private readonly Dictionary<(Guid Machine, Guid Driver, string? Execution), MachiningContext> latestContexts = [];
     private long cursor;
 
+    /// <summary>Resolves the serialized Analyzer connection owned exclusively by the Service.</summary>
     private AnalyzerConnection Channel(Guid machine, string host, int port, string pin, bool priority = false) =>
         channels.GetOrAdd((machine, host, port, pin, priority), key => new(key.Host, key.Port, key.Pin));
+
+    /// <summary>Sends an ordered analysis command through the Service-owned channel.</summary>
     private async Task<bool> Send(Session session, string type, object payload, CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, type == AnalysisProtocol.Stop ? CancellationToken.None : session.Pending.Token);
@@ -60,6 +63,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         }
     }
 
+    /// <summary>Checks the configured playback analysis channels without starting a recording session.</summary>
     private async Task Prepare(Guid machine, CancellationToken token)
     {
         var config = configurations.Read(machine);
@@ -75,6 +79,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         finally { playbackProbes.TryRemove(new KeyValuePair<Guid, CancellationTokenSource>(machine, probe)); }
     }
 
+    /// <summary>Cancels obsolete playback preparation after analysis configuration changes.</summary>
     public void ConfigurationChanged(Guid machine, bool playbackEnabled)
     {
         if (!playbackEnabled && playbackProbes.TryRemove(machine, out var probe))
@@ -101,8 +106,10 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         return true;
     }
 
+    /// <summary>Carries a draft Analyzer destination used only by the Service connection check.</summary>
     public sealed record AnalyzerProbeRequest(string Host, int Port, string CertificateSha256);
 
+    /// <summary>Registers the Service analysis preparation, playback, and explicit-stop HTTP endpoints.</summary>
     public static void Map(WebApplication app)
     {
         app.MapPost("/api/recording/analyzer-check/{machine:guid}", async (Guid machine, AnalyzerProbeRequest request, HttpContext http, CancellationToken token) =>
@@ -181,6 +188,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         });
     }
 
+    /// <summary>Submits the shared playback request to the existing Service endpoint.</summary>
     private async Task Playback(PlaybackAnalysisRequest request, string owner, CancellationToken token)
     {
         if (request.MachineId == Guid.Empty || request.SessionId == Guid.Empty || string.IsNullOrWhiteSpace(request.ExecutionId) || request.ExecutionId.Length > 256 ||
@@ -238,6 +246,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         finally { session.Gate.Release(); }
     }
 
+    /// <summary>Maintains active sessions and releases their resources during host shutdown.</summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Start from current inbox tail: a service restart must not replay old production executions.
@@ -304,6 +313,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         }
     }
 
+    /// <summary>Processes a Driver notification while preserving the active analysis session identity.</summary>
     private async Task Driver(MessageEnvelope message, long ordinal, CancellationToken token)
     {
         var contextChanged = false;
@@ -343,7 +353,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             }
             var finalIdle = session.CompletionPending && context is { MachineState: MachineState.Idle, MachineActivity: MachineActivity.Idle }
                 && context.ExecutionId == session.Start.ExecutionId;
-            if (!session.FinalContextAcknowledged && context is not null && (contextChanged || finalIdle))
+            if (!session.FinalContextAcknowledged && context is not null && (contextChanged || finalIdle) && (!session.CompletionPending || finalIdle))
             {
                 await Send(session, "analysis.data", new AnalysisData(id, ordinal, "context", AnalysisContextJson.Write(context)), token);
                 if (finalIdle) session.FinalContextAcknowledged = true;
@@ -353,6 +363,8 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             { await Send(session, AnalysisProtocol.Stop, new AnalysisStop(id), token); sessions.TryRemove(id, out _); latestContexts.Remove((message.MachineId, message.DriverSessionId, session.Start.ExecutionId)); }
         }
     }
+
+    /// <summary>Releases the resources owned by this instance.</summary>
     public override void Dispose()
     {
         base.Dispose();

@@ -1,4 +1,4 @@
-<!-- Module: Builds the command-line Driver simulator that submits representative context and event requests. -->
+﻿<!-- Module: Builds the command-line Driver simulator that submits representative context and event requests. -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -7,6 +7,7 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../shared/MachiningMonitor.Core/MachiningMonitor.Core.csproj" />
     <ProjectReference Include="../../driver/MachiningMonitor.Driver.Client/MachiningMonitor.Driver.Client.csproj" />
     <ProjectReference Include="../../contracts/MachiningMonitor.Contracts/MachiningMonitor.Contracts.csproj" />
   </ItemGroup>
