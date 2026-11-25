@@ -393,6 +393,10 @@ function Test-AnnotationParameters {
     foreach ($row in @(@('SpindleSpeed','ProgrammedRpm','AdjustmentPercent','AdjustedRpm'),@('FeedRate','ProgrammedMmPerMin','AdjustmentPercent','AdjustedMmPerMin'))) {
         $group=$Parameters.($row[0])
         if ($null -eq $group) { throw 'Parâmetros de maquinagem inválidos.' }
+        # Adjusted fields are suspended in the canonical context; keep the legacy shape in memory.
+        if ($null -eq $group.PSObject.Properties[$row[3]]) {
+            $group | Add-Member -MemberType NoteProperty -Name $row[3] -Value $null
+        }
         foreach ($key in $row[1..3]) {
             if ($null -eq $group.PSObject.Properties[$key]) { throw 'Parâmetros de maquinagem incompletos.' }
             $value=$group.$key

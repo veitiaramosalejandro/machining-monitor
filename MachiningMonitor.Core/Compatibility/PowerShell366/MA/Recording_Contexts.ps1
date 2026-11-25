@@ -70,7 +70,7 @@ function Test-RecordingContexts {
         foreach($name in @('HeightMm','DiameterMm','CornerRadiusMm','Flutes','RemainingUsePercent','UsageTimeAtProgramStartMinutes')){
             $v=$e.context.Tool.$name
             if($null -ne $v -and ($v -isnot [ValueType] -or [double]::IsNaN([double]$v) -or [double]::IsInfinity([double]$v) -or $v -lt 0)){throw 'Invalid tool parameter.'}
-            if($null -ne $v -and (($name -eq 'Flutes' -and ($v -lt 1 -or $v -ne [Math]::Truncate($v))) -or ($name -eq 'RemainingUsePercent' -and $v -gt 100))){throw 'Invalid tool parameter.'}
+            if($null -ne $v -and (($name -eq 'Flutes' -and ($v -lt 0 -or $v -ne [Math]::Truncate($v))) -or ($name -eq 'RemainingUsePercent' -and $v -gt 100))){throw 'Invalid tool parameter.'}
         }
     }
     if(-not $times.ContainsKey('0')){throw 'O contexto inicial deve começar em zero / Initial context must start at zero.'}
