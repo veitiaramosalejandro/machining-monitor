@@ -1,0 +1,25 @@
+# Module: Linux systemd deployment example for service identity, persistent storage, startup, and restart policy.
+[Unit]
+Description=MachiningMonitor CNC ingestion service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=machiningmonitor
+Group=machiningmonitor
+WorkingDirectory=/opt/machiningmonitor
+ExecStart=/usr/bin/dotnet /opt/machiningmonitor/MachiningMonitor.Service.dll
+Environment=DOTNET_ENVIRONMENT=Production
+Environment=Ingestion__DataDirectory=/var/lib/machiningmonitor
+EnvironmentFile=/etc/machiningmonitor/service.env
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/machiningmonitor
+
+[Install]
+WantedBy=multi-user.target

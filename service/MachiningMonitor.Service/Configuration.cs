@@ -16,6 +16,7 @@ public sealed class IngestionOptions
 /// <summary>Defines an authenticated application and its allowed machines and quality assessment sources.</summary>
 public sealed class ApiClient
 {
+    public string DeviceRole { get; set; } = "Driver";
     public bool CanConfigureRecording { get; set; }
     public string Name { get; set; } = "";
     public string KeySha256 { get; set; } = "";

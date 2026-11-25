@@ -1,0 +1,9 @@
+﻿Validacao v127
+
+AnalysisFlow.Checks: 145 verificacoes passaram com HTTPS/TLS local real.
+Pausa integrada: 22 segundos com renovacoes, superior ao lease de 20 segundos; sem novos analysis.start nem analysis.data; retoma inalterada sem dados; alteracao durante pausa retida e enviada uma vez na retoma; repeticao suprimida; pausa sem sessao recusada.
+Gestor PowerShell: teste Test-PauseSession127.ps1 passou para pausa/retoma, identidade e token preservados, captura mantida, cancelamento de retoma, pausa durante preparacao, pacote inicial sem marca de pausa, releitura de contexto na retoma, stop explicito e renovacao por temporizador durante editores modais sem reentrancia.
+Test-PauseIntent345.ps1: preservacao da pausa manual passou.
+Sumarios C#: linha em branco antes de cada summary.
+
+Compilacao completa: zero erros e zero avisos.

@@ -1,0 +1,23 @@
+CAMPOS AJUSTADOS TEMPORARIAMENTE SUSPENSOS
+
+Propriedades mantidas como comentários em contracts/MachiningMonitor.Contracts/MachiningContext.cs:
+- AdjustedFeedMmPerMin
+- AdjustedSpindleRpm
+
+Não são geradas, calculadas ou emitidas no novo MachiningContext, nem apresentadas nos editores do contexto. ProgrammedFeedMmPerMin, ProgrammedSpindleRpm, FeedOverridePercent, SpindleOverridePercent e as leituras reais continuam ativos.
+
+MachiningContextCompatibility permite ler os dois campos em payloads/gravações antigos e ignora os valores suspensos, mantendo a rejeição de outros campos desconhecidos. Patches antigos com estes campos conservam os restantes valores editados. Não foram removidas colunas SQL nem reescritos dados históricos.
+
+Para reativar:
+1. Descomentar as propriedades de MachiningContext. O resolvedor de compatibilidade deteta automaticamente a presença da propriedade e deixa de a ignorar.
+2. Reativar as linhas marcadas Suspended no redutor, no gerador SimulationData, em ContextRecord, em PlaybackContextMapper e em RecordingContextAdapter.
+3. Rever as verificações que agora esperam a ausência das propriedades e recompilar toda a solução, incluindo os simuladores e o SDK.
+
+CONTEXTO INICIAL DO DISPOSITIVO
+A ligação e a autenticação não exigem uma execução em curso. Sem execução ativa, o Dispositivo aguarda o início. Se se ligar durante uma execução, recebe o contexto atual. Não recebe um contexto antigo de uma execução já terminada apenas por abrir a ligação.
+Cada contexto enviado ao Analyzer continua a ser espelhado integralmente para o Dispositivo. O contexto atual enviado ao ligar é um envio adicional, pelo que a sequência de mensagens dos dois pode diferir.
+No primeiro contexto, o Dispositivo regista Contexto inicial recebido e o MachineState com número/nome. As receções seguintes mostram apenas os campos alterados.
+
+DRIVER E CLASSIFICAÇÃO
+A janela do Driver inclui o editor de valores ligado à seleção do evento: listas, números ou campos do contexto/ferramenta. Foi testada a janela real, incluindo a edição de medição da ferramenta.
+O Dispositivo regista a classificação efetivamente aceite, por exemplo Classificação enviada: 5 (Excellent), incluindo quando um envio pendente é repetido.

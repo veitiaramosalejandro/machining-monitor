@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+.vs/
+.cli/
+.packages/
+data/
+**/appsettings.Local.json
+**/*.user
+tests/
+LEIA-ME_v*.txt

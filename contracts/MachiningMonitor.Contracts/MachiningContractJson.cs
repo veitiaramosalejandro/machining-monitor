@@ -11,6 +11,7 @@ public static class MachiningContractJson
     public static JsonSerializerOptions Options { get; } = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        TypeInfoResolver = MachiningContextCompatibility.CreateResolver(),
         DefaultIgnoreCondition = JsonIgnoreCondition.Never,
         MaxDepth = 64,
         Converters = { new NumericEnumJsonConverterFactory() }

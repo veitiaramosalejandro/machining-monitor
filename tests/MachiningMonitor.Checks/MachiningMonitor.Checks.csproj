@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../driver/MachiningMonitor.Driver.Client/MachiningMonitor.Driver.Client.csproj" />
+    <Compile Include="../../simulator/DriverSimulator/EventValueRules.cs" Link="Simulator/EventValueRules.cs" />
     <Compile Include="../../simulator/DriverSimulator/SimulatorLog.cs" Link="Simulator/SimulatorLog.cs" />
     <Compile Include="../../simulator/DriverSimulator/SimulatedContext.cs" Link="Simulator/SimulatedContext.cs" />
     <Compile Include="../../simulator/DriverSimulator/SimulationSession.cs" Link="Simulator/SimulationSession.cs" />

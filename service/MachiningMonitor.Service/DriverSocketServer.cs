@@ -29,7 +29,7 @@ public sealed class DriverSocketOptions
 }
 
 /// <summary>Authenticates a single machine within a channel already protected by TLS.</summary>
-public sealed record SocketHello(string ApiKey, Guid MachineId);
+public sealed record SocketHello(string ApiKey, Guid MachineId, bool ReceiveContexts = false);
 
 /// <summary>Subscribes to an execution starting after the last cursor consumed by the Driver.</summary>
 public sealed record SocketSubscription(string ExecutionId, long After = 0);
@@ -40,6 +40,48 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
 {
     private readonly ConcurrentDictionary<Guid, Connection> connections = new();
     private readonly ConcurrentDictionary<Guid, Task> tasks = new();
+
+    private readonly ConcurrentDictionary<Guid, (Guid Connection, TaskCompletionSource<bool> Completion)> probes = new();
+
+    /// <summary>Queues complete analysis contexts only for authorized classification-device connections.</summary>
+    public int SendQuality(Guid machine, JsonElement context)
+    {
+        var sent = 0;
+        foreach (var c in connections.Values.Where(c => c.Machine == machine && c.CurrentClient()?.DeviceRole == "Quality"))
+            if (c.Queue(SocketMessage.Create("data", Guid.NewGuid(), context))) sent++;
+        return sent;
+    }
+
+    /// <summary>Requires a correlated response from an active, currently authorized device connection.</summary>
+    public async Task<bool> ProbeAsync(Guid machine, string role, CancellationToken token)
+    {
+        foreach (var c in connections.Values.Where(c => c.Machine == machine && c.CurrentClient()?.DeviceRole == role))
+        {
+            var id = Guid.NewGuid(); var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            probes[id] = (c.Id, completion);
+            try
+            {
+                if (!c.Queue(SocketMessage.Create("ping", id, new { }))) continue;
+                try { return await completion.Task.WaitAsync(TimeSpan.FromSeconds(5), token); }
+                catch (TimeoutException) { }
+            }
+            finally { probes.TryRemove(id, out _); }
+        }
+        return false;
+    }
+
+    /// <summary>Registers administrator-only, machine-scoped device connection probes.</summary>
+    public static void Map(WebApplication app)
+    {
+        app.MapPost("/api/recording/device-check/{machine:guid}/{role}", async (Guid machine, string role, HttpContext http, DriverSocketServer server) =>
+        {
+            var client = ApiSecurity.Client(http);
+            if (!client.CanConfigureRecording || !ApiSecurity.CanAccess(client, machine)) return Results.StatusCode(403);
+            if (role is not ("Driver" or "Quality")) return Results.BadRequest();
+            var connected = await server.ProbeAsync(machine, role, http.RequestAborted);
+            return Results.Ok(new { connected, role, checkedAtUtc = DateTimeOffset.UtcNow });
+        });
+    }
 
     /// <summary>Queues data on authorized active connections; this is not a durable delivery acknowledgment.</summary>
     public int Send(Guid machine, JsonElement data)
@@ -124,7 +166,7 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
                         await SocketProtocol.WriteAsync(stream, SocketMessage.Create("error", frame.RequestId, new { code = 401, title = "Invalid credentials or machine scope." }), deadline.Token);
                         return;
                     }
-                    connection = new Connection(hello.MachineId, hello.ApiKey, administration, lifetime);
+                    connection = new Connection(hello.MachineId, hello.ApiKey, administration, lifetime, hello.ReceiveContexts);
                     await SocketProtocol.WriteAsync(stream, SocketMessage.Create("welcome", frame.RequestId, new { protocolVersion = 1, machineId = hello.MachineId, heartbeatSeconds = 15 }), deadline.Token);
                 }
                 connections[connection.Id] = connection;
@@ -163,6 +205,9 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
                                 if (string.IsNullOrWhiteSpace(query.ExecutionId) || query.ExecutionId.Length > 256) throw new JsonException();
                                 connection.Queue(SocketMessage.Create("status", frame.RequestId, new { execution = journal.Find(connection.Machine, query.ExecutionId) }));
                                 break;
+                            case "pong":
+                                if (probes.TryGetValue(frame.RequestId, out var probe) && probe.Connection == connection.Id) probe.Completion.TrySetResult(true);
+                                break;
                             case "ping": connection.Queue(SocketMessage.Create("pong", frame.RequestId, new { atUtc = DateTimeOffset.UtcNow })); break;
                             case "dataAck": logger.LogDebug("Driver acknowledged live data on connection {Connection}", connection.Id); break;
                             default: connection.Error(frame.RequestId, 400, "Unknown message type."); break;
@@ -199,10 +244,23 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
         try
         {
             var tick = 0;
+            Guid? lastContext = null;
+            string? lastExecution = null;
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
             while (await timer.WaitForNextTickAsync(token))
             {
-                if (connection.CurrentClient() is null) return;
+                var currentClient = connection.CurrentClient();
+                if (currentClient is null) return;
+                if ((currentClient.DeviceRole == "Quality" || (currentClient.DeviceRole == "Driver" && connection.ReceiveContexts)) && journal.LatestContext(connection.Machine, DateTimeOffset.UtcNow) is { } context && lastContext != context.ContextId)
+                {
+                    var execution=context.ExecutionId is {} id?journal.Find(context.MachineId,id):null;
+                    var alreadyObserved=lastContext is not null&&lastExecution==context.ExecutionId;
+                    var inProgress=execution is { DriverEndedAtUtc: null } && execution.State is not ("interrupted" or "ended_without_start");
+                    if(alreadyObserved||inProgress){
+                        if (!connection.Queue(SocketMessage.Create("data", Guid.NewGuid(), new { kind = "context", context = AnalysisContextJson.Write(context) }))) return;
+                        lastContext = context.ContextId;lastExecution=context.ExecutionId;
+                    }
+                }
                 lock (connection.SubscriptionLock)
                 {
                     if (connection.Subscription is { } subscription)
@@ -219,10 +277,11 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
     }
 
     /// <summary>Private connection state: identity, subscription, and a bounded outgoing queue with a single writer.</summary>
-    private sealed class Connection(Guid machine, string key, WebAdministration administration, CancellationTokenSource lifetime)
+    private sealed class Connection(Guid machine, string key, WebAdministration administration, CancellationTokenSource lifetime, bool receiveContexts)
     {
         public Guid Id { get; } = Guid.NewGuid();
         public Guid Machine { get; } = machine;
+        public bool ReceiveContexts { get; } = receiveContexts;
         private readonly byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(key));
         private readonly Channel<SocketMessage> outgoing = Channel.CreateBounded<SocketMessage>(new BoundedChannelOptions(256) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
         public object SubscriptionLock { get; } = new();

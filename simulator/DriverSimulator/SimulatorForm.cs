@@ -33,10 +33,11 @@ public sealed class SimulatorForm : Form
         AccessibleName = "Programa"
     };
     private readonly ComboBox occurrence = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+    private readonly EventValueEditor eventValue = new();
     private readonly TextBox notes = new() { Multiline = true, Height = 56, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill };
     private readonly Button sendOccurrence = new()
     {
-        Text = "Enviar ocorrência",
+        Text = "Enviar evento",
         AutoSize = true,
         Padding = new Padding(12, 6, 12, 6),
         Enabled = false
@@ -104,7 +105,7 @@ public sealed class SimulatorForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.Controls.Add(new Label { Text = "DriverSimulator", Font = new Font("Segoe UI", 18, FontStyle.Bold), AutoSize = true }, 0, 0);
-        root.Controls.Add(new Label { Text = "Ligação TCP/TLS ao serviço. A execução é controlada pelas ocorrências.", AutoSize = true, Margin = new Padding(3, 0, 3, 12) }, 0, 1);
+        root.Controls.Add(new Label { Text = "Ligação TCP/TLS ao serviço. A execução é controlada pelas eventos.", AutoSize = true, Margin = new Padding(3, 0, 3, 12) }, 0, 1);
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145));
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         AddField("Endereço do serviço", address);
@@ -119,21 +120,25 @@ public sealed class SimulatorForm : Form
             [EventOccurrence.ContextChanged]="Alteração do contexto",
             [EventOccurrence.SpindleAdjusted]="Ajuste da rotação", [EventOccurrence.FeedAdjusted]="Ajuste do avanço",
             [EventOccurrence.ToolChange]="Troca de ferramenta", [EventOccurrence.AlarmRaised]="Alarme ativado",
-            [EventOccurrence.AlarmCleared]="Alarme limpo", [EventOccurrence.QualityClassificationChanged]="Alteração da classificação",
+            [EventOccurrence.AlarmCleared]="Alarme limpo",
             [EventOccurrence.ActualSpindleSpeedChanged]="Alteração da rotação real", [EventOccurrence.ActualFeedRateChanged]="Alteração do avanço real",
             [EventOccurrence.SPowerChanged]="Alteração da potência S", [EventOccurrence.WPowerChanged]="Alteração da potência W",
             [EventOccurrence.ToolUsageTimeChanged]="Alteração do tempo de utilização", [EventOccurrence.ToolMeasurement]="Medição da ferramenta",
             [EventOccurrence.MachineActivityChanged]="Alteração da atividade da máquina", [EventOccurrence.MachineStateChanged]="Alteração do estado da máquina" };
         foreach (var item in labels) occurrence.Items.Add(new OccurrenceChoice(item.Key, item.Value));
         occurrence.SelectedIndex = 0;
-        var eventFields = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 3 };
+        var eventFields = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 4 };
         eventFields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145));
         eventFields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        eventFields.Controls.Add(new Label { Text = "Ocorrência", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
+        eventFields.Controls.Add(new Label { Text = "Evento", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
         eventFields.Controls.Add(occurrence, 1, 0);
-        eventFields.Controls.Add(new Label { Text = "Notas", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 1);
-        eventFields.Controls.Add(notes, 1, 1);
-        eventFields.Controls.Add(sendOccurrence, 1, 2);
+        eventFields.Controls.Add(new Label { Text = "Valor", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 1);
+        eventFields.Controls.Add(eventValue, 1, 1);
+        eventFields.Controls.Add(new Label { Text = "Notas", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 2);
+        eventFields.Controls.Add(notes, 1, 2);
+        eventFields.Controls.Add(sendOccurrence, 1, 3);
+        occurrence.SelectedIndexChanged += (_, _) => eventValue.Configure(((OccurrenceChoice)occurrence.SelectedItem!).Value, session?.CurrentContext);
+        eventValue.Configure(((OccurrenceChoice)occurrence.SelectedItem!).Value, null);
         root.Controls.Add(eventFields, 0, 3);
         status.Margin = new Padding(3, 0, 3, 8);
         root.Controls.Add(status, 0, 4);
@@ -249,6 +254,7 @@ public sealed class SimulatorForm : Form
         sendOccurrence.Enabled = !busy && session is not null;
         occurrence.Enabled = sendOccurrence.Enabled;
         notes.Enabled = sendOccurrence.Enabled;
+        eventValue.Enabled = sendOccurrence.Enabled;
     }
 
     private void ConnectFromFields()
@@ -259,7 +265,8 @@ public sealed class SimulatorForm : Form
         try
         {
             var connected = new SimulationSession(address.Text, Guid.Parse(machine.Text.Trim()), key.Text.Trim(), program.Text, machineName.Text.Trim());
-            connected.SocketDataReceived += data => Write("TCP recebido do serviço: " + data);
+            connected.SocketDataReceived += _ => Write("Dados recebidos do serviço.");
+            connected.CurrentContextUpdated += () => { if(!IsDisposed && session==connected)eventValue.UpdateCurrentContext(connected.CurrentContext); };
             connected.EventReceiptReceived += receipt => Write(SimulatorLog.EventReceipt(connected.TransportName, receipt), receipt.ReceivedAtUtc);
             connected.ServiceNotificationReceived += notification =>
             {
@@ -270,9 +277,11 @@ public sealed class SimulatorForm : Form
             {
                 if (IsDisposed || session != connected) return;
                 status.Text = "Ligação ao serviço: " + state;
+                Write(status.Text);
                 status.ForeColor = state == "Connected" ? Color.FromArgb(0, 110, 100) : Color.FromArgb(180, 83, 9);
             };
             session = connected; connectionFingerprint = fingerprint;
+            eventValue.Configure(((OccurrenceChoice)occurrence.SelectedItem!).Value,connected.CurrentContext);
             status.Text = "A estabelecer ligação TCP/TLS ao serviço…";
         }
         catch (Exception error) when (error is ArgumentException or FormatException or IOException or UnauthorizedAccessException)
@@ -300,9 +309,10 @@ public sealed class SimulatorForm : Form
                 session.PrepareExecution(program.Text);
                 elapsed.Text = "Tempo desde o início: 00:00:00";
             }
-            await session.SendOccurrenceAsync(selected, notes.Text);
+            await session.SendOccurrenceAsync(selected, notes.Text, eventValue.ReadValue());
+            eventValue.Configure(selected,session.CurrentContext);
             UpdateElapsed();
-            status.Text = "Ocorrência enviada. A confirmação do serviço foi recebida.";
+            status.Text = "Evento enviada. A confirmação do serviço foi recebida.";
             status.ForeColor = Color.FromArgb(0, 110, 100);
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException or HttpRequestException or TaskCanceledException or MachiningMonitor.Driver.Client.DriverClientException)

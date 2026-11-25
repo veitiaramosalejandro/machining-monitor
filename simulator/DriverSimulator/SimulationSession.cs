@@ -21,6 +21,9 @@ public sealed class SimulationSession : IDisposable
     /// <summary>Delivers unsolicited service data to the UI without interpreting it as CNC commands.</summary>
     public event Action<string>? SocketDataReceived;
 
+    /// <summary>Notifies the editor after receiving a matching current context from the service.</summary>
+    public event Action? CurrentContextUpdated;
+
     /// <summary>Publishes only service-issued notifications, never states inferred from polling or local timers.</summary>
     public event Action<SimulationNotification>? ServiceNotificationReceived;
 
@@ -91,7 +94,7 @@ public sealed class SimulationSession : IDisposable
             {
                 Host = uri.Host, Port = uri.Port > 0 ? uri.Port : 7443, MachineId = machine,
                 QueueDirectory = Path.Combine(queueRoot, endpoint), ApiKeyProvider = _ => ValueTask.FromResult(key),
-                TrustedCaCertificatePath = caPath,
+                TrustedCaCertificatePath = caPath, ReceiveCurrentContext = true,
                 NotificationHandler = async (notification, token) =>
                 {
                     var item = new SimulationNotification { Id = notification.Id, AtUtc = notification.AtUtc, State = notification.State, Detail = notification.Detail, ExecutionId = notification.ExecutionId };
@@ -106,7 +109,15 @@ public sealed class SimulationSession : IDisposable
                         if (notification.ExecutionId == ExecutionId) confirmedNotifications.Enqueue(item);
                     }, token).ConfigureAwait(false);
                 },
-                DataHandler = async (data, token) => await DispatchToOwnerAsync(() => SocketDataReceived?.Invoke(data.Payload.GetRawText()), token).ConfigureAwait(false),
+                DataHandler = async (data, token) => await DispatchToOwnerAsync(() => {
+                    if(data.Payload.TryGetProperty("kind",out var kind)&&kind.GetString()=="context"&&data.Payload.TryGetProperty("context",out var payload)) {
+                        var incoming=AnalysisContextJson.Read(payload);
+                        var previous=CurrentContext;
+                        if(incoming.MachineId==Machine&&incoming.DriverSessionId==session&&incoming.ExecutionId==ExecutionId&&incoming.OccurredAtUtc>=previous.OccurredAtUtc){
+                            contextJson=JsonSerializer.Serialize(incoming,Json);CurrentContextUpdated?.Invoke();
+                        }
+                    } else SocketDataReceived?.Invoke(data.Payload.GetRawText());
+                }, token).ConfigureAwait(false),
                 // The explicit private-CA laboratory mode retains the v66 simulator policy; the library defaults to online revocation.
                 RevocationMode = string.IsNullOrWhiteSpace(caPath) ? System.Security.Cryptography.X509Certificates.X509RevocationMode.Online : System.Security.Cryptography.X509Certificates.X509RevocationMode.NoCheck
             });
@@ -161,17 +172,19 @@ public sealed class SimulationSession : IDisposable
     }
 
     /// <summary>Sends a generated machining event and exposes the service receipt to the simulator UI.</summary>
-    public async Task<SimulationEventReceipt> SendOccurrenceAsync(EventOccurrence occurrence, string notes)
+    public async Task<SimulationEventReceipt> SendOccurrenceAsync(EventOccurrence occurrence, string notes, JsonElement? value = null)
     {
         if (occurrence == EventOccurrence.ExecutionStarted && ExecutionFinished)
             PrepareExecution(ProgramName);
         if (occurrence == EventOccurrence.ExecutionStarted && StartAccepted)
             throw new InvalidOperationException("A execução atual já foi iniciada.");
         if (occurrence != EventOccurrence.ExecutionStarted && (!StartAccepted || ExecutionFinished || Finished))
-            throw new InvalidOperationException("Envie primeiro a ocorrência Início de execução.");
+            throw new InvalidOperationException("Envie primeiro o evento Início de execução.");
+        if (occurrence == EventOccurrence.QualityClassificationChanged) throw new ArgumentException("A classificação é enviada pelo dispositivo de classificação.");
         if (occurrence == EventOccurrence.Unknown)
-            throw new ArgumentException("Escolha uma ocorrência.");
+            throw new ArgumentException("Escolha um evento.");
 
+        if (value is { } supplied) EventValueRules.Validate(occurrence, supplied);
         var occurredAt = DateTimeOffset.UtcNow;
         var sequence = nextEventSequence;
         var item = occurrence == EventOccurrence.ExecutionStarted && pendingStart is not null ? pendingStart :
@@ -183,7 +196,7 @@ public sealed class SimulationSession : IDisposable
             ExecutionId = ExecutionId, ContextId = context,
             ProgramName = ProgramName, Simulation = occurrence == EventOccurrence.ExecutionStarted ? 1 : 0,
             Occurrence = occurrence,
-            Value = occurrence == EventOccurrence.ExecutionStarted ? InitialValue(sequence, occurredAt) : occurrence is EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted ? null : SampleValue(occurrence),
+            Value = occurrence == EventOccurrence.ExecutionStarted ? InitialValue(sequence, occurredAt) : occurrence is EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted ? null : value?.Clone() ?? SampleValue(occurrence),
             Notes = notes.Trim()
         };
         if (occurrence == EventOccurrence.ExecutionStarted) { pendingStart = item; StartAttempted = true; }
@@ -195,7 +208,7 @@ public sealed class SimulationSession : IDisposable
             nextEventSequence = Math.Max(nextEventSequence, item.Sequence + (item.Occurrence is EventOccurrence.ExecutionStarted or EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted ? 3 : 1));
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             var receipt = await sockets.WaitForDeliveryAsync(id, timeout.Token);
-            var mapped = new SimulationEventReceipt("events", receipt.MessageId, receipt.Status, receipt.Duplicate, receipt.ReceivedAtUtc);
+            var mapped = new SimulationEventReceipt("events", receipt.MessageId, receipt.Status, receipt.Duplicate, receipt.ReceivedAtUtc, item.Occurrence, item.Value?.Clone());
             await DispatchToOwnerAsync(() => EventReceiptReceived?.Invoke(mapped), CancellationToken.None);
             ConfirmOccurrence(item);
             return mapped;
@@ -208,18 +221,21 @@ public sealed class SimulationSession : IDisposable
         response.EnsureSuccessStatusCode();
         var httpReceipt = await response.Content.ReadFromJsonAsync<SimulationEventReceipt>(Json)
             ?? throw new JsonException("O serviço não devolveu o recibo do evento.");
-        var result = httpReceipt with { Route = "events" };
+        var result = httpReceipt with { Route = "events", Occurrence = item.Occurrence, Value = item.Value?.Clone() };
         EventReceiptReceived?.Invoke(result);
         foreach (var status in statusChanges)
         {
             using var statusResponse = await client.PostAsync("/api/v6/events", new StringContent(JsonSerializer.Serialize(status, MachiningContractJson.Options), Encoding.UTF8, "application/json"));
             statusResponse.EnsureSuccessStatusCode();
             var statusReceipt = await statusResponse.Content.ReadFromJsonAsync<SimulationEventReceipt>(Json) ?? throw new JsonException("Missing status receipt.");
-            EventReceiptReceived?.Invoke(statusReceipt with { Route = "events" });
+            EventReceiptReceived?.Invoke(statusReceipt with { Route = "events", Occurrence = status.Occurrence, Value = status.Value?.Clone() });
         }
         ConfirmOccurrence(item);
         return result;
     }
+
+    /// <summary>Returns a detached snapshot for initializing the event value editor.</summary>
+    public MachiningContext CurrentContext => JsonSerializer.Deserialize<MachiningContext>(contextJson, Json)!;
 
     private JsonElement InitialValue(long sequence, DateTimeOffset occurredAt)
     {
@@ -271,7 +287,7 @@ public sealed class SimulationSession : IDisposable
         EventOccurrence.ActualFeedRateChanged => JsonSerializer.SerializeToElement(Random.Shared.Next(100, 1501)),
         EventOccurrence.SPowerChanged or EventOccurrence.WPowerChanged => JsonSerializer.SerializeToElement(Random.Shared.Next(0, 101)),
         EventOccurrence.ToolUsageTimeChanged => JsonSerializer.SerializeToElement(Random.Shared.Next(0, 1001)),
-        EventOccurrence.QualityClassificationChanged => JsonSerializer.SerializeToElement(QualityClassification.Good),
+
         EventOccurrence.MachineStateChanged => JsonSerializer.SerializeToElement(MachineState.Running),
         EventOccurrence.MachineActivityChanged => JsonSerializer.SerializeToElement(MachineActivity.Machining),
         EventOccurrence.ToolChange => JsonSerializer.SerializeToElement(new { tool = "T" + Random.Shared.Next(1, 21).ToString("00") }),
@@ -425,4 +441,6 @@ public sealed record SimulationEventReceipt(
     Guid MessageId,
     string Status,
     bool Duplicate,
-    DateTimeOffset ReceivedAtUtc);
+    DateTimeOffset ReceivedAtUtc,
+    EventOccurrence? Occurrence = null,
+    JsonElement? Value = null);

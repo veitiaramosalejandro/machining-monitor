@@ -43,6 +43,7 @@ builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
     options.SerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
+    options.SerializerOptions.TypeInfoResolver = MachiningContextCompatibility.CreateResolver();
 });
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi(ApiSwagger.Configure);
@@ -91,6 +92,7 @@ builder.Services.AddSingleton<DeliveryHealth>();
 builder.Services.AddHostedService<DeliveryWorker>();
 var app = builder.Build();
 AnalysisCoordinator.Map(app);
+DriverSocketServer.Map(app);
 // Converts request binding errors and unexpected failures into consistent, non-sensitive problem responses.
 app.UseExceptionHandler(handler => handler.Run(context =>
 {

@@ -1,0 +1,18 @@
+PROJETOS DE VALIDACAO FORA DA SOLUCAO
+
+Os ficheiros de tests/ foram preservados. Nenhum projeto de testes e necessario
+para executar ou publicar o servico ou o simulador.
+
+Para voltar a inclui-los: Visual Studio > Adicionar > Projeto existente e escolher
+o .csproj pretendido. Em alternativa, compilar diretamente, por exemplo:
+  dotnet build tests/MachiningMonitor.Checks/MachiningMonitor.Checks.csproj -c Release
+  dotnet build tests/FileLogging.Checks/FileLogging.Checks.csproj -c Release
+  dotnet build tests/MachineIdentity.Checks/MachineIdentity.Checks.csproj -c Release
+
+MachineIdentity.Checks compila sem o projeto da ferramenta de migracao.
+Para executar os cenarios de migracao, e necessario fornecer como argumento o
+caminho de MachineIdMigration.dll, compilada a partir do pacote anterior arquivado.
+Esse teste nao volta a incluir a ferramenta como dependencia da solucao.
+Os outros testes conservam os seus requisitos de execucao habituais.
+Nao confundir a ferramenta eliminada com Persistence/Migrations: as migracoes EF
+continuam no servico e sao necessarias para a criacao/atualizacao da base SQL.

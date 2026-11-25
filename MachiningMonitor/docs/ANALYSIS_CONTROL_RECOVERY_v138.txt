@@ -1,0 +1,20 @@
+Contrato de recuperação de controlo da análise de maquinagem
+
+Âmbito: sessões analysis.start com Origin = Driver.
+LeaseSeconds é um intervalo para detetar falta de controlo, não uma ordem de terminar a execução.
+Ao ultrapassar o intervalo sem dados/heartbeat:
+- assinalar estado de controlo indisponível;
+- preservar a sessão, o leitor/reconector RTSP e o estado do algoritmo de IA;
+- preservar o último contexto e a sequência aceite;
+- não chamar stop nem libertar a sessão por esse motivo.
+
+Na recuperação:
+- aceitar analysis.start repetido com a identidade original, usando a sessão já existente;
+- rejeitar alterações à identidade/credenciais de uma sessão existente;
+- continuar a validar sequências e repetições, conservando a idempotência;
+- retomar heartbeat/data dentro da mesma sessão;
+- manter o tratamento normal de analysis.stop.
+
+Não confundir a perda de controlo com conclusão/aborto. O Serviço envia a paragem quando esses eventos determinam o fim, segundo a política de conclusão existente.
+A recuperação do controlo não garante amostras RTSP sem lacunas se também houver falha no transporte de áudio. O protótipo deve conservar o estado do algoritmo durante essa reconexão.
+O simulador incluído implementa esta política, mas não contém o algoritmo do protótipo externo nem consegue atualizar esse protótipo automaticamente.
