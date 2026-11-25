@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "RecordingManager.AnalysisChecks": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:35586;http://localhost:35587"
+    }
+  }
+}
