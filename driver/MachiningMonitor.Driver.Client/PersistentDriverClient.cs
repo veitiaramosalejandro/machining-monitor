@@ -80,6 +80,16 @@ public sealed class PersistentDriverClient : IAsyncDisposable
     /// <summary>Waits for acceptance of an abort without fabricating a successful completion.</summary>
     public Task<DriverReceipt> AbortRecordingAsync(string executionId, DateTimeOffset occurredAtUtc, CancellationToken token = default) => WaitForDeliveryAsync(AbortRecording(executionId, occurredAtUtc), token);
 
+    /// <summary>Waits for a queued lifecycle boundary AND its two automatically generated
+    /// status events. These are ingestion receipts, independent of Analyzer/context delivery
+    /// and media finalization. Cancellation leaves every pending message durably queued.</summary>
+    public async Task WaitForLifecycleDeliveryAsync(Guid boundaryMessageId, CancellationToken token = default)
+    {
+        await WaitForDeliveryAsync(boundaryMessageId, token).ConfigureAwait(false);
+        await WaitForDeliveryAsync(LifecycleEvents.StatusEventId(boundaryMessageId, EventOccurrence.MachineStateChanged), token).ConfigureAwait(false);
+        await WaitForDeliveryAsync(LifecycleEvents.StatusEventId(boundaryMessageId, EventOccurrence.MachineActivityChanged), token).ConfigureAwait(false);
+    }
+
     /// <summary>Queues and waits for service acceptance of an application event; cancellation leaves it queued.</summary>
     public Task<DriverReceipt> SendEventAsync(MachiningEvent item, CancellationToken token = default) => WaitForDeliveryAsync(EnqueueEvent(item), token);
 

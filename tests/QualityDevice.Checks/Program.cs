@@ -62,7 +62,30 @@ builder.Services.AddSingleton<LocalInbox>();builder.Services.AddSingleton<Record
 builder.Services.AddSingleton<DriverSocketServer>();builder.Services.AddHostedService(p=>p.GetRequiredService<DriverSocketServer>());
 builder.Services.AddSingleton<AnalysisCoordinator>();builder.Services.AddHostedService(p=>p.GetRequiredService<AnalysisCoordinator>());builder.Services.AddHostedService<RecordingWorker>();
 await using var app=builder.Build();app.Use((context,next)=>ApiSecurity.AuthenticateAsync(context,next,new SecurityOptions(),true,app.Services.GetRequiredService<WebAdministration>()));WebAdministration.Map(app);DriverSocketServer.Map(app);
-await app.StartAsync();using var http=new HttpClient{BaseAddress=new Uri(app.Urls.Single())};http.DefaultRequestHeaders.Add("X-Api-Key",adminKey);
+var missingFolderOnly=args.Contains("--missing-folder-only");
+var recoveryJournal=app.Services.GetRequiredService<RecordingJournal>();
+var absentFolder=Path.Combine(root,"deleted-recording");
+var recoveryMachine=Guid.NewGuid();
+var recoveryStart=DateTimeOffset.UtcNow.AddMinutes(-1);
+if(missingFolderOnly) {
+    recoveryJournal.Save(new ExecutionRecording{MachineId=recoveryMachine,ExecutionId="missing",State="recording",Folder=absentFolder,DriverStartedAtUtc=recoveryStart,DurationSeconds=42,CaptureEndedAtUtc=recoveryStart.AddSeconds(42)});
+    var presentFolder=Path.Combine(root,"remaining-recording");Directory.CreateDirectory(presentFolder);
+    recoveryJournal.Save(new ExecutionRecording{MachineId=recoveryMachine,ExecutionId="present",State="starting",Folder=presentFolder,DriverStartedAtUtc=recoveryStart});
+}
+await app.StartAsync();
+if(missingFolderOnly) {
+    await Until(()=>recoveryJournal.Find(recoveryMachine,"missing")?.State=="interrupted"&&recoveryJournal.Find(recoveryMachine,"present")?.State=="interrupted","Service starts and recovers other records despite a missing recording folder");
+    var missing=recoveryJournal.Find(recoveryMachine,"missing")!;
+    Check(missing.DurationSeconds==42&&missing.CaptureEndedAtUtc==recoveryStart.AddSeconds(42),"Missing-folder recovery preserves recorded duration and timestamps");
+    Check(missing.Detail!.Contains("pasta"),"History explains why file recovery was skipped");
+    Check(RecordingArtifacts.Duration(absentFolder)==0&&!RecordingArtifacts.HasRecordedVideo(absentFolder)&&RecordingArtifacts.Files(absentFolder,"*").Length==0,"Missing-folder inspection returns no media without enumerating files");
+    RecordingArtifacts.Write(missing,new MachineRecordingConfiguration(),recoveryJournal);
+    RecordingArtifacts.Diagnostics(absentFolder,new MachineRecordingConfiguration());
+    Check(!Directory.Exists(absentFolder),"Recovery and artifact export never recreate a deleted recording folder");
+    await app.StopAsync();life.Cancel();analyzerListener.Stop();await listenerTask;await Task.WhenAll(peers);
+    Console.WriteLine($"PASS: {checks} missing-folder checks.");return;
+}
+using var http=new HttpClient{BaseAddress=new Uri(app.Urls.Single())};http.DefaultRequestHeaders.Add("X-Api-Key",adminKey);
 var added=await http.PostAsJsonAsync("/api/recording/machines",new{machineName="Quality test CNC"});added.EnsureSuccessStatusCode();var machineJson=await added.Content.ReadFromJsonAsync<JsonElement>();var machine=machineJson.GetProperty("machineId").GetGuid();var driverKey=machineJson.GetProperty("driverKey").GetString()!;
 var qualityResponse=await http.GetFromJsonAsync<JsonElement>("/api/recording/quality-key/"+machine);var qualityKey=qualityResponse.GetProperty("qualityKey").GetString()!;Check(qualityKey!=driverKey,"Independent recoverable machine keys");
 var admin=app.Services.GetRequiredService<WebAdministration>();Check(!admin.Clients().Single(c=>c.DeviceRole=="Quality").CanConfigureRecording,"Classification grant cannot configure service");
@@ -128,7 +151,12 @@ using(var simulator=new DriverSimulator.SimulationSession("tls://localhost:"+soc
     var before=app.Services.GetRequiredService<LocalInbox>().ReadAfter(0,1000).Count;
     var invalid=false;try{await simulator.SendOccurrenceAsync(EventOccurrence.FeedAdjusted,"",JsonSerializer.SerializeToElement(151));}catch(ArgumentException){invalid=true;}
     Check(invalid&&app.Services.GetRequiredService<LocalInbox>().ReadAfter(0,1000).Count==before,"Invalid manual percentage is rejected before entering the service inbox");
-    await simulator.SendOccurrenceAsync(EventOccurrence.ExecutionCompleted,"");
+    var endTail=app.Services.GetRequiredService<LocalInbox>().ReadAfter(0,1000).LastOrDefault().Ordinal;
+    await simulator.CompleteBeforeCloseAsync();
+    var endings=app.Services.GetRequiredService<LocalInbox>().ReadAfter(endTail,1000).Where(p=>p.Message.Kind=="event").Select(p=>JsonSerializer.Deserialize<MachiningEvent>(p.Message.Payload,MessageEnvelope.Json)!).ToArray();
+    Check(endings.Length==3&&endings[0].Occurrence==EventOccurrence.ExecutionCompleted&&endings[1].Occurrence==EventOccurrence.MachineStateChanged&&endings[1].Value!.Value.GetInt32()==1&&endings[2].Occurrence==EventOccurrence.MachineActivityChanged&&endings[2].Value!.Value.GetInt32()==1,"Simulator close sends completion and both Idle status events");
+    await simulator.CompleteBeforeCloseAsync();
+    Check(app.Services.GetRequiredService<LocalInbox>().ReadAfter(endTail,1000).Count==3,"Repeated simulator shutdown does not duplicate the end batch");
 }
 var contextLog=new DeviceContextLog();
 var logContext=new MachiningContext {MachineId=machine,DriverSessionId=Guid.NewGuid(),ContextId=Guid.NewGuid(),Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow,ExecutionId="log-execution",MachineState=MachineState.Running,MachineActivity=MachineActivity.Machining};
@@ -136,9 +164,10 @@ Check(contextLog.Receive(logContext).SequenceEqual(new[]{"Contexto inicial receb
 logContext.MachineState=MachineState.Paused;logContext.MachineActivity=MachineActivity.ToolChange;logContext.ActualFeedMmPerMin=300;
 var differences=contextLog.Receive(logContext);
 Check(differences.Contains("MachineState: 2 (Running) -> 3 (Paused)")&&differences.Contains("MachineActivity: 3 (Machining) -> 4 (ToolChange)"),"Device changed enums use Analyzer number/name formatting");
-Check(differences.Contains("ActualFeedMmPerMin: null -> 300")&&!differences.Any(line=>line.StartsWith("AdjustedSpindleRpm",StringComparison.Ordinal)||line.StartsWith("AdjustedFeedMmPerMin",StringComparison.Ordinal)),"Device reports actual field changes while hiding adjusted feed and spindle values");
+Check(differences.Contains("ActualFeedMmPerMin: 0 -> 300")&&!differences.Any(line=>line.StartsWith("AdjustedSpindleRpm",StringComparison.Ordinal)||line.StartsWith("AdjustedFeedMmPerMin",StringComparison.Ordinal)),"Device reports actual field changes while hiding adjusted feed and spindle values");
 logContext.ContextId=Guid.NewGuid();logContext.Sequence++;logContext.OccurredAtUtc=DateTimeOffset.UtcNow;
 Check(!contextLog.Receive(logContext).Any(),"Repeated context with only transport changes adds no log lines");
 logContext.ExecutionId="another-execution";
 Check(contextLog.Receive(logContext).SequenceEqual(new[]{"Contexto inicial recebido","MachineState = 3 (Paused)"}),"New execution has an independent initial context receipt");
+await CompleteDriverExampleChecks.Run(app.Services.GetRequiredService<LocalInbox>(),socketPort,machine,driverKey,ca,root);
 await app.StopAsync();life.Cancel();analyzerListener.Stop();await listenerTask;await Task.WhenAll(peers);Console.WriteLine($"PASS: {checks} quality-device integration checks.");

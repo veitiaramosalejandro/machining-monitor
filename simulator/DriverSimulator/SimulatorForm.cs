@@ -80,6 +80,7 @@ public sealed class SimulatorForm : Form
     };
     private SimulationSession? session;
     private bool busy, polling, loading = true;
+    private bool closing, closeReady;
     private string? connectionFingerprint;
     // Build controls, restore settings and connect buttons/timers. Poll runs every 1500 ms and must not overlap requests.
 
@@ -200,7 +201,27 @@ public sealed class SimulatorForm : Form
         pollTimer.Tick += async (_, _) => await Poll();
         pollTimer.Start();
         Shown += (_, _) => ConnectFromFields();
-        FormClosing += (_, e) => { if (busy) { e.Cancel = true; status.Text = "Aguarde a conclusão do envio."; } else SaveSettings(); };
+        FormClosing += async (_, e) =>
+        {
+            if(closeReady)return;
+            e.Cancel=true;
+            if(closing)return;
+            closing=true;
+            saveTimer.Stop();pollTimer.Stop();
+            fields.Enabled=false;sendOccurrence.Enabled=false;
+            await Task.Yield(); // Let the first cancelled FormClosing return before Close().
+            try {
+                // Wait without blocking UI callbacks or overlapping a manual event.
+                while(busy||polling)await Task.Delay(100);
+                SaveSettings();
+                status.Text="A terminar a execução antes de fechar…";
+                if(session is not null)await session.CompleteBeforeCloseAsync();
+            }
+            catch(Exception error)when(error is InvalidOperationException or HttpRequestException or OperationCanceledException or MachiningMonitor.Driver.Client.DriverClientException) {
+                MessageBox.Show(this,"O fim da execução não foi confirmado. Os eventos pendentes permanecem na fila persistente para novo envio.\n"+error.Message,"Machining Monitor",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            }
+            finally {closeReady=true;Close();}
+        };
         FormClosed += (_, _) =>
         {
             saveTimer.Dispose();
@@ -250,8 +271,8 @@ public sealed class SimulatorForm : Form
     /// <summary>Enables event controls while a configured socket client is available.</summary>
     private void UpdateControls()
     {
-        fields.Enabled = !busy;
-        sendOccurrence.Enabled = !busy && session is not null;
+        fields.Enabled = !busy && !closing;
+        sendOccurrence.Enabled = !busy && !closing && session is not null;
         occurrence.Enabled = sendOccurrence.Enabled;
         notes.Enabled = sendOccurrence.Enabled;
         eventValue.Enabled = sendOccurrence.Enabled;

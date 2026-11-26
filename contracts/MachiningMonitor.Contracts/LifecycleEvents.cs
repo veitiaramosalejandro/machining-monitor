@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -8,6 +8,15 @@ namespace MachiningMonitor.Contracts;
 public static class LifecycleEvents
 {
 
+    /// <summary>Stable identity of a status event queued atomically with a lifecycle boundary.
+    /// This also lets clients wait for the two status receipts without relying on Analyzer snapshots.</summary>
+    public static Guid StatusEventId(Guid boundaryEventId, EventOccurrence occurrence)
+    {
+        if(occurrence is not(EventOccurrence.MachineStateChanged or EventOccurrence.MachineActivityChanged))
+            throw new ArgumentOutOfRangeException(nameof(occurrence));
+        return new Guid(SHA256.HashData(Encoding.UTF8.GetBytes("lifecycle-status-v1:" + boundaryEventId + ":" + occurrence))[..16]);
+    }
+
     /// <summary>Uses the boundary timestamp; increasing source sequences order the simultaneous events.</summary>
     public static MachiningEvent[] StatusChanges(MachiningEvent boundary, long stateSequence, long activitySequence)
     {
@@ -15,7 +24,7 @@ public static class LifecycleEvents
         var starting = boundary.Occurrence == EventOccurrence.ExecutionStarted;
         MachiningEvent Change(EventOccurrence occurrence, long sequence, object value) => new()
         {
-            EventId = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes("lifecycle-status-v1:" + boundary.EventId + ":" + occurrence))[..16]),
+            EventId = StatusEventId(boundary.EventId, occurrence),
             MachineId = boundary.MachineId, DriverSessionId = boundary.DriverSessionId,
             Sequence = sequence, OccurredAtUtc = boundary.OccurredAtUtc,
             ExecutionId = boundary.ExecutionId, ContextId = boundary.ContextId, ProgramName = boundary.ProgramName,

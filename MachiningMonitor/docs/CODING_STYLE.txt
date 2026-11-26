@@ -1,8 +1,0 @@
-C# DOCUMENTATION STYLE
-
-Write code comments and XML documentation in English.
-Separate a member from the next member's XML documentation with one blank line.
-Keep each XML documentation block attached to the member it describes.
-Do not insert blank lines between consecutive /// lines in the same block.
-Do not mention application release numbers in code comments.
-Use consistent Windows CRLF line endings.

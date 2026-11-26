@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using MachiningMonitor.Contracts;
 using MachiningMonitor.Service.Persistence;
@@ -16,7 +16,7 @@ public static class RecordingArtifacts
     public static void Write(ExecutionRecording e, MachineRecordingConfiguration config, RecordingJournal journal)
     {
         // Use the journal as the durable source of events and retain partial-capture diagnostics even when the execution completes.
-        if (e.Folder is null)
+        if (e.Folder is null || !Directory.Exists(e.Folder))
             return;
         var folder = e.Folder;
         var start = e.CaptureStartedAtUtc ?? e.DriverStartedAtUtc;
@@ -162,11 +162,12 @@ public static class RecordingArtifacts
     }
 
     /// <summary>Checks whether usable video output exists instead of treating any placeholder MP4 filename as recorded footage.</summary>
-    public static bool HasRecordedVideo(string folder) => Directory.GetFiles(folder, "*.mp4").Where(path => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path), @"^(video|camera_\d+)_\d+\.mp4$")).Any(path => MediaDuration161.Read(path, true) > 0);
+    public static bool HasRecordedVideo(string folder) => Directory.Exists(folder) && Directory.GetFiles(folder, "*.mp4").Where(path => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path), @"^(video|camera_\d+)_\d+\.mp4$")).Any(path => MediaDuration161.Read(path, true) > 0);
 
     /// <summary>Calculates the recording timeline duration from segment timing and media data, including continuation parts.</summary>
     public static double Duration(string folder)
     {
+        if (!Directory.Exists(folder)) return 0;
         if (Directory.GetFiles(folder, "*_segments_part*.csv").Length > 0)
         {
             var ends = Directory.GetFiles(folder, "*_segments.csv").SelectMany(File.ReadLines).Select(line => double.TryParse(line.Split(',').Last(), System.Globalization.CultureInfo.InvariantCulture, out var end) ? end : 0).Where(double.IsFinite);
@@ -179,7 +180,7 @@ public static class RecordingArtifacts
     }
 
     /// <summary>Returns deterministically ordered media filenames matching the requested recording-folder pattern.</summary>
-    public static string? [] Files(string folder, string pattern) => Directory.GetFiles(folder, pattern).Order(StringComparer.Ordinal).Select(Path.GetFileName).ToArray();
+    public static string? [] Files(string folder, string pattern) => Directory.Exists(folder) ? Directory.GetFiles(folder, pattern).Order(StringComparer.Ordinal).Select(Path.GetFileName).ToArray() : [];
 
     /// <summary>Atomically writes a JSON artifact into the execution folder using the shared metadata serialization settings.</summary>
     public static void Json(string folder, string name, object data) => AtomicFile.Write(Path.Combine(folder, name), JsonSerializer.Serialize(data, RecordingConfigurationStore.Json));
@@ -187,6 +188,7 @@ public static class RecordingArtifacts
     /// <summary>Creates playback and diagnostic support files for the selected source layout without exposing saved passwords.</summary>
     public static void Diagnostics(string folder, MachineRecordingConfiguration config)
     {
+        if (!Directory.Exists(folder)) return;
         var issues = new List<string>();
         var counts = new Dictionary<string, int>();
         var prefixes = new List<string>();

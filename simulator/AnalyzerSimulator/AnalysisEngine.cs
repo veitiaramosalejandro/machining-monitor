@@ -81,6 +81,7 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
             if (!string.IsNullOrEmpty(request.Username)) { url.UserName = Uri.EscapeDataString(request.Username); url.Password = Uri.EscapeDataString(request.Password); }
             foreach (var argument in new[] { "-hide_banner", "-loglevel", "error", "-nostdin", "-flags", "low_delay", "-probesize", "32768", "-analyzeduration", "100000", "-rtsp_transport", "tcp", "-timeout", "2000000", "-i", url.Uri.AbsoluteUri, "-vn", "-f", "s16le", "-ac", "1", "-ar", "16000", "pipe:1" }) process.StartInfo.ArgumentList.Add(argument);
             bool started = false;
+            var failure = "a origem terminou o fluxo de áudio";
             try
             {
                 process.Start(); started = true;
@@ -90,23 +91,46 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
                 while (await process.StandardOutput.BaseStream.ReadAsync(bytes, token) is var count && count > 0)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (!received) { received = true; receiving = true; state = "A receber áudio"; ready.TrySetResult(); interrupted = false; }
+                    if (!received)
+                    {
+                        received = true; receiving = true; state = "A receber áudio"; ready.TrySetResult();
+                        report(interrupted ? "Receção de áudio RTSP restabelecida." : "A receber áudio RTSP.");
+                        interrupted = false;
+                    }
                 }
-                await process.WaitForExitAsync(token); await errors;
+                await process.WaitForExitAsync(token);
+                failure = AudioFailure(await errors, process.ExitCode);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
             catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            { if (!token.IsCancellationRequested && !interrupted) report("Receção de dados interrompida (" + e.GetType().Name + ")."); }
+            { failure = "falha no leitor de áudio (" + e.GetType().Name + ")"; }
             finally
             {
                 if (started) try { if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync(); } } catch (InvalidOperationException) { }
             }
             receiving = false;
             if (token.IsCancellationRequested) break;
-            if (!interrupted) report("Receção de dados interrompida");
+            // Contexts arrive independently over TLS. A failed RTSP reader neither
+            // terminates their reception nor resets the machining session/sequence.
+            if (!interrupted) report("Receção de áudio RTSP interrompida: " + failure + ". A tentar restabelecer o áudio; a receção de contextos mantém-se ativa.");
             interrupted = true; state = "A restabelecer áudio";
             try { await Task.Delay(250, token); } catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
         }
+    }
+
+    private static string AudioFailure(string errors, int exitCode)
+    {
+        // Never echo raw FFmpeg stderr: it can contain the authenticated RTSP URL.
+        // Report a useful, bounded category instead of discarding the failure cause.
+        if (errors.Contains("401", StringComparison.OrdinalIgnoreCase) || errors.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase))
+            return "autenticação da origem RTSP recusada (401)";
+        if (errors.Contains("404", StringComparison.OrdinalIgnoreCase)) return "origem RTSP não encontrada (404)";
+        if (errors.Contains("Connection refused", StringComparison.OrdinalIgnoreCase)) return "ligação à origem RTSP recusada";
+        if (errors.Contains("timed out", StringComparison.OrdinalIgnoreCase) || errors.Contains("timeout", StringComparison.OrdinalIgnoreCase))
+            return "a origem RTSP não respondeu dentro do prazo";
+        if (errors.Contains("does not contain any stream", StringComparison.OrdinalIgnoreCase) || errors.Contains("matches no streams", StringComparison.OrdinalIgnoreCase))
+            return "a origem RTSP não fornece um canal de áudio";
+        return exitCode == 0 ? "a origem terminou o fluxo de áudio" : "o leitor de áudio terminou (código " + exitCode + ")";
     }
 
     public async ValueTask DisposeAsync() { await gate.WaitAsync(); try { await StopCurrent(); } finally { gate.Release(); gate.Dispose(); } }

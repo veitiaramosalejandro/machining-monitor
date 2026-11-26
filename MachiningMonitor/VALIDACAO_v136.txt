@@ -1,6 +1,0 @@
-Validacao v136
-
-Compilacao completa: zero erros e zero avisos.
-AnalysisFlow.Checks: 381 verificacoes passaram com TLS local real.
-Confirmados: fecho automatico apos os 30 segundos sem eventos finais Idle; nenhum fecho prematuro; confirmacao normal e repeticoes apos perda de confirmacoes preservadas; isolamento entre execucoes; conclusao e aborto; contratos e apresentacao do Analyzer.
-Espacamento antes dos sumarios XML verificado.

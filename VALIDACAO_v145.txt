@@ -1,0 +1,6 @@
+MachiningMonitor v145 — validação
+
+- Compilação completa da solução: sem erros nem avisos.
+- Testes de integração aprovados: campos enumeráveis numéricos, designações em inglês, reprodução dos JSON, intervalos, início/fim e fecho antecipado.
+- settings.json preservado exatamente como fornecido pelo utilizador.
+- Restantes campos do contexto preservados; apenas enumeráveis, designações e executionId foram alterados conforme solicitado.

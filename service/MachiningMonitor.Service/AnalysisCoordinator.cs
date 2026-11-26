@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -256,64 +256,73 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         // Start from current inbox tail: a service restart must not replay old production executions.
         // The Analyzer automatically terminates pre-restart sessions when their lease expires.
         while (true) { var tail = inbox.ReadAfter(cursor, 1000); if (tail.Count == 0) break; cursor = tail[^1].Ordinal; }
-        while (!stoppingToken.IsCancellationRequested)
+        try
         {
-            try
+            while (!stoppingToken.IsCancellationRequested)
             {
-                await gate.WaitAsync(stoppingToken);
                 try
                 {
-                    // Run before forwarding: failed context delivery must not prevent timeout cleanup.
-                    foreach (var (id, session) in sessions.Where(p => p.Value.CompletionDeadline <= DateTimeOffset.UtcNow).ToArray())
+                    await gate.WaitAsync(stoppingToken);
+                    try
                     {
-                        logger.LogWarning("Analysis session {SessionId} reached its 30-second completion timeout. Final inactive context acknowledged: {Acknowledged}.", id, session.FinalContextAcknowledged);
-                        try
+                        // Run before forwarding: failed context delivery must not prevent timeout cleanup.
+                        foreach (var (id, session) in sessions.Where(p => p.Value.CompletionDeadline <= DateTimeOffset.UtcNow).ToArray())
                         {
-                            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                            timeout.CancelAfter(TimeSpan.FromSeconds(2));
-                            await Send(session, AnalysisProtocol.Stop, new AnalysisStop(id), timeout.Token);
-                        }
-                        catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                        { logger.LogWarning("Could not confirm forced analysis stop for {SessionId} ({Type}).", id, e.GetType().Name); }
-                        finally
-                        {
-                            sessions.TryRemove(id, out _);
-                            latestContexts.Remove((session.Start.MachineId, session.DriverSessionId, session.Start.ExecutionId));
-                        }
-                    }
-                    foreach (var entry in inbox.ReadAfter(cursor, 10))
-                    {
-                        await Driver(entry.Message, entry.Ordinal, stoppingToken);
-                        cursor = entry.Ordinal;
-                    }
-                    foreach (var (id, session) in sessions.ToArray())
-                    {
-                        if (session.Expires <= DateTimeOffset.UtcNow || session.Lease <= DateTimeOffset.UtcNow)
-                        {
-                            await session.Gate.WaitAsync(stoppingToken);
+                            logger.LogWarning("Analysis session {SessionId} reached its 30-second completion timeout. Final inactive context acknowledged: {Acknowledged}.", id, session.FinalContextAcknowledged);
                             try
                             {
-                                if (session.Expires <= DateTimeOffset.UtcNow || session.Lease <= DateTimeOffset.UtcNow)
-                                {
-                                    stopped.TryAdd(id, (session.Start.MachineId, session.Owner, DateTimeOffset.UtcNow)); session.Pending.Cancel();
-                                    await Send(session, AnalysisProtocol.Stop, new AnalysisStop(id), stoppingToken); sessions.TryRemove(id, out _);
-                                }
+                                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                                timeout.CancelAfter(TimeSpan.FromSeconds(2));
+                                await Send(session, AnalysisProtocol.Stop, new AnalysisStop(id), timeout.Token);
                             }
-                            finally { session.Gate.Release(); }
+                            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+                            { logger.LogWarning("Could not confirm forced analysis stop for {SessionId} ({Type}).", id, e.GetType().Name); }
+                            finally
+                            {
+                                sessions.TryRemove(id, out _);
+                                latestContexts.Remove((session.Start.MachineId, session.DriverSessionId, session.Start.ExecutionId));
+                            }
                         }
-                        else if (session.Start.Origin == "Driver" && DateTimeOffset.UtcNow - session.Renewed >= TimeSpan.FromSeconds(5))
+                        foreach (var entry in inbox.ReadAfter(cursor, 10))
                         {
-                            await Send(session, "analysis.heartbeat", new AnalysisStop(id), stoppingToken);
-                            session.Renewed = DateTimeOffset.UtcNow;
+                            await Driver(entry.Message, entry.Ordinal, stoppingToken);
+                            cursor = entry.Ordinal;
+                        }
+                        foreach (var (id, session) in sessions.ToArray())
+                        {
+                            if (session.Expires <= DateTimeOffset.UtcNow || session.Lease <= DateTimeOffset.UtcNow)
+                            {
+                                await session.Gate.WaitAsync(stoppingToken);
+                                try
+                                {
+                                    if (session.Expires <= DateTimeOffset.UtcNow || session.Lease <= DateTimeOffset.UtcNow)
+                                    {
+                                        stopped.TryAdd(id, (session.Start.MachineId, session.Owner, DateTimeOffset.UtcNow)); session.Pending.Cancel();
+                                        await Send(session, AnalysisProtocol.Stop, new AnalysisStop(id), stoppingToken); sessions.TryRemove(id, out _);
+                                    }
+                                }
+                                finally { session.Gate.Release(); }
+                            }
+                            else if (session.Start.Origin == "Driver" && DateTimeOffset.UtcNow - session.Renewed >= TimeSpan.FromSeconds(5))
+                            {
+                                await Send(session, "analysis.heartbeat", new AnalysisStop(id), stoppingToken);
+                                session.Renewed = DateTimeOffset.UtcNow;
+                            }
                         }
                     }
+                    finally { gate.Release(); }
+                    foreach (var entry in stopped.Where(p => DateTimeOffset.UtcNow - p.Value.At > TimeSpan.FromHours(1)).ToArray()) stopped.TryRemove(entry.Key, out _);
                 }
-                finally { gate.Release(); }
-                foreach (var entry in stopped.Where(p => DateTimeOffset.UtcNow - p.Value.At > TimeSpan.FromHours(1)).ToArray()) stopped.TryRemove(entry.Key, out _);
+                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+                { logger.LogWarning("Analysis forwarding retry required ({Type}).", e.GetType().Name); }
+                await Task.Delay(100, stoppingToken);
             }
-            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-            { logger.LogWarning("Analysis forwarding retry required ({Type}).", e.GetType().Name); }
-            await Task.Delay(100, stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Host shutdown can cancel the loop delay, a gate wait or an in-flight
+            // heartbeat/send. It is normal completion, not an analysis failure.
+            // Transport deadlines while the host is running still use retry handling.
         }
     }
 
