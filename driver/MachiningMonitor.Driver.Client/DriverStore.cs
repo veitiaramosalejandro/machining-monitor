@@ -6,6 +6,10 @@ using Microsoft.Data.Sqlite;
 
 namespace MachiningMonitor.Driver.Client;
 
+/// <summary>
+/// Represents an immutable serialized outbox item together with its delivery attempts and retained
+/// rejection.
+/// </summary>
 internal sealed record QueuedContract(Guid Id, string Kind, string Payload, DeliveryState State, int Attempts, int? ErrorCode, ServiceRejection? Rejection);
 
 /// <summary>Owns a single-process queue lease. Every operation is serialized and every durable write uses synchronous FULL.</summary>
@@ -173,6 +177,10 @@ internal sealed class DriverStore : IDisposable
         return id;
     }
 
+    /// <summary>
+    /// Finds the session/execution snapshot in the same SQLite transaction, falling back to
+    /// reconstructing it from retained outbox messages.
+    /// </summary>
     private static MachiningContext? LatestContext(SqliteConnection connection, SqliteTransaction transaction, Guid session, string? execution)
     {
         using var saved = connection.CreateCommand(); saved.Transaction = transaction;

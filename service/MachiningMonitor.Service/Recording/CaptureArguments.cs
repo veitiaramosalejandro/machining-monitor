@@ -2,6 +2,11 @@ using System.Globalization;
 
 namespace MachiningMonitor.Service.Recording;
 // Builds segment, source and synchronization arguments. No shell is used.
+
+/// <summary>
+/// Builds FFmpeg capture arguments and synchronization settings from validated machine configuration
+/// without executing the process.
+/// </summary>
 public static class CaptureArguments
 {
 

@@ -7,8 +7,17 @@ using MachiningMonitor.Contracts;
 
 namespace AnalyzerSimulator;
 
+/// <summary>
+/// Hosts the Analyzer TLS listener and dispatches control/context frames to independent analysis
+/// sessions.
+/// </summary>
 internal static class Program
 {
+
+    /// <summary>
+    /// Loads tools and TLS identity, starts the listener and coordinates cancellation and startup
+    /// diagnostics.
+    /// </summary>
     public static async Task<int> Main(string[] args)
     {
         Console.OutputEncoding = new System.Text.UTF8Encoding(false);
@@ -56,6 +65,10 @@ internal static class Program
         }
     }
 
+    /// <summary>
+    /// Authenticates one TLS peer and dispatches correlated start, data, heartbeat and stop frames to
+    /// the shared analysis engine.
+    /// </summary>
     private static async Task Handle(TcpClient socket, AnalysisEngine engine, X509Certificate2 certificate, CancellationToken token)
     {
         using (socket)

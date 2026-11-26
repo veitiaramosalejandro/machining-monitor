@@ -2,6 +2,10 @@ using MachiningMonitor.Contracts;
 
 namespace DriverSimulator;
 
+/// <summary>
+/// Runs a bounded sample CNC execution through the same persistent Driver transport used by the desktop
+/// simulator.
+/// </summary>
 internal static class ConsoleSimulation
 {
 

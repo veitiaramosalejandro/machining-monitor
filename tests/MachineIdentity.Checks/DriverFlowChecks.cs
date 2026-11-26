@@ -4,6 +4,10 @@ using MachiningMonitor.Contracts;
 using MachiningMonitor.DriverIntegration;
 
 // Exercise the integration class without using a CNC or external service.
+
+/// <summary>
+/// Verifies sample Driver execution identity and lifecycle payloads against a recording HTTP handler.
+/// </summary>
 internal static class DriverFlowChecks
 {
 
@@ -86,6 +90,10 @@ internal static class DriverFlowChecks
         Console.WriteLine("PASS: Driver start/end confirmation, stable retry identities, transient 404, abort, terminal failure and cancellation followed by explicit end.");
     }
 
+    /// <summary>
+    /// Captures sample HTTP requests and returns controlled service responses for identity/lifecycle
+    /// assertions.
+    /// </summary>
     private sealed class CaptureService : HttpMessageHandler
     {
         public readonly Queue<string?> States = new();

@@ -10,12 +10,27 @@ namespace MachiningMonitor.Service;
 
 // One authenticated channel per machine/configuration. Framing and request/ack pairs
 // are serialized; idle prepare/ping never starts audio or renews an analysis lease.
+
+/// <summary>
+/// Serializes requests on one service-owned TLS channel and reannounces analysis sessions after
+/// reconnection.
+/// </summary>
 internal sealed class AnalyzerConnection(string host, int port, string pin) : IDisposable
 {
     private readonly SemaphoreSlim gate = new(1);
     private readonly HashSet<Guid> announced = [];
     private TcpClient? socket;
     private SslStream? stream;
+
+    /// <summary>
+    /// Connects and validates the Analyzer, announces an unannounced session and requires a correlated
+    /// acknowledgment within the transport deadline.
+    /// </summary>
+    /// <remarks>
+    /// The return value reports whether this call announced a session on the channel, not physical media
+    /// completion. A failed exchange resets transport state so the coordinator can retry with the same
+    /// session identity.
+    /// </remarks>
     public async Task<bool> Send(string type, object payload, CancellationToken token, AnalysisStart? start = null)
     {
         await gate.WaitAsync(token);
@@ -55,6 +70,11 @@ internal sealed class AnalyzerConnection(string host, int port, string pin) : ID
         catch { Reset(); throw; }
         finally { gate.Release(); }
     }
+
+    /// <summary>
+    /// Sends one framed command and validates its acknowledgment, rejecting unavailable audio when
+    /// playback requires readiness.
+    /// </summary>
     private async Task Exchange(string type, object payload, CancellationToken token, bool requireAudio = false)
     {
         var id = Guid.NewGuid();
@@ -64,6 +84,15 @@ internal sealed class AnalyzerConnection(string host, int port, string pin) : ID
         if (requireAudio && (type is "analysis.data" or "analysis.heartbeat") && reply.Payload.Deserialize<AnalysisAccepted>(SocketProtocol.Json)?.State == "audioReconnecting")
             throw new IOException("Audio is interrupted; playback must resynchronize.");
     }
+
+    /// <summary>
+    /// Closes transport resources and forgets announcements so reconnecting reestablishes each analysis
+    /// session.
+    /// </summary>
     private void Reset() { stream?.Dispose(); socket?.Dispose(); stream = null; socket = null; announced.Clear(); }
+
+    /// <summary>
+    /// Closes the Analyzer channel without fabricating an execution-end command.
+    /// </summary>
     public void Dispose() => Reset();
 }

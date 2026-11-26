@@ -6,6 +6,10 @@ namespace MachiningMonitor.Service;
 /// <summary>Describes the existing HTTP API for Swagger UI.</summary>
 public static class ApiSwagger
 {
+
+    /// <summary>
+    /// Configures the OpenAPI document and API-key security declarations for the service endpoints.
+    /// </summary>
     public static void Configure(OpenApiOptions options)
     {
         options.AddDocumentTransformer((document, context, token) =>

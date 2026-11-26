@@ -5,6 +5,10 @@ using MachiningMonitor.Service.Recording;
 using Microsoft.Extensions.Options;
 
 namespace MachiningMonitor.Checks;
+
+/// <summary>
+/// Verifies machine-scoped recent-execution visibility and explicit history-clear behavior.
+/// </summary>
 internal static class RecentExecutionsChecks
 {
 

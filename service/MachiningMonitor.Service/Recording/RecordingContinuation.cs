@@ -2,6 +2,11 @@ using System.Globalization;
 using System.Text.Json;
 
 namespace MachiningMonitor.Service.Recording;
+
+/// <summary>
+/// Preserves timeline offsets, source identities and merged segment lists when capture continues with a
+/// reduced set of available inputs.
+/// </summary>
 public static class RecordingContinuation
 {
 

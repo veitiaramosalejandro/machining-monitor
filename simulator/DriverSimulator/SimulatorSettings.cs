@@ -6,6 +6,11 @@ using System.Security.AccessControl;
 
 namespace DriverSimulator;
 // Per-user Windows preferences in ProgramData; DPAPI CurrentUser protects the key, which cannot be transferred to another account.
+
+/// <summary>
+/// Persists the Driver simulator connection/program fields for the current Windows user, protecting the
+/// saved device key.
+/// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed class SimulatorSettings
 {
@@ -13,6 +18,11 @@ public sealed class SimulatorSettings
     public string Machine { get; set; } = "";
     public string MachineName { get; set; } = "";
     public string Program { get; set; } = "SIMULATION.NC";
+
+    /// <summary>
+    /// Work order entered for the next execution, stored separately from the CNC program name.
+    /// </summary>
+    public string Work { get; set; } = "";
     public string ProtectedKey { get; set; } = "";
 
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("MachiningMonitor.DriverSimulator.v1");

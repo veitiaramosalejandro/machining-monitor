@@ -1,11 +1,13 @@
 using MachiningMonitor.Contracts;
 using MachiningMonitor.Core;
 namespace QualityDeviceSimulator;
+
 /// <summary>Tracks independent executions and reports only actual machining-field changes.</summary>
 public sealed class DeviceContextLog
 {
     private readonly Dictionary<(Guid Machine,Guid Driver,string? Execution),MachiningContext> previous = new();
     private readonly Queue<(Guid Machine,Guid Driver,string? Execution)> order = new();
+
     /// <summary>Uses a compact first-receipt message and a bounded, detached comparison baseline.</summary>
     public string[] Receive(MachiningContext context)
     {

@@ -14,6 +14,10 @@ using MachiningMonitor.Driver.Client;
 
 namespace MachiningMonitor.Checks;
 
+/// <summary>
+/// Contains executable checks for the persistent Driver client, queue recovery and correlated TLS
+/// delivery.
+/// </summary>
 internal static partial class Program
 {
 
@@ -343,6 +347,10 @@ internal static partial class Program
         /// <summary>Releases the endpoint and temporary certificate after every client has been disposed.</summary>
         public async ValueTask DisposeAsync() { await StopAsync(); certificate.Dispose(); }
 
+        /// <summary>
+        /// Represents one controlled TLS peer connection used to inject acknowledgments, interruptions
+        /// and unsolicited service data.
+        /// </summary>
         private sealed class PeerConnection(SslStream stream)
         {
             private readonly SemaphoreSlim writes = new(1);

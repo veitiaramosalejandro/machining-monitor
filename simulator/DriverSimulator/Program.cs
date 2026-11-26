@@ -1,5 +1,9 @@
 namespace DriverSimulator;
 // Simulator entry point: no arguments or --gui opens the window; other arguments run the console simulation.
+
+/// <summary>
+/// Selects the Driver simulator desktop UI or its console execution mode at application startup.
+/// </summary>
 internal static class Program
 {
     // Windows Forms requires STA. ConsoleSimulation implements the console path separately and does not use SimulationSession.

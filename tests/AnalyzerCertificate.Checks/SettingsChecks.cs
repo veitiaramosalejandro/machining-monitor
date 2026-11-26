@@ -7,8 +7,17 @@ using System.Text.Json;
 using AnalyzerSimulator;
 using MachiningMonitor.Contracts;
 
+/// <summary>
+/// Exercises Analyzer configuration defaults, explicit overrides and certificate selection using
+/// isolated temporary files.
+/// </summary>
 internal static class SettingsChecks
 {
+
+    /// <summary>
+    /// Checks Analyzer settings resolution and certificate configuration against the supplied test
+    /// certificate without modifying user configuration.
+    /// </summary>
     public static async Task Run(X509Certificate2 certificate)
     {
         var folder=Path.Combine(Path.GetTempPath(),"analyzer96-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);

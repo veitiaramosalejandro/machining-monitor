@@ -20,6 +20,7 @@ namespace MachiningMonitor.DriverIntegration;
 /// </remarks>
 public sealed class RecordingExecution
 {
+
     /// <summary>Uses camelCase JSON properties; enum converters are supplied by the shared contracts.</summary>
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -205,6 +206,7 @@ public sealed class RecordingExecution
 /// <remarks>Use State for lifecycle decisions and Detail for display/diagnostics; do not parse translated prose as protocol.</remarks>
 public sealed class RecordingStatus
 {
+
     /// <summary>Service lifecycle state, such as starting, recording, stopping, completed, aborted or failed.</summary>
     public string State { get; set; } = "";
 

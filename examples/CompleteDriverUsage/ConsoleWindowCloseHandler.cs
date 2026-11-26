@@ -5,6 +5,10 @@ using System.Runtime.InteropServices;
 
 namespace CompleteDriverUsage;
 
+/// <summary>
+/// Bridges native Windows console-close signals to the example shutdown token while allowing a short
+/// interval for the final lifecycle batch.
+/// </summary>
 internal sealed class ConsoleWindowCloseHandler : IDisposable
 {
     private readonly CancellationTokenSource stopping;
@@ -12,8 +16,17 @@ internal sealed class ConsoleWindowCloseHandler : IDisposable
     private readonly Handler callback;
     private readonly bool registered;
     private int windowClosing;
+
+    /// <summary>
+    /// Reports a native close/logoff/shutdown request so the example does not block that termination
+    /// path with an interactive error prompt.
+    /// </summary>
     public bool IsWindowClosing => Volatile.Read(ref windowClosing) != 0;
 
+    /// <summary>
+    /// Registers the native handler and retains its delegate so Windows can safely call it until
+    /// disposal.
+    /// </summary>
     public ConsoleWindowCloseHandler(CancellationTokenSource stopping)
     {
         this.stopping = stopping;
@@ -23,6 +36,10 @@ internal sealed class ConsoleWindowCloseHandler : IDisposable
             ExampleConsole.Log("Console-window close handler unavailable; use q or Ctrl+C for graceful shutdown.");
     }
 
+    /// <summary>
+    /// Cancels work on console close/logoff/shutdown and briefly waits for cleanup; Ctrl+C remains
+    /// handled by Console.CancelKeyPress.
+    /// </summary>
     private bool HandleSignal(uint signal)
     {
         // CTRL_CLOSE_EVENT=2, CTRL_LOGOFF_EVENT=5, CTRL_SHUTDOWN_EVENT=6.
@@ -44,7 +61,14 @@ internal sealed class ConsoleWindowCloseHandler : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// Releases a waiting native close callback after the normal lifecycle shutdown has completed.
+    /// </summary>
     public void Complete() => completed.TrySetResult();
+
+    /// <summary>
+    /// Releases any close wait and unregisters the native callback before its delegate can be collected.
+    /// </summary>
     public void Dispose()
     {
         Complete();
@@ -52,9 +76,16 @@ internal sealed class ConsoleWindowCloseHandler : IDisposable
         GC.KeepAlive(callback);
     }
 
+    /// <summary>
+    /// Matches the Windows console-control callback signature and reports whether a signal was handled.
+    /// </summary>
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private delegate bool Handler(uint signal);
+
+    /// <summary>
+    /// Registers or removes a native console-control callback for the current process.
+    /// </summary>
     [DllImport("Kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetConsoleCtrlHandler(Handler handler, [MarshalAs(UnmanagedType.Bool)] bool add);

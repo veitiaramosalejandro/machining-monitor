@@ -5,25 +5,83 @@ using MachiningMonitor.Core;
 
 namespace CompleteDriverUsage;
 
+/// <summary>
+/// Defines the editable sequence description and ordered event entries loaded from events.json.
+/// </summary>
 internal sealed class EventSequence
 {
+
+    /// <summary>
+    /// Developer-facing explanation of the scenario file; it is not sent as machining data.
+    /// </summary>
     public string Description { get; set; } = "";
+
+    /// <summary>
+    /// Event entries in playback order, including declared start/end status companions and disabled
+    /// alternatives.
+    /// </summary>
     public List<ScenarioEvent> Events { get; set; } = [];
 }
 
+/// <summary>
+/// Describes an enabled event, its typed value and the delay before it; description is documentation
+/// rather than a transport field.
+/// </summary>
+/// <remarks>
+/// The first and last state/activity entries declare SDK-generated companions. Their delays must be
+/// zero; playback consumes each boundary triple in one atomic SDK operation to avoid duplicate status
+/// events.
+/// </remarks>
 internal sealed class ScenarioEvent
 {
+
+    /// <summary>
+    /// Stable EventOccurrence identifier; templates use numbers, while legacy names remain readable.
+    /// </summary>
     public EventOccurrence Occurrence { get; set; }
+
+    /// <summary>
+    /// Includes this entry in playback when true; a disabled entry adds neither an event nor a delay.
+    /// </summary>
     public bool Enabled { get; set; } = true;
     // Delay BEFORE this event, after acceptance of the preceding event/batch.
+
+    /// <summary>
+    /// Wait in seconds before this event after the preceding accepted event/batch; lifecycle status
+    /// companions require zero.
+    /// </summary>
     public double DelaySeconds { get; set; } = 3;
+
+    /// <summary>
+    /// Occurrence-specific scalar or partial context value; the start placeholder is replaced by the
+    /// separate initial context and end/alarm values are null.
+    /// </summary>
     public JsonElement? Value { get; set; }
+
+    /// <summary>
+    /// Optional Driver notes sent with ordinary events; SDK lifecycle operations generate their own
+    /// boundary notes.
+    /// </summary>
     public string? Notes { get; set; }
+
+    /// <summary>
+    /// Developer-facing explanation retained in the JSON file; it is neither printed during playback nor
+    /// sent as event data.
+    /// </summary>
     public string? Description { get; set; }
 }
 
+/// <summary>
+/// Combines a complete initial context template with a validated sequence whose boundary triples are
+/// consumed once by the SDK.
+/// </summary>
 internal sealed record ExampleScenario(MachiningContext Context, IReadOnlyList<ScenarioEvent> Events)
 {
+
+    /// <summary>
+    /// Parses both data files and validates the enabled start/end triples and ordinary values before any
+    /// execution is sent.
+    /// </summary>
     public static ExampleScenario Load(ExampleSettings settings)
     {
         T Read<T>(string file, JsonSerializerOptions options)
@@ -66,6 +124,10 @@ internal sealed record ExampleScenario(MachiningContext Context, IReadOnlyList<S
         return new(context, events);
     }
 
+    /// <summary>
+    /// Rejects unsupported Driver occurrences, invalid readings and unsafe context/tool patches before
+    /// they reach the durable outbox.
+    /// </summary>
     private static void ValidateValue(ScenarioEvent entry)
     {
         var occurrence = entry.Occurrence;

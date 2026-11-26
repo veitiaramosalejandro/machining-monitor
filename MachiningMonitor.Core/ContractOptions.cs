@@ -28,8 +28,8 @@ public static class ContractOptions
     /// <summary>Returns all domain choices consumed by the Web editor and the legacy-format adapter.</summary>
     public static object All => new
     {
-        // The legacy v366 editor cannot reopen a recording containing ContextChanged.
-        // Keep that member available to readers/reducers, while authoring compatible occurrences.
+        // Keep the compact Web authoring list while readers/reducers use allOccurrences
+        // to retain imported context patches and the complete protocol occurrence set.
         occurrences = Values<EventOccurrence>(true).Where(option => option.Value != (int)EventOccurrence.ContextChanged).ToArray(),
         allOccurrences = Values<EventOccurrence>(true), qualities = Values<QualityClassification>(),
         states = Values<MachineState>(), activities = Values<MachineActivity>(),

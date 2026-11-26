@@ -4,6 +4,10 @@ using System.Text.Json.Serialization;
 
 namespace AnalyzerSimulator;
 
+/// <summary>
+/// Resolves listener, FFmpeg and certificate settings from the Analyzer configuration file and
+/// command-line overrides.
+/// </summary>
 public sealed class AnalyzerSettings
 {
     public string ListenAddress { get; set; } = "0.0.0.0";
@@ -13,9 +17,16 @@ public sealed class AnalyzerSettings
     public string CertificateThumbprint { get; set; } = "";
     public string CertificateStore { get; set; } = "LocalMachine";
 
+    /// <summary>
+    /// Deserializes the editable Analyzer configuration before defaults and path resolution are applied.
+    /// </summary>
     private sealed class FileSettings { public AnalyzerSettings Analyzer { get; set; } = new(); }
     public static string SettingsPath => Path.Combine(Environment.GetEnvironmentVariable("ANALYZERSIMULATOR_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MachiningMonitor", "AnalyzerSimulator"), "settings.json");
 
+    /// <summary>
+    /// Loads the selected configuration, applies explicit options and resolves executable/certificate
+    /// paths for the chosen deployment.
+    /// </summary>
     public static AnalyzerSettings Load(string[] args, string baseDirectory)
     {
         var options = new Dictionary<string, string>(StringComparer.Ordinal);

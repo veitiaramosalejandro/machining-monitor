@@ -10,6 +10,11 @@ using System.Net.Sockets;
 using System.Text.Json;
 
 namespace MachiningMonitor.Checks;
+
+/// <summary>
+/// Exercises simulator event values, identities, context updates and recording feedback through isolated
+/// service fixtures.
+/// </summary>
 internal static class DriverSimulatorChecks
 {
 

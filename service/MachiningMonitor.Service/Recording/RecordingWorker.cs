@@ -6,8 +6,18 @@ using Microsoft.Extensions.Options;
 
 namespace MachiningMonitor.Service.Recording;
 // Consumes the durable inbox independently of SQL delivery. Driver events control the actual capture here.
+
+/// <summary>
+/// Consumes the durable Driver inbox to project machining contexts and manage capture startup,
+/// continuation, finalization and restart recovery.
+/// </summary>
 public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, RecordingConfigurationStore configurations, IOptions<RecordingOptions> options, ILogger<RecordingWorker> logger, WebAdministration administration) : BackgroundService
 {
+
+    /// <summary>
+    /// Owns one active FFmpeg process, readiness monitor, original settings and continuation timeline
+    /// for a machine execution.
+    /// </summary>
     private sealed class Capture(Process process, CaptureLog164 monitor, ExecutionRecording execution, MachineRecordingConfiguration config)
     {
         public Process Process { get; set; } = process;

@@ -9,7 +9,12 @@ using System.Security.Cryptography;
 using System.Collections.Concurrent;
 
 namespace DriverSimulator;
-// One execution, with stable request identities even when the user retries after a timeout.
+// One service connection can carry sequential executions; each run preserves its request identities on retry.
+
+/// <summary>
+/// Owns the simulator&apos;s service connection and retry-stable execution/event identities while
+/// exposing received context and recording confirmations to the UI.
+/// </summary>
 public sealed class SimulationSession : IDisposable
 {
     private readonly HttpClient client;
@@ -48,6 +53,12 @@ public sealed class SimulationSession : IDisposable
     private Guid context = Guid.NewGuid();
     public Guid Machine { get; }
     public string ProgramName { get; private set; }
+
+    /// <summary>
+    /// Optional work order for the next initial context; null retains legacy simulation defaults,
+    /// while an explicitly empty value remains empty and is not replaced by the program name.
+    /// </summary>
+    public string? Work { get; private set; }
     private readonly string machineName;
     public bool StartAttempted { get; private set; }
     public bool StartAccepted { get; private set; }
@@ -60,10 +71,12 @@ public sealed class SimulationSession : IDisposable
     public bool ExecutionFinished { get; private set; }
     public event Action<string>? ConnectionStatusChanged;
 
-    // One instance per program execution. Validate the machine key; HTTPS uses the normal system certificate validation.
+    // One connection can carry successive executions; each run has its own context and event identities.
 
-    /// <summary>Prepares an execution and selects HTTP/HTTPS or TLS sockets from the address scheme.</summary>
-    public SimulationSession(string address, Guid machine, string key, string program, string machineName = "")
+    /// <summary>
+    /// Creates the persistent TLS simulator connection and prepares its initial program and work order.
+    /// </summary>
+    public SimulationSession(string address, Guid machine, string key, string program, string machineName = "",string? work=null)
     {
         // Keep the same event identities after uncertain deliveries so retries cannot create duplicate executions.
         if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != "tls" || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.AbsolutePath != "/")
@@ -126,7 +139,8 @@ public sealed class SimulationSession : IDisposable
             sockets.Start();
         }
         ProgramName = program.Trim();
-        contextJson = JsonSerializer.Serialize(SimulatedContext.Create(Machine, ProgramName, session, context, ExecutionId, DateTimeOffset.UtcNow, machineName), Json);
+        Work=work?.Trim();
+        contextJson = JsonSerializer.Serialize(SimulatedContext.Create(Machine, ProgramName, session, context, ExecutionId, DateTimeOffset.UtcNow, machineName,Work), Json);
     }
 
     // POST to the context or event ingestion endpoint. A 2xx response confirms HTTP acceptance, not physical capture startup or finalization.
@@ -175,6 +189,10 @@ public sealed class SimulationSession : IDisposable
     public Task<SimulationEventReceipt> SendOccurrenceAsync(EventOccurrence occurrence, string notes, JsonElement? value = null)
         => SendOccurrenceCoreAsync(occurrence, notes, value, allowPendingStart: false);
 
+    /// <summary>
+    /// Builds or reuses an immutable occurrence, queues its lifecycle companions and updates local state
+    /// only after acceptance; shutdown can queue an end behind an unacknowledged start.
+    /// </summary>
     private async Task<SimulationEventReceipt> SendOccurrenceCoreAsync(EventOccurrence occurrence, string notes, JsonElement? value, bool allowPendingStart)
     {
         if (occurrence == EventOccurrence.ExecutionStarted && ExecutionFinished)
@@ -259,6 +277,10 @@ public sealed class SimulationSession : IDisposable
     /// <summary>Returns a detached snapshot for initializing the event value editor.</summary>
     public MachiningContext CurrentContext => JsonSerializer.Deserialize<MachiningContext>(contextJson, Json)!;
 
+    /// <summary>
+    /// Builds the initial execution context using the start event&apos;s identity, sequence and
+    /// timestamp, with Running/Machining boundary status.
+    /// </summary>
     private JsonElement InitialValue(long sequence, DateTimeOffset occurredAt)
     {
         var initial = JsonSerializer.Deserialize<MachiningContext>(contextJson, Json)!;
@@ -271,6 +293,9 @@ public sealed class SimulationSession : IDisposable
         return JsonSerializer.SerializeToElement(initial, Json);
     }
 
+    /// <summary>
+    /// Advances the local projected context and execution flags after the service accepts an occurrence.
+    /// </summary>
     private void ConfirmOccurrence(MachiningEvent item)
     {
         var previous = JsonSerializer.Deserialize<MachiningContext>(contextJson, Json)!;
@@ -286,22 +311,35 @@ public sealed class SimulationSession : IDisposable
         }
     }
 
-    public void PrepareExecution(string program)
+    /// <summary>
+    /// Allocates a new execution context and resets per-run retry/notification state before sending
+    /// another CNC program start.
+    /// </summary>
+    /// <remarks>
+    /// Omitting work preserves the previous work-order setting. Pass an empty string to clear it;
+    /// neither operation changes the independently supplied program name.
+    /// </remarks>
+    public void PrepareExecution(string program,string? work=null)
     {
         if (StartAccepted && !ExecutionFinished)
             throw new InvalidOperationException("Termine ou aborte a execução atual antes de iniciar outra.");
         if (string.IsNullOrWhiteSpace(program) || program.Length > 256)
             throw new ArgumentException("Indique um nome de programa até 256 caracteres.");
         ProgramName = program.Trim();
+        Work=work?.Trim()??Work;
         ExecutionId = Guid.NewGuid().ToString("N");
         session = Guid.NewGuid(); context = Guid.NewGuid(); nextEventSequence = 10;
-        contextJson = JsonSerializer.Serialize(SimulatedContext.Create(Machine, ProgramName, session, context, ExecutionId, DateTimeOffset.UtcNow, machineName), Json);
+        contextJson = JsonSerializer.Serialize(SimulatedContext.Create(Machine, ProgramName, session, context, ExecutionId, DateTimeOffset.UtcNow, machineName,Work), Json);
         pendingStart = null; pendingEnd = null; StartAttempted = false; StartAccepted = false;
         EndAccepted = false; RecordingTerminated = false; ExecutionFinished = false;
         StartedAt = null; EndedAt = null; notificationCursor = 0; displayedNotifications.Clear();
         sockets?.Subscribe(ExecutionId);
     }
 
+    /// <summary>
+    /// Provides a typed sample value for an occurrence when the operator has not supplied an explicit
+    /// value.
+    /// </summary>
     private static JsonElement? SampleValue(EventOccurrence occurrence) => occurrence switch
     {
         EventOccurrence.SpindleAdjusted or EventOccurrence.FeedAdjusted => JsonSerializer.SerializeToElement(Random.Shared.Next(50, 151)),
@@ -429,6 +467,10 @@ public sealed class SimulationSession : IDisposable
 }
 
 // Service status DTO. DurationSeconds comes from the service; the window timer does not measure actual media duration.
+
+/// <summary>
+/// Describes the service-reported capture state and timing shown for the current simulator execution.
+/// </summary>
 public sealed class ExecutionStatus
 {
     public Guid MachineId { get; set; }
@@ -440,6 +482,11 @@ public sealed class ExecutionStatus
 }
 
 // Notification ordered by Id: use State for logic and Detail for display/diagnostics, never parse prose as a protocol.
+
+/// <summary>
+/// Carries a recording outcome and cursor received from the service rather than inferred from the local
+/// simulator timer.
+/// </summary>
 public sealed class SimulationNotification
 {
     public string? ExecutionId { get; set; }
@@ -450,6 +497,10 @@ public sealed class SimulationNotification
 }
 
 // History page. This implementation derives the cursor from received IDs and uses HasMore to request the next page.
+
+/// <summary>
+/// Groups service recording notifications with the cursor needed to request the next page.
+/// </summary>
 public sealed class NotificationPage
 {
     public List<SimulationNotification>? Items { get; set; }
@@ -458,6 +509,11 @@ public sealed class NotificationPage
 }
 
 // Durable ingestion receipt returned by the service for a context or event message.
+
+/// <summary>
+/// Combines the service ingestion receipt with the actual occurrence/value used for concise simulator
+/// acknowledgment logging.
+/// </summary>
 public sealed record SimulationEventReceipt(
     string? Route,
     Guid MessageId,

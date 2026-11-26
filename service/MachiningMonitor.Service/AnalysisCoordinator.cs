@@ -254,7 +254,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Start from current inbox tail: a service restart must not replay old production executions.
-        // The Analyzer automatically terminates pre-restart sessions when their lease expires.
+        // A control interruption does not prove machining ended; explicit execution lifecycle stops remain authoritative.
         while (true) { var tail = inbox.ReadAfter(cursor, 1000); if (tail.Count == 0) break; cursor = tail[^1].Ordinal; }
         try
         {

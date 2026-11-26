@@ -7,6 +7,10 @@ using System.Text;
 
 namespace MachiningMonitor.Service;
 // Machine-specific settings and durable state live outside the deployed solution.
+
+/// <summary>
+/// Loads the service-owned persistent configuration and resolves its storage location during startup.
+/// </summary>
 public static class PersistentSettings
 {
     public static string Root => Path.GetFullPath(Environment.GetEnvironmentVariable("MACHININGMONITOR_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MachiningMonitor"));

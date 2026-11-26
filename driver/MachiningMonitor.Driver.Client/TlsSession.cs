@@ -11,6 +11,10 @@ using MachiningMonitor.Contracts;
 
 namespace MachiningMonitor.Driver.Client;
 
+/// <summary>
+/// Owns one authenticated TLS connection, correlated request waits and unsolicited-frame reception;
+/// durable message state belongs to DriverStore.
+/// </summary>
 internal sealed class TlsSession : IAsyncDisposable
 {
     private readonly DriverClientOptions options;
