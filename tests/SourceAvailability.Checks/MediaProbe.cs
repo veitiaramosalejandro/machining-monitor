@@ -5,8 +5,17 @@ using MachiningMonitor.Service;
 using MachiningMonitor.Service.Recording;
 using Microsoft.Extensions.Logging.Abstractions;
 
+/// <summary>
+/// Checks real media-source availability and optional manager audio authorization using isolated probe
+/// processes.
+/// </summary>
 static class MediaProbe
 {
+
+    /// <summary>
+    /// Runs the supplied media server and FFmpeg probe fixtures and verifies reachable sources and
+    /// optional authenticated playback access.
+    /// </summary>
     public static async Task Check(string serverPath, string ffmpeg, string? managerAuthScript = null)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);

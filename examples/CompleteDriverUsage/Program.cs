@@ -8,8 +8,17 @@ using MachiningMonitor.Driver.Client;
 
 namespace CompleteDriverUsage;
 
+/// <summary>
+/// Demonstrates service connection, timed Driver events and retry-safe lifecycle shutdown using editable
+/// JSON sample data.
+/// </summary>
 public static class Program
 {
+
+    /// <summary>
+    /// Loads the example configuration, installs console shutdown handling and reports structured
+    /// startup or delivery failures.
+    /// </summary>
     public static async Task<int> Main(string[] args)
     {
         if (args.Contains("--help")) { ExampleConsole.PrintHelp(); return 0; }
@@ -62,6 +71,14 @@ public static class Program
         return exitCode;
     }
 
+    /// <summary>
+    /// Connects the Driver client, plays the validated scenario and ensures an active execution receives
+    /// one final lifecycle batch before disconnecting.
+    /// </summary>
+    /// <remarks>
+    /// Replace scenario data with existing CNC variables/callbacks in the real Driver. Retain the
+    /// message identity, shared sequence allocation and independent shutdown deadline shown here.
+    /// </remarks>
     private static async Task RunAsync(ExampleSettings settings, CancellationToken token)
     {
         // 1. PREPARE AND VALIDATE THE RUN -----------------------------------------
@@ -226,6 +243,10 @@ public static class Program
         }
     }
 
+    /// <summary>
+    /// Logs one accepted lifecycle boundary and its two automatically generated machine state/activity
+    /// companions.
+    /// </summary>
     private static void LogBoundary(EventOccurrence occurrence, MachineState state, MachineActivity activity)
     {
         ExampleConsole.Log("ACCEPTED: " + occurrence);

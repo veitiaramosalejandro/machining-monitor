@@ -2,6 +2,11 @@ using System.Diagnostics;
 using System.Text.RegularExpressions;
 
 namespace MachiningMonitor.Service.Recording;
+
+/// <summary>
+/// Probes configured RTSP inputs and reports their availability for recording startup and failure
+/// diagnosis.
+/// </summary>
 public static class RecordingSources
 {
     public const int AvailabilityTimeoutSeconds = 5;
@@ -50,6 +55,10 @@ public static class RecordingSources
         return false;
     }
 
+    /// <summary>
+    /// Reports one audio/camera source probe with a readable explanation, separately from overall
+    /// capture state.
+    /// </summary>
     public sealed record Availability(string Kind, string Name, bool Available, string Information);
     private static readonly SemaphoreSlim CheckGate = new(1, 1);
 

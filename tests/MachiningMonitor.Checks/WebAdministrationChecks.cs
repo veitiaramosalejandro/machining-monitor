@@ -7,6 +7,11 @@ using System.Text;
 using System.Text.Json;
 
 namespace MachiningMonitor.Checks;
+
+/// <summary>
+/// Exercises local web authentication, independent device keys and machine registration/identity
+/// administration.
+/// </summary>
 internal static class WebAdministrationChecks
 {
 

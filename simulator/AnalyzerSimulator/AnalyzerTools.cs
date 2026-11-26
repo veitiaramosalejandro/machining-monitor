@@ -1,7 +1,16 @@
 namespace AnalyzerSimulator;
 
+/// <summary>
+/// Locates the FFmpeg executable needed by Analyzer audio reception without depending on a fixed
+/// machine-wide installation.
+/// </summary>
 public static class AnalyzerTools
 {
+
+    /// <summary>
+    /// Resolves FFmpeg from the explicit configuration and supported deployment/search locations,
+    /// reporting a missing executable clearly.
+    /// </summary>
     public static string FindFFmpeg(string? configured, string baseDirectory, string workingDirectory, string? searchPath)
     {
         if (!string.IsNullOrWhiteSpace(configured))

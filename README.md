@@ -1,3 +1,15 @@
+# Machining Monitor v151
+
+Standalone PowerShell event compatibility and separate work-order fields. See LEIA-ME_v151.txt and VALIDACAO_v151.txt.
+
+# Machining Monitor v150
+
+Recording and context/program lists display ProgramName independently of Work. See LEIA-ME_v150.txt.
+
+# Machining Monitor v149
+
+English XML summaries, explicit integration/lifecycle responsibilities and solution-wide documentation checks. See LEIA-ME_v149.txt and docs/CodeDocumentation.md.
+
 # Machining Monitor v148
 
 O serviço encaminha os eventos do Driver para o Dispositivo, com eventos e contextos identificados no log. Consulte LEIA-ME_v148.txt.

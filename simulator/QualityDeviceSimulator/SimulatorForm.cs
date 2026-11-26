@@ -2,6 +2,10 @@ using MachiningMonitor.Contracts;
 
 namespace QualityDeviceSimulator;
 
+/// <summary>
+/// Hosts the independent quality device&apos;s connection settings, classification controls and
+/// distinctly labelled event/context reception log.
+/// </summary>
 public sealed class SimulatorForm : Form
 {
     private readonly TextBox address=new(){Dock=DockStyle.Fill}, machine=new(){Dock=DockStyle.Fill}, machineName=new(){Dock=DockStyle.Fill}, key=new(){Dock=DockStyle.Fill,UseSystemPasswordChar=true};
@@ -15,7 +19,22 @@ public sealed class SimulatorForm : Form
     private ClassificationSession? session;
     private bool busy,loading=true;
     private string? fingerprint;
-    private sealed record Choice(QualityClassification Value,string Label){public override string ToString()=>Label;}
+
+    /// <summary>
+    /// Associates a quality classification identifier with its Portuguese operator-facing label.
+    /// </summary>
+    private sealed record Choice(QualityClassification Value,string Label){
+
+        /// <summary>
+        /// Returns the localized quality label without changing the numeric classification sent to the
+        /// service.
+        /// </summary>
+        public override string ToString()=>Label;}
+
+    /// <summary>
+    /// Builds the device UI, restores saved fields and wires automatic connection, classification and
+    /// shutdown interactions.
+    /// </summary>
     public SimulatorForm()
     {
         Text="QualityDeviceSimulator — TCP/TLS";ClientSize=new Size(700,580);MinimumSize=new Size(640,580);StartPosition=FormStartPosition.CenterScreen;Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;
@@ -37,9 +56,26 @@ public sealed class SimulatorForm : Form
         Shown+=(_,_)=>Connect();send.Click+=async(_,_)=>await Send();
         FormClosing+=(_,e)=>{if(busy)e.Cancel=true;else Save();};FormClosed+=(_,_)=>{saveTimer.Dispose();session?.Dispose();};
     }
+
+    /// <summary>
+    /// Runs a callback on the owning UI thread only while the form is still available.
+    /// </summary>
     private void UI(Action action){if(!IsDisposed&&IsHandleCreated)BeginInvoke(()=>{if(!IsDisposed)action();});}
+
+    /// <summary>
+    /// Appends one date/time-prefixed device message to the on-screen log.
+    /// </summary>
     private void Write(string text)=>log.AppendText($"[{DateTime.Now:dd/MM/yyyy HH:mm:ss}] {text}{Environment.NewLine}");
+
+    /// <summary>
+    /// Persists the editable device connection fields for the next simulator launch.
+    /// </summary>
     private void Save(){try{new SimulatorSettings{ServiceUrl=address.Text.Trim(),Machine=machine.Text.Trim(),MachineName=machineName.Text.Trim()}.Save(key.Text.Trim());}catch(Exception e)when(e is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException){Write("Não foi possível guardar as definições.");}}
+
+    /// <summary>
+    /// Recreates the device session when connection fields change and attaches status, context and
+    /// forwarded-event callbacks.
+    /// </summary>
     private void Connect()
     {
         var next=string.Join("|",address.Text.Trim(),machine.Text.Trim(),key.Text.Trim());if(next==fingerprint&&session is not null)return;
@@ -56,6 +92,11 @@ public sealed class SimulatorForm : Form
             session=created;fingerprint=next;created.Start();status.Text="A estabelecer ligação TCP/TLS ao serviço…";
         }catch(Exception e)when(e is ArgumentException or FormatException or IOException or UnauthorizedAccessException or MachiningMonitor.Driver.Client.DriverClientException){status.Text=e.Message;Write(e.Message);}
     }
+
+    /// <summary>
+    /// Submits the selected quality value through the device session and reports the actual accepted
+    /// classification while preventing overlapping sends.
+    /// </summary>
     private async Task Send()
     {
         if(session is null)return;busy=true;send.Enabled=false;

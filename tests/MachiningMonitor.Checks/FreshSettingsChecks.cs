@@ -3,8 +3,18 @@ using MachiningMonitor.Service;
 using Microsoft.Extensions.Configuration;
 
 namespace MachiningMonitor.Checks;
+
+/// <summary>
+/// Verifies first-run service configuration and machine identity creation without inheriting a
+/// developer&apos;s saved settings.
+/// </summary>
 internal static class FreshSettingsChecks
 {
+
+    /// <summary>
+    /// Loads fresh settings under the supplied temporary root and checks initial identity/configuration
+    /// defaults.
+    /// </summary>
     public static void Run(string root)
     {
         var originalHome = Environment.GetEnvironmentVariable("MACHININGMONITOR_HOME");

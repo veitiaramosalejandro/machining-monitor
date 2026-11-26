@@ -10,7 +10,22 @@ namespace DriverSimulator;
 public sealed class ContextPatchDialog : Form
 {
     public JsonElement Value { get; private set; }
-    private sealed record EnumChoice(int? Value,string Label) { public override string ToString()=>Value is {} number?number+" ("+Label+")":Label; }
+
+    /// <summary>
+    /// Pairs a nullable contract enum identifier with the readable label shown in the context patch
+    /// editor.
+    /// </summary>
+    private sealed record EnumChoice(int? Value,string Label) { 
+
+        /// <summary>
+        /// Displays the enum choice label without changing the underlying contract identifier.
+        /// </summary>
+        public override string ToString()=>Value is {} number?number+" ("+Label+")":Label; }
+
+    /// <summary>
+    /// Builds an editor for the selected context/tool patch, initializing editable values from the
+    /// current snapshot and any pending patch.
+    /// </summary>
     public ContextPatchDialog(EventOccurrence occurrence,MachiningContext? context,JsonElement? previous)
     {
         Text=occurrence==EventOccurrence.ContextChanged?"Alteração do contexto":"Dados da ferramenta";

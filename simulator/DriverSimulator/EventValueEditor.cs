@@ -16,8 +16,20 @@ public sealed class EventValueEditor : TableLayoutPanel
     private MachiningContext? snapshot;
     private JsonElement? patch;
     private bool configuring,dirty;
-    private sealed record Option(int Value,string Label) { public override string ToString() => Value+" ("+Label+")"; }
 
+    /// <summary>
+    /// Pairs a concrete enum identifier with the display text used by the event-value selector.
+    /// </summary>
+    private sealed record Option(int Value,string Label) { 
+
+        /// <summary>
+        /// Returns the readable event-value option label for the selection control.
+        /// </summary>
+        public override string ToString() => Value+" ("+Label+")"; }
+
+    /// <summary>
+    /// Creates the controls used to edit numeric, enum and structured event values.
+    /// </summary>
     public EventValueEditor()
     {
         AutoSize=true;Dock=DockStyle.Top;ColumnCount=1;
@@ -26,6 +38,11 @@ public sealed class EventValueEditor : TableLayoutPanel
         choice.SelectedIndexChanged+=(_,_)=>{if(!configuring)dirty=true;};
         edit.Click+=(_,_)=>{var previousDirty=dirty;dirty=true;using var dialog=new ContextPatchDialog(occurrence,snapshot,patch);if(dialog.ShowDialog(FindForm())==DialogResult.OK){patch=dialog.Value;hint.Text=patch.Value.EnumerateObject().Count()+" campo(s) preenchido(s).";}else dirty=previousDirty;};
     }
+
+    /// <summary>
+    /// Selects the appropriate editor for an occurrence and initializes its value from the current
+    /// machining context.
+    /// </summary>
     public void Configure(EventOccurrence selected,MachiningContext? current)
     {
         configuring=true;
@@ -59,12 +76,18 @@ public sealed class EventValueEditor : TableLayoutPanel
             _=>structured?"Preencha os campos a alterar.":enumeration?"Selecione o valor a enviar.":"O valor é definido automaticamente para este evento." };
         dirty=false;configuring=false;
     }
+
     /// <summary>Refreshes untouched defaults while preserving an edit already in progress.</summary>
     public void UpdateCurrentContext(MachiningContext current)
     {
         snapshot=current;
         if(!dirty)Configure(occurrence,current);
     }
+
+    /// <summary>
+    /// Validates the active editor and returns the typed JSON value to send, using null for value-free
+    /// events.
+    /// </summary>
     public JsonElement? ReadValue()
     {
         if(!EventValueRules.HasValue(occurrence))return null;

@@ -4,6 +4,10 @@ using MachiningMonitor.Contracts;
 
 namespace DriverSimulator;
 // Convert service states into UI messages. The Driver must not treat these descriptions as its contract.
+
+/// <summary>
+/// Formats concise Driver event receipts, enum values and service-issued recording outcomes for display.
+/// </summary>
 public static class SimulatorLog
 {
 

@@ -54,7 +54,7 @@ function Get-DisplayValue {
     if ($null -eq $Object) { return '-' }
     $property = $Object.PSObject.Properties[$Name]
     if ($null -eq $property -or $null -eq $property.Value) { return '-' }
-    if($Name -in @('Notes','Machine','Work','Operation','Type')){
+    if($Name -in @('Notes','Machine','ProgramName','Work','Operation','Type')){
         $value=([string]$property.Value -replace '[\x00-\x09\x0B\x0C\x0E-\x1F\x7F|]',' ').Trim()
         $value=[regex]::Replace($value,'\r\n|\r|\n',[Environment]::NewLine)
     }else{
@@ -154,15 +154,18 @@ function Get-RecordingRow {
     catch{$note+=' (contexts.json inválido)'}
     if($contexts.Count){
         $context=Copy-RecordingContextValue $contexts[0]
-        foreach($key in @('Machine','Work','Operation','Notes')){
+        foreach($key in @('Machine','ProgramName','Operation','Notes')){
             $separator=[Environment]::NewLine
-            $context.$key=(@($contexts | ForEach-Object {$value=Get-DisplayValue $_ $key;if($value -ne '-'){$value}} | Select-Object -Unique) -join $separator)
+            $value=(@($contexts | ForEach-Object {$display=Get-DisplayValue $_ $key;if($display -ne '-'){$display}} | Select-Object -Unique) -join $separator)
+            $context | Add-Member NoteProperty $key $value -Force
         }
         $context.Tool.Type=(@($contexts | ForEach-Object {$value=Get-DisplayValue $_.Tool 'Type';if($value -ne '-'){$value}} | Select-Object -Unique) -join [Environment]::NewLine)
     }
     $tool = $null
     if ($null -ne $context) { $tool = $context.Tool }
     $notesDisplay = Get-DisplayValue $context 'Notes'
+    $programDisplay = Get-RecordingProgramName $context $metadata
+    if([string]::IsNullOrWhiteSpace($programDisplay)){$programDisplay='-'}
     $modeDisplay=Get-UiText ($mode+$note)
     $cameraCount=@($metadata.Cameras | Where-Object {$_}).Count
     if($cameraCount -gt 1){$modeDisplay+=' — '+$cameraCount+(Get-SelectionText ' cameras' ' câmaras')}
@@ -172,7 +175,7 @@ function Get-RecordingRow {
             Get-RecordingStartDisplay $metadata $Folder
             Get-RecordingDurationDisplay $metadata $recordingFolder
             Get-DisplayValue $context 'Machine'
-            Get-DisplayValue $context 'Work'
+            $programDisplay
             Get-DisplayValue $context 'Operation'
             Get-DisplayValue $tool 'Type'
             $notesDisplay

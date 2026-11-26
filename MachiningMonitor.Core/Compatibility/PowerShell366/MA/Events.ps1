@@ -663,7 +663,7 @@ function Get-QualityPlaybackTitle {
     } catch { }
     if($null -eq $Entries){$Entries=@(Read-RecordingContexts $Folder)}
     $context=(Get-ProjectedRecordingContextAt $Entries $Items $Seconds).context
-    $fields=@($context.Machine,$context.Work,$context.Operation,$context.Tool.Type)
+    $fields=@($context.Machine,(Get-RecordingProgramName $context),$context.Operation,$context.Tool.Type)
     $values=@(foreach ($field in $fields) {
         $text=([string]$field -replace '[\x00-\x1F\x7F]',' ').Trim()
         if ([string]::IsNullOrWhiteSpace($text)) { '-' } else { $text }
@@ -870,7 +870,7 @@ namespace MachiningMonitor {
         $s=$sender.Tag; $range=Get-TimelineRange $s
         $time=[Math]::Max(0.0,[Math]::Min($s.Duration,($s.Duration*($eventArgs.X-$range.X)/[Math]::Max(1.0,$range.Y-$range.X))))
         $entry=Get-ProjectedRecordingContextAt $s.ContextEntries $s.Items $time
-        $text=(Format-AnnotationTime $time)+' | '+(Get-QualityText 'Context/program: ' 'Contexto/programa: ')+$entry.context.Work+' | '+$entry.context.Operation+' | '+$entry.context.Tool.Tool
+        $text=(Format-AnnotationTime $time)+' | '+(Get-QualityText 'Context/program: ' 'Contexto/programa: ')+(Get-RecordingProgramName $entry.context)+' | '+$entry.context.Operation+' | '+$entry.context.Tool.Tool
         if ($s.Tooltip.GetToolTip($sender) -ne $text) { $s.Tooltip.SetToolTip($sender,$text) }
     })
     $timeline.Add_MouseLeave({ param($sender,$eventArgs)
@@ -1423,7 +1423,7 @@ function Add-EventListContextRow {
     param($State,$Entry,[double]$End,[string[]]$SelectedIds)
     $hour='-'
     if($null -ne $State.RecordingStart){$hour=$State.RecordingStart.AddSeconds([double]$Entry.timestamp_seconds).ToString('HH:mm:ss.fff',[Globalization.CultureInfo]::InvariantCulture)}
-    $program=([string]$Entry.context.Work -replace '[\r\n\t]+',' ').Trim()
+    $program=([string](Get-RecordingProgramName $Entry.context) -replace '[\r\n\t]+',' ').Trim()
     $operation=([string]$Entry.context.Operation -replace '[\r\n\t]+',' ').Trim()
     $text=$program+' | '+$operation
     $row=New-Object Windows.Forms.ListViewItem($hour)

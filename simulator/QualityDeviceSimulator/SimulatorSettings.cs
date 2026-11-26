@@ -6,6 +6,11 @@ using System.Security.AccessControl;
 
 namespace QualityDeviceSimulator;
 // Per-user Windows preferences in ProgramData; DPAPI CurrentUser protects the key, which cannot be transferred to another account.
+
+/// <summary>
+/// Persists per-user classification-device connection fields and protects the saved device key with the
+/// Windows user identity.
+/// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed class SimulatorSettings
 {

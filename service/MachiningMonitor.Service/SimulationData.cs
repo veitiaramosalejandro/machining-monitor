@@ -2,6 +2,11 @@ using MachiningMonitor.Contracts;
 
 namespace MachiningMonitor.Service;
 // A complete synthetic snapshot, constructed once per execution and reused unchanged on retries.
+
+/// <summary>
+/// Expands explicit simulation requests into retry-stable machining values and associated
+/// lifecycle/reading events without changing normal Driver payloads.
+/// </summary>
 public static class SimulationData
 {
 
@@ -76,7 +81,7 @@ public static class SimulationData
         if (contract is MachiningContext context && context.Simulation == 1)
         {
             var generated = Create(context.MachineId, context.ProgramName ?? "Simulation", context.DriverSessionId,
-                context.ContextId, context.ExecutionId ?? "", context.OccurredAtUtc, context.MachineName ?? "");
+                context.ContextId, context.ExecutionId ?? "", context.OccurredAtUtc, context.MachineName ?? "",context.Work);
             generated.Sequence = context.Sequence;
             return generated;
         }
@@ -114,8 +119,11 @@ public static class SimulationData
     }
     // Replace synthetic data with actual Driver values. A context is a complete snapshot, not a CNC command.
 
-    /// <summary>Builds a realistic CNC context fixture using the supplied permanent machine, session and program-execution identities.</summary>
-    public static MachiningContext Create(Guid machine, string program, Guid session, Guid context, string execution, DateTimeOffset at, string machineName = "")
+    /// <summary>
+    /// Builds a realistic CNC fixture while preserving supplied identities and an explicit work order;
+    /// omitted work orders retain the legacy simulation default.
+    /// </summary>
+    public static MachiningContext Create(Guid machine, string program, Guid session, Guid context, string execution, DateTimeOffset at, string machineName = "",string? work=null)
     {
         // Only fixture measurement values are synthetic; caller-provided identifiers link all subsequent events to the same execution.
         // Derive the random seed from ContextId to produce repeatable samples for the same context.
@@ -158,7 +166,7 @@ public static class SimulationData
             ProgramPath = @"C:\Simulacao\Programas\" + program,
             MachineName = string.IsNullOrWhiteSpace(machineName) ? null : machineName,
             Operator = "Operador " + random.Next(1, 5),
-            Work = program,
+            Work = work??program,
             Part = random.Next(800, 1000) + "-" + random.Next(1, 10),
             PartMaterial = material,
             PartMaterialDesignation = grade,

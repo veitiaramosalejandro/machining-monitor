@@ -61,8 +61,10 @@ public static class MachiningContextCompatibility
         "Notes",
     ];
     private static readonly string[] Candidates = ["AdjustedSpindleRpm", "AdjustedFeedMmPerMin"];
+
     /// <summary>Detects suspended members dynamically so uncommenting a property restores normal JSON handling.</summary>
     public static bool IsSuspended(string name) => Candidates.Any(candidate=>candidate.Equals(name,StringComparison.OrdinalIgnoreCase)&&typeof(MachiningContext).GetProperty(candidate,BindingFlags.Public|BindingFlags.Instance) is null);
+
     /// <summary>Ignores only known suspended properties; unrelated unknown contract fields remain invalid.</summary>
     public static DefaultJsonTypeInfoResolver CreateResolver()
     {
@@ -82,6 +84,7 @@ public static class MachiningContextCompatibility
         });
         return resolver;
     }
+
     /// <summary>Discards suspended fields in old context patches while leaving all other edits intact.</summary>
     public static void RemoveSuspended(JsonObject patch)
     {

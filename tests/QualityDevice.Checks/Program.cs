@@ -162,10 +162,11 @@ var oldKey=qualityKey;using(var rotated=await http.PostAsJsonAsync("/api/recordi
 Check(!await server.ProbeAsync(machine,"Quality",default),"Revoked device connection no longer passes probe");
 // Exercise manually chosen Driver values over the real persistent TLS client.
 Environment.SetEnvironmentVariable("DRIVERSIMULATOR_QUEUE_HOME",Path.Combine(root,"manual-driver-queue"));
-using(var simulator=new DriverSimulator.SimulationSession("tls://localhost:"+socketPort,machine,driverKey,"MANUAL.NC","Manual values")) {
+using(var simulator=new DriverSimulator.SimulationSession("tls://localhost:"+socketPort,machine,driverKey,"MANUAL.NC","Manual values","ORDER-4096")) {
     await simulator.SendOccurrenceAsync(EventOccurrence.ExecutionStarted,"");
     await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow,simulator.ExecutionId) is {SpindleOverridePercent:100,FeedOverridePercent:100},"Random Driver context starts with both overrides at 100 percent");
     await Until(()=>simulator.CurrentContext.ActualSpindleRpm is not null && simulator.CurrentContext.Tool is not null,"Driver editor receives actual generated values from the service context");
+    await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow,simulator.ExecutionId) is {Work:"ORDER-4096",ProgramName:"MANUAL.NC"},"Service preserves the Driver Work value independently of the simulated program");
     var eventReceipts=new List<DriverSimulator.SimulationEventReceipt>();simulator.EventReceiptReceived+=eventReceipts.Add;
     await simulator.SendOccurrenceAsync(EventOccurrence.FeedAdjusted,"",JsonSerializer.SerializeToElement(123.5));
     Check(eventReceipts.Any(r=>r.Occurrence==EventOccurrence.FeedAdjusted&&r.Value?.GetDouble()==123.5),"Driver receipt exposes the exact transmitted event and value for logging");
@@ -187,7 +188,13 @@ using(var simulator=new DriverSimulator.SimulationSession("tls://localhost:"+soc
     Check(endings.Length==3&&endings[0].Occurrence==EventOccurrence.ExecutionCompleted&&endings[1].Occurrence==EventOccurrence.MachineStateChanged&&endings[1].Value!.Value.GetInt32()==1&&endings[2].Occurrence==EventOccurrence.MachineActivityChanged&&endings[2].Value!.Value.GetInt32()==1,"Simulator close sends completion and both Idle status events");
     await simulator.CompleteBeforeCloseAsync();
     Check(app.Services.GetRequiredService<LocalInbox>().ReadAfter(endTail,1000).Count==3,"Repeated simulator shutdown does not duplicate the end batch");
+    simulator.PrepareExecution("NEXT.NC","ORDER-NEXT");
+    await simulator.SendOccurrenceAsync(EventOccurrence.ExecutionStarted,"");
+    await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow,simulator.ExecutionId) is {Work:"ORDER-NEXT",ProgramName:"NEXT.NC"},"The next execution uses its newly entered work order");
+    await simulator.CompleteBeforeCloseAsync();
 }
+var emptyWork=DriverSimulator.SimulatedContext.Create(machine,"EMPTY-WORK.NC",Guid.NewGuid(),Guid.NewGuid(),"empty-work",DateTimeOffset.UtcNow,work:"");
+Check(((MachiningContext)SimulationData.Materialize(emptyWork)).Work=="","An explicitly empty Work is not replaced by ProgramName");
 var contextLog=new DeviceContextLog();
 var logContext=new MachiningContext {MachineId=machine,DriverSessionId=Guid.NewGuid(),ContextId=Guid.NewGuid(),Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow,ExecutionId="log-execution",MachineState=MachineState.Running,MachineActivity=MachineActivity.Machining};
 Check(contextLog.Receive(logContext).SequenceEqual(new[]{"Contexto inicial recebido","MachineState = 2 (Running)"}),"Device initial context logs the compact receipt message and MachineState");

@@ -5,6 +5,11 @@ namespace MachiningMonitor.Contracts;
 /// <summary>Creates complete, retry-stable snapshots for execution boundary events.</summary>
 public static class LifecycleContexts
 {
+
+    /// <summary>
+    /// Clones the current machining data, applies the boundary identity and timestamp, and sets
+    /// Running/Machining at start or Idle/Idle at end.
+    /// </summary>
     public static MachiningContext ForEvent(MachiningContext current, MachiningEvent item)
     {
         var next = JsonSerializer.Deserialize<MachiningContext>(JsonSerializer.Serialize(current, MachiningContractJson.Options), MachiningContractJson.Options)!;

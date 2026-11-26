@@ -71,7 +71,7 @@ Creates split context for the v366 recording compatibility workflow.
 function New-SplitContext {
     param($Metadata)
     if ($null -ne $Metadata.Context) { return Copy-SplitObject $Metadata.Context }
-    return [pscustomobject]@{Machine='';Operator='';Work='';Part='';PartMaterial='';Operation='';Strategy='';
+    return [pscustomobject]@{Machine='';Operator='';ProgramName='';Work='';Part='';PartMaterial='';Operation='';Strategy='';
         Tool=[pscustomobject]@{Tool='';Type='';Material='';HeightMm=$null;DiameterMm=$null;CornerRadiusMm=$null;Flutes=$null;RemainingUsePercent=$null;UsageTimeAtProgramStartMinutes=$null};
         Parameters=[pscustomobject]@{StkXY=$null;StkZ=$null;IncXY=$null;IncZ=$null;SpindleSpeed=[pscustomobject]@{ProgrammedRpm=$null;AdjustmentPercent=100;AdjustedRpm=$null};
         FeedRate=[pscustomobject]@{ProgrammedMmPerMin=$null;AdjustmentPercent=100;AdjustedMmPerMin=$null}};Notes=''}

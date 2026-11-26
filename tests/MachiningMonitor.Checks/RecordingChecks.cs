@@ -13,6 +13,11 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
 
 namespace MachiningMonitor.Checks;
+
+/// <summary>
+/// Checks recording configuration, safe paths, media timing and optional real capture using temporary
+/// service/storage fixtures.
+/// </summary>
 internal static class RecordingChecks
 {
     private static int count;

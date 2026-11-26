@@ -2,10 +2,24 @@ using System.Diagnostics;
 using MachiningMonitor.Contracts;
 
 namespace DriverSimulator;
-// Windows Forms UI: delegates HTTP and identities to SimulationSession; it does not control cameras or FFmpeg directly.
+// Windows Forms UI: delegates service transport and identities to SimulationSession; it does not control cameras or FFmpeg directly.
+
+/// <summary>
+/// Hosts Driver connection settings, occurrence/value editing and recording feedback while delegating
+/// transport and lifecycle identity to SimulationSession.
+/// </summary>
 public sealed class SimulatorForm : Form
 {
-    private sealed record OccurrenceChoice(EventOccurrence Value, string Label) { public override string ToString() => Label; }
+
+    /// <summary>
+    /// Associates an event occurrence with its localized selector label.
+    /// </summary>
+    private sealed record OccurrenceChoice(EventOccurrence Value, string Label) { 
+
+        /// <summary>
+        /// Returns the localized occurrence label displayed in the event selector.
+        /// </summary>
+        public override string ToString() => Label; }
     private readonly TextBox address = new()
     {
         Dock = DockStyle.Fill,
@@ -31,6 +45,11 @@ public sealed class SimulatorForm : Form
     {
         Dock = DockStyle.Fill,
         AccessibleName = "Programa"
+    };
+    private readonly TextBox work = new()
+    {
+        Dock = DockStyle.Fill,
+        AccessibleName = "Trabalho"
     };
     private readonly ComboBox occurrence = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     private readonly EventValueEditor eventValue = new();
@@ -89,8 +108,8 @@ public sealed class SimulatorForm : Form
     {
         // The form controls simulation events only; real recording is performed remotely by the service.
         Text = "DriverSimulator — TCP/TLS";
-        ClientSize = new Size(700, 580);
-        MinimumSize = new Size(640, 580);
+        ClientSize = new Size(700, 612);
+        MinimumSize = new Size(640, 612);
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 10);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -114,6 +133,7 @@ public sealed class SimulatorForm : Form
         AddField("Nome da máquina", machineName);
         AddField("Chave do Driver", key);
         AddField("Programa", program);
+        AddField("Trabalho", work);
         root.Controls.Add(fields, 0, 2);
         var labels = new Dictionary<EventOccurrence, string> {
             [EventOccurrence.ExecutionStarted]="Início de execução", [EventOccurrence.ExecutionCompleted]="Execução concluída",
@@ -156,6 +176,7 @@ public sealed class SimulatorForm : Form
             machine.Text = settings.Machine;
             machineName.Text = settings.MachineName;
             program.Text = settings.Program;
+            work.Text = settings.Work;
             try
             {
                 key.Text = settings.ReadKey();
@@ -179,7 +200,8 @@ public sealed class SimulatorForm : Form
             machine,
             machineName,
             key,
-            program
+            program,
+            work
         }
 
         )
@@ -259,7 +281,8 @@ public sealed class SimulatorForm : Form
                 ServiceUrl = address.Text.Trim(),
                 Machine = machine.Text.Trim(),
                 MachineName = machineName.Text.Trim(),
-                Program = program.Text
+                Program = program.Text,
+                Work = work.Text
             }.Save(key.Text.Trim());
         }
         catch (Exception error)when (error is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
@@ -278,6 +301,10 @@ public sealed class SimulatorForm : Form
         eventValue.Enabled = sendOccurrence.Enabled;
     }
 
+    /// <summary>
+    /// Reconnects only when valid connection settings change and attaches the UI to the new
+    /// session&apos;s status, context and receipt callbacks.
+    /// </summary>
     private void ConnectFromFields()
     {
         var fingerprint = string.Join("|", address.Text.Trim(), machine.Text.Trim(), key.Text.Trim());
@@ -285,7 +312,7 @@ public sealed class SimulatorForm : Form
         session?.Dispose(); session = null; connectionFingerprint = null;
         try
         {
-            var connected = new SimulationSession(address.Text, Guid.Parse(machine.Text.Trim()), key.Text.Trim(), program.Text, machineName.Text.Trim());
+            var connected = new SimulationSession(address.Text, Guid.Parse(machine.Text.Trim()), key.Text.Trim(), program.Text, machineName.Text.Trim(),work.Text);
             connected.SocketDataReceived += _ => Write("Dados recebidos do serviço.");
             connected.CurrentContextUpdated += () => { if(!IsDisposed && session==connected)eventValue.UpdateCurrentContext(connected.CurrentContext); };
             connected.EventReceiptReceived += receipt => Write(SimulatorLog.EventReceipt(connected.TransportName, receipt), receipt.ReceivedAtUtc);
@@ -327,7 +354,7 @@ public sealed class SimulatorForm : Form
             var selected = ((OccurrenceChoice)occurrence.SelectedItem!).Value;
             if (selected == EventOccurrence.ExecutionStarted && (!session.StartAttempted || session.ExecutionFinished))
             {
-                session.PrepareExecution(program.Text);
+                session.PrepareExecution(program.Text,work.Text);
                 elapsed.Text = "Tempo desde o início: 00:00:00";
             }
             await session.SendOccurrenceAsync(selected, notes.Text, eventValue.ReadValue());
@@ -349,6 +376,10 @@ public sealed class SimulatorForm : Form
         }
     }
 
+    /// <summary>
+    /// Displays elapsed execution time using accepted start/end timestamps rather than treating the UI
+    /// timer as recording authority.
+    /// </summary>
     private void UpdateElapsed()
     {
         if (session?.StartedAt is not { } started) return;

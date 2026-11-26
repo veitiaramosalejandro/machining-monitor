@@ -1,0 +1,9 @@
+MachiningMonitor v151 - validation
+
+- Full solution build succeeded with zero warnings and zero errors.
+- 56 quality-device integration checks passed, including work-order preservation and execution shutdown.
+- Actual CompleteDriverUsage events were accepted by the service, exported as a recording and opened by the standalone Windows PowerShell reader, including ContextChanged.
+- PowerShell checks cover numeric event identifiers, context JSON editing, unknown-event rejection and read-only opening.
+- Windows PowerShell list/context tests passed for ProgramName and separate Work editing.
+- DriverSimulator hidden-form checks passed for Work alignment and settings persistence.
+- Documentation checks passed for 889 declarations across 151 handwritten C# files, including valid XML and blank lines before summaries.

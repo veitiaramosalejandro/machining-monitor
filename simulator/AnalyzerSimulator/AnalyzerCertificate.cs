@@ -3,8 +3,16 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace AnalyzerSimulator;
 
+/// <summary>
+/// Resolves and validates the TLS server certificate used by the Analyzer listener.
+/// </summary>
 public static class AnalyzerCertificate
 {
+
+    /// <summary>
+    /// Loads the configured certificate file or Windows-store selection and validates that it can serve
+    /// TLS.
+    /// </summary>
     public static X509Certificate2 Load(string path, string thumbprint, string location, string? password)
     {
         if (!string.IsNullOrEmpty(path) && !string.IsNullOrEmpty(thumbprint))
@@ -36,6 +44,10 @@ public static class AnalyzerCertificate
         finally { foreach (var certificate in matches) certificate.Dispose(); }
     }
 
+    /// <summary>
+    /// Requires a currently valid server certificate with an accessible private key before accepting
+    /// Analyzer connections.
+    /// </summary>
     private static void Validate(X509Certificate2 certificate)
     {
         if (certificate.NotBefore.ToUniversalTime() > DateTime.UtcNow || certificate.NotAfter.ToUniversalTime() <= DateTime.UtcNow)

@@ -1,4 +1,9 @@
 namespace MachiningMonitor.Service.Recording;
+
+/// <summary>
+/// Builds operator-facing capture failure explanations using process diagnostics and current source
+/// availability.
+/// </summary>
 public static class RecordingFailureDiagnosis
 {
 

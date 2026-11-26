@@ -9,6 +9,10 @@ internal static class RecordingTailTrim
 {
     private static readonly Regex MediaName = new(@"^(?:video|audio|camera_\d+)_\d+\.(?:mp4|wav)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    /// <summary>
+    /// Trims buffered media beyond the Driver execution-end boundary while retaining valid preceding
+    /// segments and diagnostics on trim failure.
+    /// </summary>
     public static async Task ApplyAsync(string ffmpeg, string folder, double limitSeconds, ILogger logger)
     {
         if (limitSeconds <= 0 || !double.IsFinite(limitSeconds)) return;

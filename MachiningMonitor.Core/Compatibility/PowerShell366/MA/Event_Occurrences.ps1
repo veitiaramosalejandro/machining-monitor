@@ -23,6 +23,7 @@ function Get-EventOccurrenceOptions {
         [pscustomobject]@{id='ActualFeedRateChanged';label=(Get-QualityText 'Read feed rate' 'Avanço lido');value=12}
         [pscustomobject]@{id='SPowerChanged';label=(Get-QualityText 'Read S power' 'Potência S lida');value=13}
         [pscustomobject]@{id='WPowerChanged';label=(Get-QualityText 'Read W power' 'Potência W lida');value=14}
+        [pscustomobject]@{id='ContextChanged';label=(Get-QualityText 'Context changed' 'Alteração do contexto');value=19}
     )
 }
 
@@ -33,6 +34,7 @@ Returns occurrence value kind for the v366 recording compatibility workflow.
 #>
 function Get-OccurrenceValueKind {
     param([string]$Occurrence)
+    if($Occurrence -eq 'ContextChanged'){return 'Object'}
     if($Occurrence -in @('ExecutionStarted','ExecutionCompleted','ExecutionAborted','ToolChange','ToolMeasurement','AlarmRaised','AlarmCleared')){return 'None'}
     if($Occurrence -in @('QualityClassificationChanged','MachineStateChanged','MachineActivityChanged')){return 'Enum'}
     return 'Number'
@@ -80,10 +82,12 @@ function Add-EventOccurrencesEditor {
     $Dialog.Tag.Occurrence=$list
     $Dialog.Tag.OccurrenceLabel=$label
     $valueLabel=New-Object Windows.Forms.Label;$valueLabel.Text=Get-QualityText 'Value' 'Valor';$valueLabel.SetBounds(12,187,468,20);$Dialog.Controls.Add($valueLabel)
-    $value=New-Object Windows.Forms.TextBox;$value.SetBounds(12,209,468,25);$value.Text=[string]$Old.value;$Dialog.Controls.Add($value)
+    $value=New-Object Windows.Forms.TextBox;$value.SetBounds(12,209,468,25)
+    $value.Text=if((Get-OccurrenceValueKind $selected) -eq 'Object' -and $null -ne $Old.value){ConvertTo-Json -InputObject $Old.value -Depth 20 -Compress}else{[string]$Old.value}
+    $Dialog.Controls.Add($value)
     $valueCombo=New-Object Windows.Forms.ComboBox;$valueCombo.DropDownStyle='DropDownList';$valueCombo.DisplayMember='label';$valueCombo.SetBounds(12,209,468,25);$Dialog.Controls.Add($valueCombo)
     $Dialog.Tag.Value=$value;$Dialog.Tag.ValueCombo=$valueCombo;$Dialog.Tag.ValueLabel=$valueLabel
-    $refreshValue={param($sender,$eventArgs) $kind=Get-OccurrenceValueKind ([string]$sender.SelectedItem.id);$d=$sender.FindForm();$d.Tag.Value.Visible=$kind -eq 'Number';$d.Tag.Value.Enabled=$kind -eq 'Number';$d.Tag.ValueCombo.Visible=$kind -eq 'Enum';$d.Tag.ValueCombo.Enabled=$kind -eq 'Enum';$d.Tag.ValueLabel.Visible=$kind -ne 'None';$d.Tag.ValueCombo.Items.Clear();if($kind -eq 'Enum'){foreach($option in Get-OccurrenceEnumOptions ([string]$sender.SelectedItem.id)){[void]$d.Tag.ValueCombo.Items.Add($option)};$oldValue=[string]$d.Tag.Old.value;for($j=0;$j -lt $d.Tag.ValueCombo.Items.Count;$j++){if([string]$d.Tag.ValueCombo.Items[$j].id -eq $oldValue){$d.Tag.ValueCombo.SelectedIndex=$j;break}};if($d.Tag.ValueCombo.SelectedIndex -lt 0 -and $d.Tag.ValueCombo.Items.Count){$d.Tag.ValueCombo.SelectedIndex=0}}}
+    $refreshValue={param($sender,$eventArgs) $kind=Get-OccurrenceValueKind ([string]$sender.SelectedItem.id);$d=$sender.FindForm();$d.Tag.Value.Visible=$kind -in @('Number','Object');$d.Tag.Value.Enabled=$kind -in @('Number','Object');$d.Tag.ValueCombo.Visible=$kind -eq 'Enum';$d.Tag.ValueCombo.Enabled=$kind -eq 'Enum';$d.Tag.ValueLabel.Visible=$kind -ne 'None';$d.Tag.ValueCombo.Items.Clear();if($kind -eq 'Enum'){foreach($option in Get-OccurrenceEnumOptions ([string]$sender.SelectedItem.id)){[void]$d.Tag.ValueCombo.Items.Add($option)};$oldValue=[string]$d.Tag.Old.value;for($j=0;$j -lt $d.Tag.ValueCombo.Items.Count;$j++){if([string]$d.Tag.ValueCombo.Items[$j].id -eq $oldValue){$d.Tag.ValueCombo.SelectedIndex=$j;break}};if($d.Tag.ValueCombo.SelectedIndex -lt 0 -and $d.Tag.ValueCombo.Items.Count){$d.Tag.ValueCombo.SelectedIndex=0}}}
     $list.Add_SelectedIndexChanged($refreshValue)
     # Display the override unit explicitly for commanded spindle/feed adjustments.
     $updateUnit={param($sender,$eventArgs) $d=$sender.FindForm();$d.Tag.ValueLabel.Text=if([string]$sender.SelectedItem.id -in @('SpindleAdjusted','FeedAdjusted')){Get-QualityText 'Value (%)' 'Valor (%)'}else{Get-QualityText 'Value' 'Valor'}}
@@ -118,6 +122,9 @@ function Format-EventOccurrenceValue {
     $label=if($option.Count){[string]$option[0].label}else{[string]$Item.occurrence}
     if($null -eq $Item.value -or (Get-OccurrenceValueKind $Item.occurrence) -eq 'None'){return $label}
     $value=$Item.value
+    if((Get-OccurrenceValueKind $Item.occurrence) -eq 'Object'){
+        return $label+': '+(ConvertTo-Json -InputObject $value -Depth 20 -Compress)
+    }
     if((Get-OccurrenceValueKind $Item.occurrence) -eq 'Enum'){
         $match=@(Get-OccurrenceEnumOptions $Item.occurrence|Where-Object id -eq ([string]$value))
         if($match.Count){return $label+': '+$match[0].label}
@@ -145,6 +152,12 @@ function Get-EditedEventValue {
     param($Context)
     $kind=Get-OccurrenceValueKind ([string]$Context.Occurrence.SelectedItem.id)
     if($kind -eq 'None'){return $null}
+    # Keep context patches as JSON objects instead of coercing them into numeric values.
+    if($kind -eq 'Object'){
+        try{$patch=ConvertFrom-Json -InputObject $Context.Value.Text -ErrorAction Stop}catch{throw 'Invalid context JSON / JSON de contexto inválido.'}
+        if($patch -isnot [pscustomobject]){throw 'A context change requires a JSON object / Uma alteração de contexto requer um objeto JSON.'}
+        return $patch
+    }
     if($kind -eq 'Enum'){if($null -eq $Context.ValueCombo.SelectedItem){throw 'Select a value / Selecione um valor.'};return [string]$Context.ValueCombo.SelectedItem.id}
     if([string]::IsNullOrWhiteSpace($Context.Value.Text)){throw 'Enter a numeric value / Introduza um valor numérico.'}
     $number=0.0

@@ -7,23 +7,80 @@ using MachiningMonitor.Driver.Client;
 
 namespace CompleteDriverUsage;
 
+/// <summary>
+/// Holds the validated connection, durable queue, scenario paths and execution options used by the
+/// teaching runner.
+/// </summary>
 internal sealed record ExampleSettings(Uri Address, Guid MachineId, string MachineName, string DriverKey,
     string QueueDirectory, string? CaPath, string ContextFile, string EventsFile,
     bool WaitForKeyAtEnd, bool RecoverOnly, bool Abort);
 
+/// <summary>
+/// Defines the editable settings.json shape; relative paths follow that file and the visible key is
+/// local configuration.
+/// </summary>
+/// <remarks>
+/// These files belong to the teaching console, not the reusable Driver SDK. Real Drivers can supply
+/// existing CNC/application settings instead of adopting this JSON configuration layer.
+/// </remarks>
 internal sealed class ConnectionParameters
 {
+
+    /// <summary>
+    /// Service endpoint in tls://host:port form; the configured application connects before starting
+    /// playback.
+    /// </summary>
     public string ServiceAddress { get; set; } = "tls://localhost:7443";
+
+    /// <summary>
+    /// Permanent machine GUID shared with the service registration and used to replace the context
+    /// template machine identity.
+    /// </summary>
     public Guid MachineId { get; set; }
+
+    /// <summary>
+    /// Readable machine name supplied to the initial context without changing its permanent GUID.
+    /// </summary>
     public string MachineName { get; set; } = "Example CNC";
+
+    /// <summary>
+    /// Visible plain-text Driver key in this editable example file; it is distinct from the
+    /// classification-device and web login credentials.
+    /// </summary>
     public string DriverKey { get; set; } = "";
+
+    /// <summary>
+    /// Complete initial-context template path, resolved relative to the selected settings.json
+    /// directory.
+    /// </summary>
     public string ContextFile { get; set; } = "context.json";
+
+    /// <summary>
+    /// Timed event-sequence path, resolved relative to the selected settings.json directory.
+    /// </summary>
     public string EventsFile { get; set; } = "events.json";
+
+    /// <summary>
+    /// Optional explicit durable queue path; null keeps the stable per-user endpoint/machine directory.
+    /// </summary>
     public string? QueueDirectory { get; set; }
+
+    /// <summary>
+    /// Optional private-CA certificate path relative to settings.json; null uses normal system trust.
+    /// </summary>
     public string? CaCertificateFile { get; set; }
+
+    /// <summary>
+    /// Keeps the console open after the final end/status receipts have arrived; the key press does not
+    /// control when execution ends.
+    /// </summary>
     public bool WaitForKeyAtEnd { get; set; } = true;
 }
 
+/// <summary>
+/// Keeps parameter files, console input and display separate from the Driver integration operations in
+/// Program.
+/// </summary>
 internal static class ExampleConsole
 {
     internal static JsonSerializerOptions FileJson { get; } = new(JsonSerializerDefaults.Web)
@@ -31,6 +88,10 @@ internal static class ExampleConsole
         WriteIndented = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
+    /// <summary>
+    /// Writes a timestamped message without allowing detached console output to interrupt final event
+    /// persistence or delivery.
+    /// </summary>
     public static void Log(string message)
     {
         // Console output can disappear during a native window-close signal. It must
@@ -42,6 +103,11 @@ internal static class ExampleConsole
 
     // Templates are embedded as well as copied next to the EXE. This lets a relocated
     // example recreate missing DEFAULT parameter files without overwriting user edits.
+
+    /// <summary>
+    /// Creates a missing default JSON file from its embedded template without overwriting an existing
+    /// developer-edited copy.
+    /// </summary>
     public static void EnsureTemplate(string file, string template)
     {
         if (File.Exists(file)) return;
@@ -52,6 +118,10 @@ internal static class ExampleConsole
         source.CopyTo(target);
     }
 
+    /// <summary>
+    /// Loads and validates connection parameters, resolves file paths, applies explicit overrides and
+    /// saves the next startup defaults.
+    /// </summary>
     public static ExampleSettings ReadSettings(string[] args)
     {
         var options = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -128,12 +198,20 @@ internal static class ExampleConsole
             parameters.WaitForKeyAtEnd && !flags.Contains("--demo") && !flags.Contains("--no-wait"), flags.Contains("--recover-only"), flags.Contains("--abort"));
     }
 
+    /// <summary>
+    /// Reads a visible setup value, retaining the displayed default when the operator submits an empty
+    /// line.
+    /// </summary>
     private static string Read(string label, string current)
     {
         Console.Write(label + (string.IsNullOrEmpty(current) ? "" : $" [{current}]") + ": ");
         var value = Console.ReadLine(); return string.IsNullOrWhiteSpace(value) ? current : value.Trim();
     }
 
+    /// <summary>
+    /// Waits for authenticated connection within a bounded deadline and surfaces paused
+    /// credential/certificate failures immediately.
+    /// </summary>
     public static async Task WaitForConnectionAsync(PersistentDriverClient client, CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -149,6 +227,10 @@ internal static class ExampleConsole
         { throw new TimeoutException("The service connection was not established within 30 seconds. Check the endpoint, TLS certificate and Driver key."); }
     }
 
+    /// <summary>
+    /// Waits for the final console key after execution completion has already been accepted by the
+    /// service.
+    /// </summary>
     public static async Task WaitForExitAsync(CancellationToken token)
     {
         Console.WriteLine("Sequence finished. Press any key to close.");
@@ -159,6 +241,11 @@ internal static class ExampleConsole
 
     // One monitor owns console input during playback. q or Ctrl+C requests the SAME
     // lifecycle shutdown; no concurrent ReadLine calls compete with the final key wait.
+
+    /// <summary>
+    /// Monitors interactive playback for q and cancels the work token without competing with the final
+    /// key wait.
+    /// </summary>
     public static async Task WatchQuitAsync(CancellationTokenSource stopping, CancellationToken monitorToken)
     {
         if (Console.IsInputRedirected) return;
@@ -173,6 +260,10 @@ internal static class ExampleConsole
         catch (OperationCanceledException) when (monitorToken.IsCancellationRequested) { }
     }
 
+    /// <summary>
+    /// Explains the JSON-driven workflow, connection overrides, queue recovery and final key-wait
+    /// options.
+    /// </summary>
     public static void PrintHelp()
     {
         Console.WriteLine("CompleteDriverUsage: edit settings.json, context.json and events.json beside the executable.");

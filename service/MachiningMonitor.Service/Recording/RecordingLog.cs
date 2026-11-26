@@ -3,6 +3,10 @@
 using System.Text.RegularExpressions;
 
 namespace MachiningMonitor.Service.Recording;
+
+/// <summary>
+/// Redacts capture diagnostics and reads bounded log content for safe presentation to service clients.
+/// </summary>
 public static class RecordingLog
 {
 

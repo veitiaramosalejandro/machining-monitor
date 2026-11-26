@@ -3,6 +3,11 @@ using Microsoft.Data.Sqlite;
 
 namespace MachiningMonitor.Service;
 // Fail before processing legacy name-based data. Migration is an explicit, copy-based operation.
+
+/// <summary>
+/// Migrates persisted legacy machine identifiers to permanent GUID identities before normal service
+/// processing.
+/// </summary>
 internal static class MachineIdentityUpgrade
 {
 
