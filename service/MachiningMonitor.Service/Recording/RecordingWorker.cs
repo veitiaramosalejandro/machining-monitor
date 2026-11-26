@@ -56,7 +56,7 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
 
             execution.State = "interrupted";
             execution.Detail = "O serviço reiniciou durante a gravação. Os blocos existentes foram preservados; não foi criada uma continuação silenciosa.";
-            if (execution.Folder is not null)
+            if (execution.Folder is not null && Directory.Exists(execution.Folder))
             {
                 RecordingContinuation.RecoverLists(execution.Folder);
                 execution.DurationSeconds = RecordingArtifacts.Duration(execution.Folder);
@@ -65,6 +65,15 @@ public sealed class RecordingWorker(LocalInbox inbox, RecordingJournal journal, 
                 var path = Path.Combine(execution.Folder, "recording_configuration.json");
                 if (File.Exists(path))
                     RecordingArtifacts.Write(execution, JsonSerializer.Deserialize<MachineRecordingConfiguration>(File.ReadAllText(path), RecordingConfigurationStore.Json)!, journal);
+            }
+
+            else if (execution.Folder is not null)
+            {
+                // The journal can outlive deleted/moved recordings or an unavailable
+                // recording drive. Do not inspect or recreate that path, and retain
+                // the last known duration/timestamps instead of replacing them with zero.
+                execution.Detail = "O serviço reiniciou durante a gravação. A pasta da gravação já não existe ou não está disponível; não foi tentada a recuperação dos ficheiros.";
+                logger.LogWarning("Skipping recovery for {Machine}/{Execution}: recording folder is unavailable.", execution.MachineId, execution.ExecutionId);
             }
 
             journal.Save(execution);

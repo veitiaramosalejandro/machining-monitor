@@ -1,42 +1,130 @@
-# Complete Driver usage example
+# CompleteDriverUsage — Driver integration example
 
-This console project demonstrates the v75 client API. It is an integration example, not CNC acquisition software. Replace its sample program, feed adjustment, and spindle measurement with actual Driver data.
+This console application connects to the service immediately, constructs an initial context from a complete JSON template, then plays a timed list of Driver events. Edit the three files **beside CompleteDriverUsage.exe** before launching. A configured run needs no prompts.
 
-It configures TLS and durable storage, starts a recording, sends a `FeedAdjusted` event and an `ActualSpindleSpeedChanged` event, reports normal program completion, and receives both recording confirmations and unsolicited generic service messages through callbacks. No socket handling is required in the application code.
+## The three editable files
 
-Reference: `Program.cs`. The project compiles against the same `MachiningMonitor.Driver.Client` library used by DriverSimulator. Comments are in English.
+| File | Purpose |
+| --- | --- |
+| settings.json | Service address, permanent MachineId, machine name, visible Driver key, file paths and final key-wait option |
+| context.json | All active MachiningContext fields used to construct ExecutionStarted.Value |
+| events.json | Event order, enabled/disabled alternatives, typed values and delaySeconds before each event |
 
-## Run
+The build and publish steps create these files only when absent; they never overwrite edited output files. Runtime can also recreate missing default templates. To adopt a new supplied template, compare it with your edited copy or remove the output copy explicitly. JSON values use a decimal point. Unknown/misspelled parameter members are reported as errors.
 
-The configuration block at the start of `Program.cs` contains `serverHost`,
-`machineIdText`, `queueDirectory`, `serverPort`, and `apiKey`. Edit the defaults there to
-run directly from Visual Studio, or override host/machine/queue with arguments.
-`ReadDriverKey()` returns the `apiKey` constant configured directly in this block;
-`ApiKeyProvider` passes it to the library for each connection.
+settings.json is now next to the executable, **not** in LocalAppData. Existing installations can copy their MachineId/key manually from the old settings file; its former --option-key format is no longer the template format. Credentials remain visible plain text in this teaching console. They are never included in context/event payloads or the durable outbox.
 
-The queue directory is local client storage for durable outgoing events and
-unprocessed confirmations. It is independent of recording folders and service
-ProgramData. The client creates its files automatically; reuse the same path
-after a restart and use a distinct directory for each independent machine client.
+Relative contextFile, eventsFile, caCertificateFile and explicit queueDirectory paths are resolved from the directory containing settings.json, independently of the working directory. The default queueDirectory is null: the SDK outbox keeps its stable endpoint/MachineId-specific LocalAppData directory for pending delivery recovery.
 
-Set `apiKey` in `Program.cs` to the machine's Driver key, then run from the solution directory. No environment variable is required:
+## Playback
 
-```powershell
-dotnet run --project examples/CompleteDriverUsage -- SERVER_DNS_NAME MACHINE_GUID C:\DriverData\MachiningQueue
-```
+1. Load and validate both data files before opening a recording.
+2. Connect/authenticate with the service through TCP/TLS, normally port 7443.
+3. Send the first enabled triple: ExecutionStarted, MachineStateChanged = 2 (Running), MachineActivityChanged = 3 (Machining).
+4. Run enabled ordinary events in file order, waiting delaySeconds **before** each event after the preceding event/batch was accepted. Fractional seconds are supported. Disabled events neither run nor add a delay.
+5. Send the final enabled triple: ExecutionCompleted **or** ExecutionAborted, MachineStateChanged = 1 (Idle), MachineActivityChanged = 1 (Idle).
+6. Wait for service ingestion receipts for all three final events, then wait for any key to disconnect. Leaving the window open at this point leaves no execution running.
 
-The server name must match its trusted TLS certificate. The example uses TCP/TLS port 7443. Use a private writable local queue directory, and reuse it after restarting the application.
+The supplied file has zero delays for the first/last three entries and three seconds before each ordinary event. It demonstrates every event type permitted to a Driver key. ExecutionAborted is included disabled as an alternative to ExecutionCompleted; enable exactly one final outcome. QualityClassificationChanged belongs to the independent quality device, so it cannot be included in a Driver sequence.
 
-Before each pause, the example identifies the event that will be sent by the next Enter press. The connection remains open afterward so spontaneous service data can be received. Ctrl+C stops the application without fabricating an end event or deleting pending messages.
+### Lifecycle triples and the SDK
 
-Recover an existing queue without creating another program execution:
+The start and end triples are explicit in events.json, but the SDK already generates their two status companions **atomically**. Program.cs therefore consumes each triple in one StartRecording/StopRecording/AbortRecording call. It does not send the two declared companion entries a second time. Their values and zero delays are validated; the delay on the boundary itself can be edited. Ordinary state/activity events in the middle of the list are sent normally.
 
-```powershell
-dotnet run --project examples/CompleteDriverUsage -- SERVER_DNS_NAME MACHINE_GUID C:\DriverData\MachiningQueue --recover-only
-```
+ExecutionStarted has value null in the scenario file: the application replaces it with the constructed context. Completion/abortion and alarm events have value null. Boundary notes/status timestamps/identities are generated by the SDK. Per-event notes apply to ordinary events; description documents the JSON for developers; it is neither printed during playback nor sent as a transport field.
 
-`StartRecordingAsync`, `SendEventAsync`, and `StopRecordingAsync` await service acceptance. The service ingestion receipt includes the message ID and status. Recording startup/finalization arrives separately as notifications. If no acceptance arrives, Ctrl+C cancels the wait while committed messages remain recoverable.
+### Context template and runtime identity
 
-The example callbacks write to the console. A real Driver should perform its required business processing idempotently before the notification callback returns, using `(MachineId, ExecutionId, Id)` as the stable identity. The client acknowledges a durable notification after callback success.
+context.json includes every active MachiningContext property. Editing its program, tool, workpiece, readings or machining fields changes the initial payload. Suspended AdjustedSpindleRpm/AdjustedFeedMmPerMin properties are omitted.
 
-For error recovery, durable guarantees, and application threading guidance, see `docs/DRIVER_CLIENT_INTEGRATION.md`.
+The application replaces these template fields for each run:
+
+| Field | Source/lifetime |
+| --- | --- |
+| machineId, machineName | settings.json, shared with the authenticated machine |
+| driverSessionId | New once for this Driver session, reused for all its events |
+| executionId | New once for this execution, reused across start/events/end |
+| contextId | New once for the initial snapshot, referenced by its events |
+| occurredAtUtc | Actual execution start in UTC, not the template date or file load time |
+| sequence | Assigned by the SDK with the initial boundary and companions |
+| machineState, machineActivity | Running/Machining declared by the first event triple |
+
+Do not reuse placeholder GUIDs from the template as real event identities. All other context data comes from the JSON file. The supplied JSON files use numeric enum identifiers, including occurrence in events.json. Descriptive tool/material designations remain English strings. The reader also accepts legacy names; outgoing contracts serialize enum properties numerically. Event enum values use the contract's stable IDs (for example state 2=Running, activity 3=Machining, both 1=Idle).
+
+## Projects to reference in the real Driver's separate solution
+
+All three libraries target **net10.0**. Add these projects to a compatible .NET 10 Driver solution:
+
+~~~text
+Your real Driver
+  -> MachiningMonitor.Driver.Client       direct ProjectReference
+       -> MachiningMonitor.Contracts     transitive ProjectReference
+       -> MachiningMonitor.Core          transitive ProjectReference
+            -> MachiningMonitor.Contracts
+~~~
+
+The client implements authentication, TLS, reconnection, the persistent SQLite outbox, receipts and lifecycle batches. Contracts defines messages/enums/JSON; Core supplies projection helpers used internally by the SDK. The real Driver references **MachiningMonitor.Driver.Client directly**; the other two references are already declared transitively. Do not reference the service, simulators or CompleteDriverUsage executable.
+
+Preserve this layout when copying the libraries:
+
+~~~text
+YourDriverSolution/
+  YourDriver/YourDriver.csproj
+  External/MachiningMonitor/
+    Directory.Build.props
+    contracts/MachiningMonitor.Contracts/         project and sources
+    MachiningMonitor.Core/                       project and sources
+    driver/MachiningMonitor.Driver.Client/       project and sources
+~~~
+
+YourDriver.csproj then contains:
+
+~~~xml
+<ItemGroup>
+  <ProjectReference Include="../External/MachiningMonitor/driver/MachiningMonitor.Driver.Client/MachiningMonitor.Driver.Client.csproj" />
+</ItemGroup>
+~~~
+
+Copy Directory.Build.props for the shared compiler settings. Restore Microsoft.Data.Sqlite 10.0.12 through NuGet; normal publication includes its runtime/native dependencies. The service remains a separate process contacted over TLS.
+
+## Code to copy into a real Driver
+
+Program.cs has numbered blocks for context preparation, connection, execution start, completion/abortion, ordinary event creation and early shutdown. Copy the appropriate block into the real CNC callbacks. The JSON files, ExampleConsole.cs, ExampleScenario.cs and console keyboard handling are teaching scaffolding; a real Driver can supply its own settings and CNC data instead.
+
+Nonobvious transport fields:
+
+| Field/API | Reason |
+| --- | --- |
+| EventId | New for each physical event; retain it on uncertain retry for deduplication |
+| Sequence / AllocateSequence | Shared ordering counter per DriverSessionId, including automatic lifecycle companions; never invent separate counters per event type |
+| ContextId | Reference to this execution's initial snapshot |
+| OccurredAtUtc | Actual CNC observation instant in UTC; retain on retry instead of replacing it with delivery time |
+| SchemaVersion | Events use 7; complete MachiningContext intentionally uses 6 |
+| Simulation | Initial context 0 uses supplied values; 1 requests synthetic simulation behavior from the service |
+| Value | Number/enum, partial object or null according to occurrence; end is never a replacement full context |
+| WaitForLifecycleDeliveryAsync | Waits for all three boundary/status ingestion receipts, independently of Analyzer context delivery |
+
+The start typically occupies source sequences 1/2/3, then the first ordinary event receives 4 from the same SDK allocator. Gaps after failed event construction are acceptable; assigning the same sequence to two distinct events is not. Construct a message once and preserve its ID, sequence, timestamp and payload on retry. Do not repeatedly generate new identities while reconnecting.
+
+ContextChanged contains only changed fields. ToolMeasurement contains only measurable height, diameter and corner radius. Override values are percentages (0..150); spindle readings are rpm, feed readings mm/min, tool usage accumulated minutes, S/W power percentages (0..100). Numeric/object Value examples are all present in events.json.
+
+Service ingestion acceptance does not prove physical media startup/finalization. NotificationHandler reports recording outcomes separately and can replay after a crash; handle it idempotently by (MachineId, ExecutionId, Id). SDK callbacks run on worker threads; marshal to the UI in a GUI Driver.
+
+## Closing early
+
+During playback, q or Ctrl+C requests normal completion and both Idle events before disconnecting. An existing end/abort is reused rather than duplicated or changed. An independent shutdown deadline remains usable after cancellation of the work token. The final key wait happens only after the configured end has already been accepted.
+
+On Windows, ConsoleWindowCloseHandler.cs handles direct console-window closure, which Console.CancelKeyPress does not receive. Windows allows only a short termination deadline: the handler waits up to four seconds while shutdown queues/confirms the lifecycle end. Slow/offline delivery may remain queued for replay. Force-killing the process or losing power bypasses handlers. A GUI Driver must await its own application shutdown event.
+
+## Options and troubleshooting
+
+Run without arguments after editing settings.json. On first interactive use, missing identity/key can also be entered visibly and saved beside the executable.
+
+- --settings FILE selects a different connection file; relative data paths follow that file's directory.
+- --context FILE and --events FILE select alternative scenarios.
+- --no-wait (legacy --demo) disables only the final key wait; configured event delays remain active.
+- --abort selects abortion for the final boundary; normally edit the enabled flags in events.json instead.
+- --recover-only reconnects the existing outbox without creating another execution; q/Ctrl+C disconnects.
+- Connection overrides --service, --machine, --name, --queue and --ca, their existing environment variables and legacy HOST MACHINE_GUID QUEUE_DIRECTORY arguments remain supported. Resolved overrides are saved as the next defaults.
+
+A 401 means the service rejected the MachineId/Driver-key combination. Copy the Driver key for the same machine from the intended service installation; the quality-device key and administration credentials are different. Update settings.json after key rotation.

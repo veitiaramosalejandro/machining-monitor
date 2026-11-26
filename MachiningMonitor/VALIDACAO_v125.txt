@@ -1,7 +1,0 @@
-﻿Validacao v125
-
-Compilacao completa da solucao: zero erros, zero avisos.
-AnalysisFlow.Checks: 105 verificacoes passaram com HTTPS/TLS local real e teste do motor Analyzer.
-Confirmados: conversao do contexto aninhado do Gestor; mesma estrutura JSON e leitura MachiningContext nos dois modos; nulls incluidos; round trip de todos os campos de maquinagem entre exportacao e normalizacao, incluindo designacoes e Simulation; contextos ja tipados preservados; nenhum evento transmitido a IA; todos os campos no diagnostico inicial; apenas diferencas com valores anterior/atual; isolamento de sessoes; reenvios identicos; reconexao, ordenacao, cancelamento e modos de analise independentes.
-Verificacao de espacos: linha em branco antes de cada sumario XML C#.
-PowerShell: nenhuma alteracao necessaria para esta versao.

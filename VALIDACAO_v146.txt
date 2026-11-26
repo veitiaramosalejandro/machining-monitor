@@ -1,0 +1,6 @@
+MachiningMonitor v146 — validação
+
+- Compilação completa sem erros nem avisos.
+- Testes de integração do exemplo: linhas de configuração/caminhos/NEXT ausentes e sequência de eventos preservada.
+- Teste do Analyzer: falha do leitor de áudio, diagnóstico sem credenciais, recuperação automática e receção contínua de contextos.
+- Dados personalizados e restantes correções da v145 preservados.

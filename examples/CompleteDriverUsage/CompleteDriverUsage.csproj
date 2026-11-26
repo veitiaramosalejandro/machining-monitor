@@ -1,5 +1,19 @@
 <!-- Builds a complete Driver-side usage example without changing the reusable client or service. -->
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup>
-  <ItemGroup><ProjectReference Include="../../driver/MachiningMonitor.Driver.Client/MachiningMonitor.Driver.Client.csproj" /></ItemGroup>
+  <PropertyGroup><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <ItemGroup><!-- The real Driver references this SDK project. Its Core/Contracts references are transitive. -->
+    <ProjectReference Include="../../driver/MachiningMonitor.Driver.Client/MachiningMonitor.Driver.Client.csproj" /></ItemGroup>
+  <ItemGroup>
+    <ExampleParameter Include="settings.json;context.json;events.json" />
+    <EmbeddedResource Include="@(ExampleParameter)" LogicalName="CompleteDriverUsage.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <!-- Do not overwrite the developer's edited files on rebuild or publication. -->
+  <Target Name="CopyExampleParameters" AfterTargets="Build">
+    <Copy SourceFiles="%(ExampleParameter.Identity)" DestinationFolder="$(TargetDir)"
+          Condition="!Exists('$(TargetDir)%(ExampleParameter.Filename)%(ExampleParameter.Extension)')" />
+  </Target>
+  <Target Name="PublishExampleParameters" AfterTargets="Publish">
+    <Copy SourceFiles="%(ExampleParameter.Identity)" DestinationFolder="$(PublishDir)"
+          Condition="'$(PublishDir)' != '' and !Exists('$(PublishDir)%(ExampleParameter.Filename)%(ExampleParameter.Extension)')" />
+  </Target>
 </Project>

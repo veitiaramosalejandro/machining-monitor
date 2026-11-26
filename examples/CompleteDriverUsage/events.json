@@ -1,0 +1,166 @@
+{
+  "description": "Enabled events execute in file order. delaySeconds is the wait BEFORE an event. Lifecycle triples are sent once by the SDK; companions require zero delay. QualityClassificationChanged belongs to the separate quality device.",
+  "events": [
+    {
+      "occurrence": 1,
+      "enabled": true,
+      "delaySeconds": 0,
+      "value": null,
+      "description": "Initial context is loaded from context.json; SDK generates this whole triple atomically."
+    },
+    {
+      "occurrence": 18,
+      "enabled": true,
+      "delaySeconds": 0,
+      "value": 2,
+      "description": "2 (Running): automatic companion of ExecutionStarted."
+    },
+    {
+      "occurrence": 17,
+      "enabled": true,
+      "delaySeconds": 0,
+      "value": 3,
+      "description": "3 (Machining): automatic companion of ExecutionStarted."
+    },
+    {
+      "occurrence": 5,
+      "enabled": true,
+      "delaySeconds": 3,
+      "value": 90,
+      "description": "Spindle override, percent (100 = programmed speed)."
+    },
+    {
+      "occurrence": 6,
+      "enabled": true,
+      "delaySeconds": 3,
+      "value": 120,
+      "description": "Feed override, percent (100 = programmed feed)."
+    },
+    {
+      "occurrence": 11,
+      "enabled": true,
+      "delaySeconds": 3,
+      "value": 1795,
+      "description": "Actual spindle speed, rpm."
+    },
+    {
+      "occurrence": 12,
+      "enabled": true,
+      "delaySeconds": 3,
+      "value": 1190,
+      "description": "Actual feed, mm/min."
+    },
+    {
+      "occurrence": 13,
+      "enabled": true,
+      "delaySeconds": 3,
+      "value": 46,
+      "description": "S channel load, percent."
+    },
+    {
+      "occurrence": 14,
+      "enabled": true,
+      "delaySeconds": 3,
+      "value": 32,
+      "description": "W channel load, percent."
+    },
+    {
+      "occurrence": 15,
+      "enabled": true,
+      "delaySeconds": 3,
+      "value": 12.5,
+      "description": "Accumulated tool use, minutes."
+    },
+    {
+      "occurrence": 18,
+      "enabled": true,
+      "delaySeconds": 3,
+      "value": 3,
+      "description": "3 (Paused)."
+    },
+    {
+      "occurrence": 17,
+      "enabled": true,
+      "delaySeconds": 3,
+      "value": 4,
+      "description": "4 (ToolChange)."
+    },
+    {
+      "occurrence": 19,
+      "enabled": true,
+      "delaySeconds": 3,
+      "value": {
+        "operator": "Next operator",
+        "work": "ORDER-02"
+      },
+      "description": "Partial patch: preserve all other context fields."
+    },
+    {
+      "occurrence": 7,
+      "enabled": true,
+      "delaySeconds": 3,
+      "value": {
+        "tool": "T02",
+        "toolType": 1,
+        "toolMaterial": 3,
+        "toolTeethCount": 4,
+        "toolTypeDesignation": "End mill",
+        "toolMaterialDesignation": "Cemented carbide"
+      },
+      "description": "Tool reference/type/material; 1 (EndMill), 3 (CementedCarbide)."
+    },
+    {
+      "occurrence": 16,
+      "enabled": true,
+      "delaySeconds": 3,
+      "value": {
+        "toolHeightMm": 51.25,
+        "toolDiameterMm": 10,
+        "toolCornerRadiusMm": 0.5
+      },
+      "description": "Measured geometry only, mm."
+    },
+    {
+      "occurrence": 8,
+      "enabled": true,
+      "delaySeconds": 3,
+      "value": null,
+      "description": "Alarm boundary: no numeric value."
+    },
+    {
+      "occurrence": 9,
+      "enabled": true,
+      "delaySeconds": 3,
+      "value": null,
+      "description": "Alarm boundary: no numeric value."
+    },
+    {
+      "occurrence": 2,
+      "enabled": true,
+      "delaySeconds": 0,
+      "value": null,
+      "description": "Normal end. Disable this and enable ExecutionAborted to demonstrate abortion."
+    },
+    {
+      "occurrence": 3,
+      "enabled": false,
+      "delaySeconds": 0,
+      "value": null,
+      "description": "Alternative end: enable exactly ONE final outcome."
+    },
+    {
+      "occurrence": 18,
+      "enabled": true,
+      "delaySeconds": 0,
+      "value": 1,
+      "description": "1 (Idle): automatic end companion."
+    },
+    {
+      "occurrence": 17,
+      "enabled": true,
+      "delaySeconds": 0,
+      "value": 1,
+      "description": "1 (Idle): automatic end companion."
+    }
+  ]
+}

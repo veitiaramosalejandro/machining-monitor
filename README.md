@@ -1,3 +1,19 @@
+# Machining Monitor v148
+
+O serviço encaminha os eventos do Driver para o Dispositivo, com eventos e contextos identificados no log. Consulte LEIA-ME_v148.txt.
+
+# Machining Monitor v147
+
+Tratamento do cancelamento do ciclo de análise e validação do arranque com o Analyzer disponível mais tarde. Consulte LEIA-ME_v147.txt.
+
+# Machining Monitor v146
+
+CompleteDriverUsage com o log simplificado e diagnóstico explícito do áudio RTSP no Analyzer. Consulte LEIA-ME_v146.txt.
+
+# Machining Monitor v145
+
+CompleteDriverUsage com enumeráveis numéricos, designações em inglês e os ficheiros de parâmetros atualizados. Consulte LEIA-ME_v145.txt.
+
 # Machining Monitor v105
 
 Abas de configuração em `/settings`, áudio apenas RTSP e verificação TLS/protocolo do módulo de análise. Consulte `LEIA-ME_v105.txt`. O appsettings.json do Analyzer não é distribuído.

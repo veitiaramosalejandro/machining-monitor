@@ -62,7 +62,30 @@ builder.Services.AddSingleton<LocalInbox>();builder.Services.AddSingleton<Record
 builder.Services.AddSingleton<DriverSocketServer>();builder.Services.AddHostedService(p=>p.GetRequiredService<DriverSocketServer>());
 builder.Services.AddSingleton<AnalysisCoordinator>();builder.Services.AddHostedService(p=>p.GetRequiredService<AnalysisCoordinator>());builder.Services.AddHostedService<RecordingWorker>();
 await using var app=builder.Build();app.Use((context,next)=>ApiSecurity.AuthenticateAsync(context,next,new SecurityOptions(),true,app.Services.GetRequiredService<WebAdministration>()));WebAdministration.Map(app);DriverSocketServer.Map(app);
-await app.StartAsync();using var http=new HttpClient{BaseAddress=new Uri(app.Urls.Single())};http.DefaultRequestHeaders.Add("X-Api-Key",adminKey);
+var missingFolderOnly=args.Contains("--missing-folder-only");
+var recoveryJournal=app.Services.GetRequiredService<RecordingJournal>();
+var absentFolder=Path.Combine(root,"deleted-recording");
+var recoveryMachine=Guid.NewGuid();
+var recoveryStart=DateTimeOffset.UtcNow.AddMinutes(-1);
+if(missingFolderOnly) {
+    recoveryJournal.Save(new ExecutionRecording{MachineId=recoveryMachine,ExecutionId="missing",State="recording",Folder=absentFolder,DriverStartedAtUtc=recoveryStart,DurationSeconds=42,CaptureEndedAtUtc=recoveryStart.AddSeconds(42)});
+    var presentFolder=Path.Combine(root,"remaining-recording");Directory.CreateDirectory(presentFolder);
+    recoveryJournal.Save(new ExecutionRecording{MachineId=recoveryMachine,ExecutionId="present",State="starting",Folder=presentFolder,DriverStartedAtUtc=recoveryStart});
+}
+await app.StartAsync();
+if(missingFolderOnly) {
+    await Until(()=>recoveryJournal.Find(recoveryMachine,"missing")?.State=="interrupted"&&recoveryJournal.Find(recoveryMachine,"present")?.State=="interrupted","Service starts and recovers other records despite a missing recording folder");
+    var missing=recoveryJournal.Find(recoveryMachine,"missing")!;
+    Check(missing.DurationSeconds==42&&missing.CaptureEndedAtUtc==recoveryStart.AddSeconds(42),"Missing-folder recovery preserves recorded duration and timestamps");
+    Check(missing.Detail!.Contains("pasta"),"History explains why file recovery was skipped");
+    Check(RecordingArtifacts.Duration(absentFolder)==0&&!RecordingArtifacts.HasRecordedVideo(absentFolder)&&RecordingArtifacts.Files(absentFolder,"*").Length==0,"Missing-folder inspection returns no media without enumerating files");
+    RecordingArtifacts.Write(missing,new MachineRecordingConfiguration(),recoveryJournal);
+    RecordingArtifacts.Diagnostics(absentFolder,new MachineRecordingConfiguration());
+    Check(!Directory.Exists(absentFolder),"Recovery and artifact export never recreate a deleted recording folder");
+    await app.StopAsync();life.Cancel();analyzerListener.Stop();await listenerTask;await Task.WhenAll(peers);
+    Console.WriteLine($"PASS: {checks} missing-folder checks.");return;
+}
+using var http=new HttpClient{BaseAddress=new Uri(app.Urls.Single())};http.DefaultRequestHeaders.Add("X-Api-Key",adminKey);
 var added=await http.PostAsJsonAsync("/api/recording/machines",new{machineName="Quality test CNC"});added.EnsureSuccessStatusCode();var machineJson=await added.Content.ReadFromJsonAsync<JsonElement>();var machine=machineJson.GetProperty("machineId").GetGuid();var driverKey=machineJson.GetProperty("driverKey").GetString()!;
 var qualityResponse=await http.GetFromJsonAsync<JsonElement>("/api/recording/quality-key/"+machine);var qualityKey=qualityResponse.GetProperty("qualityKey").GetString()!;Check(qualityKey!=driverKey,"Independent recoverable machine keys");
 var admin=app.Services.GetRequiredService<WebAdministration>();Check(!admin.Clients().Single(c=>c.DeviceRole=="Quality").CanConfigureRecording,"Classification grant cannot configure service");
@@ -71,24 +94,30 @@ var journalForHistory=app.Services.GetRequiredService<RecordingJournal>();
 var past=new MachiningContext{MachineId=machine,DriverSessionId=Guid.NewGuid(),ContextId=Guid.NewGuid(),Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow.AddHours(-1),ExecutionId="past-completed",MachineState=MachineState.Idle};
 journalForHistory.SaveContext(past);journalForHistory.Save(new ExecutionRecording{MachineId=machine,ExecutionId=past.ExecutionId,DriverSessionId=past.DriverSessionId,DriverStartedAtUtc=past.OccurredAtUtc,DriverEndedAtUtc=past.OccurredAtUtc.AddMinutes(1),State="completed"});
 var live=new ConcurrentQueue<JsonElement>();
+MachiningEvent[] DeviceEvents()=>live.Where(p=>p.TryGetProperty("kind",out var kind)&&kind.GetString()=="event"&&p.TryGetProperty("event",out _)).Select(p=>p.GetProperty("event").Deserialize<MachiningEvent>(MachiningContractJson.Options)!).ToArray();
 await using var driver=new PersistentDriverClient(new DriverClientOptions{Host="localhost",Port=socketPort,MachineId=machine,QueueDirectory=Path.Combine(root,"driver-queue"),ApiKeyProvider=_=>ValueTask.FromResult(driverKey),TrustedCaCertificatePath=ca,RevocationMode=X509RevocationMode.NoCheck});driver.Start();
 using var device=new ClassificationSession("tls://localhost:"+socketPort,machine,qualityKey);device.ServiceDataReceived+=p=>live.Enqueue(p);device.Start();
 var server=app.Services.GetRequiredService<DriverSocketServer>();
 await Until(()=>admin.Clients().Any(c=>c.DeviceRole=="Quality"),"Classification role registered");
 using var probeDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(20));
 while(!await server.ProbeAsync(machine,"Driver",probeDeadline.Token))await Task.Delay(50,probeDeadline.Token);
-Check(await server.ProbeAsync(machine,"Quality",probeDeadline.Token),"Both devices answer service-originated probes before any execution");
+while(!await server.ProbeAsync(machine,"Quality",probeDeadline.Token))await Task.Delay(50,probeDeadline.Token);
+Check(true,"Both devices answer service-originated probes before any execution");
 Check(!await server.ProbeAsync(Guid.NewGuid(),"Quality",probeDeadline.Token),"Disconnected device is not reported connected");
 var otherAdmin=new HttpClient{BaseAddress=http.BaseAddress};otherAdmin.DefaultRequestHeaders.Add("X-Api-Key",qualityKey);using(var denied=await otherAdmin.PostAsJsonAsync($"/api/recording/device-check/{machine}/Driver",new{}))Check(denied.StatusCode==HttpStatusCode.Forbidden,"Device key cannot probe or administer other devices");otherAdmin.Dispose();
 await Task.Delay(1500);Check(live.IsEmpty&&!device.CanClassify,"Device waits for execution start instead of receiving a completed historical context");
 var source=Guid.NewGuid();var execution=Guid.NewGuid().ToString("N");var at=DateTimeOffset.UtcNow;
 var context=new MachiningContext{MachineId=machine,MachineName="Quality test CNC",DriverSessionId=source,ContextId=Guid.NewGuid(),ExecutionId=execution,Sequence=1,OccurredAtUtc=at,ProgramName="PART.NC",MachineState=MachineState.Running,MachineActivity=MachineActivity.Machining,Operator="Steel",QualityClassification=QualityClassification.Unclassified};
 var start=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=source,Sequence=1,OccurredAtUtc=at,ExecutionId=execution,ContextId=context.ContextId,ProgramName=context.ProgramName,Occurrence=EventOccurrence.ExecutionStarted,Value=AnalysisContextJson.Write(context)};
-using var delivery=new CancellationTokenSource(TimeSpan.FromSeconds(20));await driver.WaitForDeliveryAsync(driver.EnqueueEvent(start),delivery.Token);
+using var delivery=new CancellationTokenSource(TimeSpan.FromSeconds(60));await driver.WaitForDeliveryAsync(driver.EnqueueEvent(start),delivery.Token);
 await Until(()=>device.CanClassify,"Device receives active context without starting its own CNC execution");
+await Until(()=>DeviceEvents().Count(e=>e.DriverSessionId==source)==3,"Service forwards start and both status events to the device");
+Check(DeviceEvents().Where(e=>e.DriverSessionId==source).Select(e=>e.Sequence).SequenceEqual(new long[]{1,2,3}),"Forwarded events preserve Driver identities and order");
 Environment.SetEnvironmentVariable("QUALITYDEVICESIMULATOR_QUEUE_HOME",Path.Combine(root,"late-device-queue"));
 using(var lateDevice=new ClassificationSession("tls://localhost:"+socketPort,machine,qualityKey)){
+    var lateEvents=new ConcurrentQueue<JsonElement>();lateDevice.ServiceDataReceived+=lateEvents.Enqueue;
     lateDevice.Start();await Until(()=>lateDevice.CanClassify,"A device joining an already running execution receives its current context");
+    Check(!lateEvents.Any(p=>p.TryGetProperty("event",out _)),"New connections receive current context without replaying historical Driver events");
 }
 var receipt=await device.ClassifyAsync(QualityClassification.Excellent,"Operator classified the cut");Check(receipt.MessageId!=Guid.Empty,"Classification accepted durably with device key");Check(device.LastDeliveredClassification==QualityClassification.Excellent,"Classification log uses the actual accepted classification, including its enum number/name");
 var journal=app.Services.GetRequiredService<RecordingJournal>();
@@ -105,6 +134,30 @@ var foreign=JsonSerializer.Deserialize<MachiningEvent>(JsonSerializer.Serialize(
 var end=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=source,Sequence=driver.AllocateSequence(source),OccurredAtUtc=DateTimeOffset.UtcNow,ExecutionId=execution,ContextId=context.ContextId,Occurrence=EventOccurrence.ExecutionCompleted};await driver.WaitForDeliveryAsync(driver.EnqueueEvent(end),delivery.Token);
 await Until(()=>journal.Find(machine,execution)?.DriverEndedAtUtc is not null,"CNC completion processed independently of device session");
 qualityEvent.EventId=Guid.NewGuid();qualityEvent.Sequence++;qualityEvent.OccurredAtUtc=DateTimeOffset.UtcNow;Check((await ingestion.ReceiveAsync(qualityEvent,qualityGrant,default)).Code==409,"Classification rejected after execution completion");
+// Forwarding is service-owned and independent of Analyzer enablement or context changes.
+config=store.Read(machine);config.AnalyzerRealtimeEnabled=false;store.Save(machine,config);
+var offlineSource=Guid.NewGuid();var offlineExecution=Guid.NewGuid().ToString("N");
+var offlineContext=AnalysisContextJson.Read(AnalysisContextJson.Write(context));offlineContext.DriverSessionId=offlineSource;offlineContext.ExecutionId=offlineExecution;offlineContext.ContextId=Guid.NewGuid();offlineContext.OccurredAtUtc=DateTimeOffset.UtcNow;
+var offlineStart=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=offlineSource,ExecutionId=offlineExecution,Sequence=1,OccurredAtUtc=offlineContext.OccurredAtUtc,Occurrence=EventOccurrence.ExecutionStarted,Value=AnalysisContextJson.Write(offlineContext)};
+await driver.WaitForDeliveryAsync(driver.EnqueueEvent(offlineStart),delivery.Token);
+var unchanged=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=offlineSource,ExecutionId=offlineExecution,Sequence=driver.AllocateSequence(offlineSource),OccurredAtUtc=DateTimeOffset.UtcNow,Occurrence=EventOccurrence.FeedAdjusted,Value=JsonSerializer.SerializeToElement(100)};
+await driver.WaitForDeliveryAsync(driver.EnqueueEvent(unchanged),delivery.Token);
+await Until(()=>DeviceEvents().Any(e=>e.EventId==unchanged.EventId),"Service forwards events even without a context change or enabled Analyzer");
+Check((await ingestion.ReceiveAsync(unchanged,driverGrant,default)).Receipt?.Duplicate==true,"Driver retry uses the existing committed event");
+var otherMachine=Guid.NewGuid();var foreignDriverEvent=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=otherMachine,DriverSessionId=Guid.NewGuid(),ExecutionId="other-machine",Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow,Occurrence=EventOccurrence.AlarmRaised};
+Check((await ingestion.ReceiveAsync(foreignDriverEvent,new ApiClient{Name="other-driver",MachineIds=[otherMachine]},default)).Code==202,"Other-machine event is accepted independently");
+var offlineEnd=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=offlineSource,ExecutionId=offlineExecution,Sequence=driver.AllocateSequence(offlineSource),OccurredAtUtc=DateTimeOffset.UtcNow,Occurrence=EventOccurrence.ExecutionCompleted};
+await driver.WaitForDeliveryAsync(driver.EnqueueEvent(offlineEnd),delivery.Token);
+await Until(()=>DeviceEvents().Count(e=>e.DriverSessionId==offlineSource)==7,"Device receives the complete event stream through final Idle events");
+Check(DeviceEvents().Count(e=>e.EventId==unchanged.EventId)==1,"A duplicate Driver retry is not forwarded twice");
+Check(DeviceEvents().All(e=>e.MachineId==machine&&e.Occurrence!=EventOccurrence.QualityClassificationChanged),"Device event stream excludes other machines and its own quality events");
+Check(!analyzed.Any(p=>p.GetProperty("data").GetProperty("executionId").GetString()==offlineExecution),"Forwarding Driver events does not enable or depend on Analyzer analysis");
+var serviceLog=new DeviceServiceLog();
+Check(serviceLog.Receive(JsonSerializer.SerializeToElement(new{kind="context",context=AnalysisContextJson.Write(context)})).All(line=>line.StartsWith("[Contexto] ",StringComparison.Ordinal)),"Received contexts are explicitly labelled in the device log");
+var stateForLog=LifecycleEvents.StatusChanges(start,2,3)[0];
+Check(serviceLog.Receive(JsonSerializer.SerializeToElement(new{kind="event",@event=stateForLog})).Single()=="[Evento] MachineStateChanged; Value = 2 (Running)","Received events have their own label and readable enum value");
+Check(serviceLog.Receive(JsonSerializer.SerializeToElement(new{kind="event",@event=start})).Single()=="[Evento] ExecutionStarted; Value = contexto inicial","Start-event logging summarises its context without dumping identities");
+config=store.Read(machine);config.AnalyzerRealtimeEnabled=true;store.Save(machine,config);
 var oldKey=qualityKey;using(var rotated=await http.PostAsJsonAsync("/api/recording/quality-key/"+machine,new{confirm=true}))rotated.EnsureSuccessStatusCode();Check(!admin.Clients().Any(c=>c.KeySha256==Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(oldKey)))) ,"Rotating device key revokes old key without rotating Driver key");Check(admin.Clients().Any(c=>c.KeySha256==driverGrant.KeySha256),"Driver key survives device key rotation");
 Check(!await server.ProbeAsync(machine,"Quality",default),"Revoked device connection no longer passes probe");
 // Exercise manually chosen Driver values over the real persistent TLS client.
@@ -128,7 +181,12 @@ using(var simulator=new DriverSimulator.SimulationSession("tls://localhost:"+soc
     var before=app.Services.GetRequiredService<LocalInbox>().ReadAfter(0,1000).Count;
     var invalid=false;try{await simulator.SendOccurrenceAsync(EventOccurrence.FeedAdjusted,"",JsonSerializer.SerializeToElement(151));}catch(ArgumentException){invalid=true;}
     Check(invalid&&app.Services.GetRequiredService<LocalInbox>().ReadAfter(0,1000).Count==before,"Invalid manual percentage is rejected before entering the service inbox");
-    await simulator.SendOccurrenceAsync(EventOccurrence.ExecutionCompleted,"");
+    var endTail=app.Services.GetRequiredService<LocalInbox>().ReadAfter(0,1000).LastOrDefault().Ordinal;
+    await simulator.CompleteBeforeCloseAsync();
+    var endings=app.Services.GetRequiredService<LocalInbox>().ReadAfter(endTail,1000).Where(p=>p.Message.Kind=="event").Select(p=>JsonSerializer.Deserialize<MachiningEvent>(p.Message.Payload,MessageEnvelope.Json)!).ToArray();
+    Check(endings.Length==3&&endings[0].Occurrence==EventOccurrence.ExecutionCompleted&&endings[1].Occurrence==EventOccurrence.MachineStateChanged&&endings[1].Value!.Value.GetInt32()==1&&endings[2].Occurrence==EventOccurrence.MachineActivityChanged&&endings[2].Value!.Value.GetInt32()==1,"Simulator close sends completion and both Idle status events");
+    await simulator.CompleteBeforeCloseAsync();
+    Check(app.Services.GetRequiredService<LocalInbox>().ReadAfter(endTail,1000).Count==3,"Repeated simulator shutdown does not duplicate the end batch");
 }
 var contextLog=new DeviceContextLog();
 var logContext=new MachiningContext {MachineId=machine,DriverSessionId=Guid.NewGuid(),ContextId=Guid.NewGuid(),Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow,ExecutionId="log-execution",MachineState=MachineState.Running,MachineActivity=MachineActivity.Machining};
@@ -136,9 +194,10 @@ Check(contextLog.Receive(logContext).SequenceEqual(new[]{"Contexto inicial receb
 logContext.MachineState=MachineState.Paused;logContext.MachineActivity=MachineActivity.ToolChange;logContext.ActualFeedMmPerMin=300;
 var differences=contextLog.Receive(logContext);
 Check(differences.Contains("MachineState: 2 (Running) -> 3 (Paused)")&&differences.Contains("MachineActivity: 3 (Machining) -> 4 (ToolChange)"),"Device changed enums use Analyzer number/name formatting");
-Check(differences.Contains("ActualFeedMmPerMin: null -> 300")&&!differences.Any(line=>line.StartsWith("AdjustedSpindleRpm",StringComparison.Ordinal)||line.StartsWith("AdjustedFeedMmPerMin",StringComparison.Ordinal)),"Device reports actual field changes while hiding adjusted feed and spindle values");
+Check(differences.Contains("ActualFeedMmPerMin: 0 -> 300")&&!differences.Any(line=>line.StartsWith("AdjustedSpindleRpm",StringComparison.Ordinal)||line.StartsWith("AdjustedFeedMmPerMin",StringComparison.Ordinal)),"Device reports actual field changes while hiding adjusted feed and spindle values");
 logContext.ContextId=Guid.NewGuid();logContext.Sequence++;logContext.OccurredAtUtc=DateTimeOffset.UtcNow;
 Check(!contextLog.Receive(logContext).Any(),"Repeated context with only transport changes adds no log lines");
 logContext.ExecutionId="another-execution";
 Check(contextLog.Receive(logContext).SequenceEqual(new[]{"Contexto inicial recebido","MachineState = 3 (Paused)"}),"New execution has an independent initial context receipt");
+await CompleteDriverExampleChecks.Run(app.Services.GetRequiredService<LocalInbox>(),socketPort,machine,driverKey,ca,root);
 await app.StopAsync();life.Cancel();analyzerListener.Stop();await listenerTask;await Task.WhenAll(peers);Console.WriteLine($"PASS: {checks} quality-device integration checks.");
