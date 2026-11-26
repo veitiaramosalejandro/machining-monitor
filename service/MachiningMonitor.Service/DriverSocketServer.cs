@@ -12,6 +12,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using MachiningMonitor.Contracts;
 using MachiningMonitor.Service.Recording;
+using MachiningMonitor.Service.Persistence;
 using Microsoft.Extensions.Options;
 
 namespace MachiningMonitor.Service;
@@ -36,7 +37,7 @@ public sealed record SocketSubscription(string ExecutionId, long After = 0);
 
 /// <summary>Driver-initiated TLS sessions. Outgoing data is live; recording notifications can be replayed by cursor.</summary>
 public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, WebAdministration administration,
-    IngestionService ingestion, RecordingJournal journal, ILogger<DriverSocketServer> logger) : BackgroundService
+    IngestionService ingestion, RecordingJournal journal, ILogger<DriverSocketServer> logger, LocalInbox inbox) : BackgroundService
 {
     private readonly ConcurrentDictionary<Guid, Connection> connections = new();
     private readonly ConcurrentDictionary<Guid, Task> tasks = new();
@@ -167,6 +168,7 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
                         return;
                     }
                     connection = new Connection(hello.MachineId, hello.ApiKey, administration, lifetime, hello.ReceiveContexts);
+                    connection.EventCursor=inbox.TailOrdinal();
                     await SocketProtocol.WriteAsync(stream, SocketMessage.Create("welcome", frame.RequestId, new { protocolVersion = 1, machineId = hello.MachineId, heartbeatSeconds = 15 }), deadline.Token);
                 }
                 connections[connection.Id] = connection;
@@ -251,6 +253,23 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
             {
                 var currentClient = connection.CurrentClient();
                 if (currentClient is null) return;
+                if(currentClient.DeviceRole=="Quality")
+                {
+                    // The SERVICE forwards committed Driver events, never the Driver
+                    // directly. A per-connection cursor prevents duplicate retries and
+                    // preserves source reception order, even without Analyzer enabled.
+                    foreach(var entry in inbox.ReadEventsAfter(connection.Machine,connection.EventCursor,100))
+                    {
+                        var item=JsonSerializer.Deserialize<MachiningEvent>(entry.Message.Payload,MessageEnvelope.Json)!;
+                        // Classification is produced by this device, not by the Driver.
+                        // Synthetic readings are service-generated; lifecycle companions
+                        // still belong to the accepted Driver start/end operation.
+                        if(item.Occurrence!=EventOccurrence.QualityClassificationChanged &&
+                           (entry.Message.ClientName!="service-simulation" || item.Occurrence is EventOccurrence.MachineStateChanged or EventOccurrence.MachineActivityChanged))
+                            if(!connection.Queue(SocketMessage.Create("data",Guid.NewGuid(),new {kind="event",@event=item})))return;
+                        connection.EventCursor=entry.Ordinal;
+                    }
+                }
                 if ((currentClient.DeviceRole == "Quality" || (currentClient.DeviceRole == "Driver" && connection.ReceiveContexts)) && journal.LatestContext(connection.Machine, DateTimeOffset.UtcNow) is { } context && lastContext != context.ContextId)
                 {
                     var execution=context.ExecutionId is {} id?journal.Find(context.MachineId,id):null;
@@ -282,6 +301,7 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
         public Guid Id { get; } = Guid.NewGuid();
         public Guid Machine { get; } = machine;
         public bool ReceiveContexts { get; } = receiveContexts;
+        public long EventCursor { get; set; }
         private readonly byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(key));
         private readonly Channel<SocketMessage> outgoing = Channel.CreateBounded<SocketMessage>(new BoundedChannelOptions(256) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
         public object SubscriptionLock { get; } = new();
