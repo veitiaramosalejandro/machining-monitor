@@ -62,6 +62,7 @@ public sealed class LocalInbox : IDisposable
                     UNIQUE(MachineId, DriverSessionId, Sequence)
                 );
                 CREATE INDEX IF NOT EXISTS IX_Inbox_State ON Inbox(State, Ordinal);
+                CREATE INDEX IF NOT EXISTS IX_Inbox_MachineOrdinal ON Inbox(MachineId, Ordinal);
                 """;
             command.ExecuteNonQuery();
         }
@@ -195,6 +196,26 @@ public sealed class LocalInbox : IDisposable
         var messages = new List<(long, MessageEnvelope)>();
         while (reader.Read())
             messages.Add((reader.GetInt64(reader.GetOrdinal("Ordinal")), Read(reader).Message));
+        return messages;
+    }
+
+    /// <summary>Captures the live-stream starting point without replaying historical events.</summary>
+    public long TailOrdinal()
+    {
+        using var connection=Open();using var command=connection.CreateCommand();
+        command.CommandText="SELECT COALESCE(MAX(Ordinal),0) FROM Inbox";
+        return (long)command.ExecuteScalar()!;
+    }
+
+    /// <summary>Reads a machine's committed events in reception order, independently of Analyzer/SQL availability.</summary>
+    public List<(long Ordinal, MessageEnvelope Message)> ReadEventsAfter(Guid machine,long ordinal,int limit)
+    {
+        using var connection=Open();using var command=connection.CreateCommand();
+        command.CommandText="SELECT * FROM Inbox WHERE MachineId=$machine AND Kind='event' AND Ordinal>$after ORDER BY Ordinal LIMIT $limit";
+        command.Parameters.AddWithValue("$machine",machine.ToString("D"));
+        command.Parameters.AddWithValue("$after",ordinal);command.Parameters.AddWithValue("$limit",limit);
+        using var reader=command.ExecuteReader();var messages=new List<(long,MessageEnvelope)>();
+        while(reader.Read())messages.Add((reader.GetInt64(reader.GetOrdinal("Ordinal")),Read(reader).Message));
         return messages;
     }
 

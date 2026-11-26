@@ -47,12 +47,10 @@ public sealed class SimulatorForm : Form
         try {
             var created=new ClassificationSession(address.Text,Guid.Parse(machine.Text.Trim()),key.Text.Trim());
             created.StatusChanged+=text=>UI(()=>{if(session!=created)return;status.Text="Ligação ao serviço: "+text;Write(status.Text);send.Enabled=!busy&&created.CanClassify;});
-            var contextLog=new DeviceContextLog();
+            var serviceLog=new DeviceServiceLog();
             created.ServiceDataReceived+=data=>{
-                System.Text.Json.JsonElement snapshot;
-                if(!data.TryGetProperty("context",out snapshot) && !(data.TryGetProperty("kind",out var kind)&&kind.GetString()=="context"&&data.TryGetProperty("data",out snapshot)))return;
-                var context=AnalysisContextJson.Read(snapshot);
-                UI(()=>{if(session==created)foreach(var line in contextLog.Receive(context))Write(line);});
+                var lines=serviceLog.Receive(data);
+                UI(()=>{if(session==created)foreach(var line in lines)Write(line);});
             };
             created.ContextReceived+=()=>UI(()=>{if(session!=created)return;information.Text=created.CanClassify?"Pronto para enviar a classificação.":"Aguarde uma execução ativa na CNC.";send.Enabled=!busy&&created.CanClassify;});
             session=created;fingerprint=next;created.Start();status.Text="A estabelecer ligação TCP/TLS ao serviço…";
