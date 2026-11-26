@@ -1,9 +1,0 @@
-﻿Validacao v132
-
-Compilacao completa: zero erros e zero avisos.
-AnalysisFlow.Checks: 366 verificacoes passaram com HTTPS/TLS local real.
-Enumeraveis de MachiningContext: todos os 99 membros dos sete tipos foram serializados como numeros, desserializados como os tipos originais e comparados com os valores da instancia. Nulls preservados. QualityClassification.Good corresponde a 4 no JSON. Ambos os fluxos usam o mesmo contrato.
-Consola: formato numerico e nome, incluindo QualityClassification: null -> 4 (Good). Restantes filtros, notas e sessao preservados.
-ContextFlow.Checks: passou. Testada a fila real do Driver; ExecutionStarted e contexto inicial com enumeraveis numericos; todos os valores de EventOccurrence; todas as propriedades e nulls de MachiningEvent preservados; framing SocketProtocol para estados, atividade e classificacao numericos; desserializacao e validacao no Servico; aplicacao a MachiningContext e projecao SQL.
-Linha em branco antes de cada sumario XML C# verificada.
-PowerShell inalterado. Atualizar Driver/contratos, Servico e Analyzer em conjunto.

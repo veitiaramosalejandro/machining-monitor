@@ -1,4 +1,4 @@
-﻿// Module: SimulationSession.cs
+// Module: SimulationSession.cs
 // Preserves context and event identities across HTTP and TCP TLS, including retries.
 using System.Net.Http.Json;
 using System.Text;
@@ -172,13 +172,16 @@ public sealed class SimulationSession : IDisposable
     }
 
     /// <summary>Sends a generated machining event and exposes the service receipt to the simulator UI.</summary>
-    public async Task<SimulationEventReceipt> SendOccurrenceAsync(EventOccurrence occurrence, string notes, JsonElement? value = null)
+    public Task<SimulationEventReceipt> SendOccurrenceAsync(EventOccurrence occurrence, string notes, JsonElement? value = null)
+        => SendOccurrenceCoreAsync(occurrence, notes, value, allowPendingStart: false);
+
+    private async Task<SimulationEventReceipt> SendOccurrenceCoreAsync(EventOccurrence occurrence, string notes, JsonElement? value, bool allowPendingStart)
     {
         if (occurrence == EventOccurrence.ExecutionStarted && ExecutionFinished)
             PrepareExecution(ProgramName);
         if (occurrence == EventOccurrence.ExecutionStarted && StartAccepted)
             throw new InvalidOperationException("A execução atual já foi iniciada.");
-        if (occurrence != EventOccurrence.ExecutionStarted && (!StartAccepted || ExecutionFinished || Finished))
+        if (occurrence != EventOccurrence.ExecutionStarted && ((!StartAccepted && !allowPendingStart) || ExecutionFinished || Finished))
             throw new InvalidOperationException("Envie primeiro o evento Início de execução.");
         if (occurrence == EventOccurrence.QualityClassificationChanged) throw new ArgumentException("A classificação é enviada pelo dispositivo de classificação.");
         if (occurrence == EventOccurrence.Unknown)
@@ -232,6 +235,25 @@ public sealed class SimulationSession : IDisposable
         }
         ConfirmOccurrence(item);
         return result;
+    }
+
+    /// <summary>Uses the manual lifecycle path, including its two status events.
+    /// Uncertain deliveries reuse the same persisted identities on retry.</summary>
+    public async Task CompleteBeforeCloseAsync()
+    {
+        if (!StartAttempted) return;
+        // In TLS mode even an unacknowledged start is durably queued. Queue its end
+        // immediately behind it, so an offline close cannot leave a recovered start
+        // without its matching end. Manual event validation remains unchanged.
+        if (!StartAccepted && sockets is null) await SendOccurrenceAsync(EventOccurrence.ExecutionStarted, "");
+        if (!ExecutionFinished)
+            await SendOccurrenceCoreAsync(pendingEnd?.Occurrence ?? EventOccurrence.ExecutionCompleted, "Fecho do DriverSimulator", null, allowPendingStart: sockets is not null && StartAttempted);
+        // Wait for all three ingestion receipts, independent of Analyzer snapshots.
+        // A timeout leaves queued messages available for the next connection.
+        if(sockets is not null) {
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            if(pendingEnd is not null)await sockets.WaitForLifecycleDeliveryAsync(pendingEnd.EventId,timeout.Token);
+        }
     }
 
     /// <summary>Returns a detached snapshot for initializing the event value editor.</summary>

@@ -1,156 +1,235 @@
-// Module: Program.cs
-// Complete example: configuration, recording lifecycle, machining events, and unsolicited service callbacks.
+// CompleteDriverUsage is a teaching application. Copy the integration sections below
+// into the real Driver, and replace console pauses/sample values with actual CNC callbacks.
+// The real Driver references MachiningMonitor.Driver.Client; Contracts and Core are
+// brought in transitively. See README.md for the exact three-project directory layout.
+using System.Text.Json;
 using MachiningMonitor.Contracts;
 using MachiningMonitor.Driver.Client;
-using System.Text.Json;
 
-// Integration settings: edit these defaults or override host, machine, and queue through command-line arguments.
-var parameters = args.Where(value => value != "--recover-only").ToArray();
-var serverHost = parameters.ElementAtOrDefault(0) ?? "localhost";
-var machineIdText = parameters.ElementAtOrDefault(1) ?? "COLOCAR-GUID-DA-MAQUINA";
-var queueDirectory = parameters.ElementAtOrDefault(2) ?? @"C:\MachiningMonitor\DriverQueue";
-const int serverPort = 7443;
-const string apiKey = "COLOCAR-CHAVE-DO-DRIVER";
+namespace CompleteDriverUsage;
 
-// Return this machine's Driver key configured directly alongside the other integration settings.
-string ReadDriverKey() => apiKey;
-
-if (!Guid.TryParse(machineIdText, out var machineId) || machineId == Guid.Empty)
+public static class Program
 {
-    Console.WriteLine("Set machineIdText in Program.cs or run: CompleteDriverUsage SERVER MACHINE_GUID QUEUE_DIRECTORY [--recover-only]");
-    return 1;
-}
-var configuredKey = ReadDriverKey();
-if (configuredKey.Length is < 32 or > 1024 || configuredKey.Any(char.IsWhiteSpace))
-{
-    Console.Error.WriteLine("Set apiKey in Program.cs to this machine's Driver key (32-1024 characters, without whitespace).");
-    return 1;
-}
-
-using var stopping = new CancellationTokenSource();
-Console.CancelKeyPress += (_, e) => { e.Cancel = true; stopping.Cancel(); };
-var token = stopping.Token;
-var executionId = Guid.NewGuid().ToString("N");
-var finished = new TaskCompletionSource<OperationNotification>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-try
-{
-    await using var client = new PersistentDriverClient(new DriverClientOptions
+    public static async Task<int> Main(string[] args)
     {
-        Host = serverHost, // DNS name from the server certificate; no tls:// prefix.
-        Port = serverPort,
-        MachineId = machineId,
-        QueueDirectory = queueDirectory, // Local durable client storage; this is not the service's recording directory.
-        ApiKeyProvider = _ => ValueTask.FromResult(ReadDriverKey()),
-        NotificationHandler = (notification, _) =>
+        if (args.Contains("--help")) { ExampleConsole.PrintHelp(); return 0; }
+        using var stopping = new CancellationTokenSource();
+        ConsoleCancelEventHandler cancel = (_, e) => { e.Cancel = true; stopping.Cancel(); };
+        Console.CancelKeyPress += cancel;
+        using var windowClose = new ConsoleWindowCloseHandler(stopping);
+        var exitCode = 0;
+        try
         {
-            // In production, perform idempotent business processing before returning successfully.
-            Console.WriteLine($"SERVICE #{notification.Id} / {notification.ExecutionId}: {notification.State} — {notification.Detail}");
-            if (notification.ExecutionId == executionId && notification.State is
-                "completed" or "aborted" or "failed" or "interrupted" or "disabled" or "missed" or "conflict" or "ended_without_start")
-                finished.TrySetResult(notification);
-            return ValueTask.CompletedTask;
-        },
-        DataHandler = (message, _) =>
-        {
-            // The service can send this data without any Driver request. Do not infer CNC commands from arbitrary JSON.
-            Console.WriteLine($"SERVICE DATA {message.RequestId}: {message.Payload.GetRawText()}");
-            return ValueTask.CompletedTask;
+            // Console setup is deliberately separate from the code to copy into a Driver.
+            // Configured launches read the three editable JSON files and run immediately.
+            var settings = ExampleConsole.ReadSettings(args);
+            await RunAsync(settings, stopping.Token);
         }
-    });
-    client.StatusChanged += state => Console.WriteLine($"CONNECTION: {state.State}; error: {state.Error?.GetType().Name}");
-    client.Start(); // Starts TLS, authentication, background reception, and automatic recovery.
-
-    if (args.Contains("--recover-only"))
-    {
-        // Recover pending events and confirmations without inventing another start, end, or execution identity.
-        Console.WriteLine("Recovering existing queue. Press Ctrl+C to stop.");
-        await Task.Delay(Timeout.InfiniteTimeSpan, token);
-        return 0;
+        catch (OperationCanceledException)
+        {
+            ExampleConsole.Log("Local stop requested. Execution shutdown was handled before closing the connection.");
+        }
+        catch (DriverDeliveryBlockedException error)
+        {
+            // A rejected payload is retained, not silently discarded. Correct its cause,
+            // reopen the SAME queue and call RetryBlockedMessage(error.MessageId).
+            ExampleConsole.Log($"SERVICE REJECTED A MESSAGE: {error.Code}; {error.Rejection?.Title}");
+            if (error.Rejection?.Errors is {} fields)
+                foreach (var field in fields) ExampleConsole.Log(field.Key+": "+string.Join("; ",field.Value));
+            exitCode = 2;
+        }
+        catch (DriverServiceException error) when (error.Code == 401)
+        {
+            ExampleConsole.Log("AUTHENTICATION REJECTED (401): check the MachineId and Driver key for the SAME machine in the service configuration. Use the Driver key, not the quality-device key or administration login. Update rotated keys and check the service address.");
+            ExampleConsole.Log("Edit the visible Driver key and MachineId in settings.json, then run again.");
+            exitCode = 1;
+        }
+        catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or DriverClientException or TimeoutException)
+        {
+            ExampleConsole.Log("ERROR: "+error.Message);
+            exitCode = 1;
+        }
+        finally
+        {
+            // RunAsync has already queued/confirmed the lifecycle end and disposed
+            // transport. Only now release the native console-window close callback.
+            windowClose.Complete();
+            Console.CancelKeyPress -= cancel;
+            // Keep an interactive error visible instead of opening and immediately closing.
+            if (exitCode != 0 && !windowClose.IsWindowClosing && !Console.IsInputRedirected && !args.Contains("--demo"))
+            { Console.WriteLine("Press Enter to close after reading the error."); Console.ReadLine(); }
+        }
+        return exitCode;
     }
 
-    // Keep one DriverSessionId for the Driver session; use a different ExecutionId for each program execution.
-    var driverSessionId = Guid.NewGuid();
-    var context = new MachiningContext
+    private static async Task RunAsync(ExampleSettings settings, CancellationToken token)
     {
-        MachineId = machineId,
-        DriverSessionId = driverSessionId,
-        ContextId = Guid.NewGuid(),
-        Sequence = client.AllocateSequence(driverSessionId),
-        OccurredAtUtc = DateTimeOffset.UtcNow,
-        ExecutionId = executionId,
-        ProgramName = "PROGRAMA01.NC",
-        Simulation = 1,
-        MachineName = "Machine 01"
-        // The service generates machining context fields only when Simulation is 1.
-    };
-    var start = await client.StartRecordingAsync(context, token);
-    Console.WriteLine($"START ACCEPTED: {start.StartMessageId}. Wait for 'recording' to confirm physical capture.");
-
-    Console.WriteLine("Prima Enter para enviar um evento.");
-    await Console.In.ReadLineAsync(token);
-    var feed = new MachiningEvent
-    {
-        SchemaVersion = 7,
-        EventId = Guid.NewGuid(), MachineId = machineId, DriverSessionId = driverSessionId,
-        Sequence = client.AllocateSequence(driverSessionId), OccurredAtUtc = DateTimeOffset.UtcNow,
-        ExecutionId = executionId, ContextId = context.ContextId,
-        Occurrence = EventOccurrence.FeedAdjusted,
-        ProgramName = context.ProgramName, Simulation = 1,
-        Notes = "Feed override adjusted"
-    };
-    var feedReceipt = await client.SendEventAsync(feed, token);
-    Console.WriteLine($"FEED EVENT ACCEPTED: {feedReceipt.MessageId}; {feedReceipt.Status}");
-
-    Console.WriteLine("Prima Enter para enviar um evento.");
-    await Console.In.ReadLineAsync(token);
-    var spindle = new MachiningEvent
-    {
-        SchemaVersion = 7,
-        EventId = Guid.NewGuid(), MachineId = machineId, DriverSessionId = driverSessionId,
-        Sequence = client.AllocateSequence(driverSessionId), OccurredAtUtc = DateTimeOffset.UtcNow,
-        ExecutionId = executionId, ContextId = context.ContextId,
-        Occurrence = EventOccurrence.ActualSpindleSpeedChanged,
-        ProgramName = context.ProgramName, Simulation = 1,
-        Notes = "Actual spindle speed measured"
-    };
-    var spindleReceipt = await client.SendEventAsync(spindle, token);
-    Console.WriteLine($"SPINDLE EVENT ACCEPTED: {spindleReceipt.MessageId}; {spindleReceipt.Status}");
-
-    Console.WriteLine("Press Enter to send event: ExecutionCompleted (normal program end).");
-    await Console.In.ReadLineAsync(token);
-    var end = await client.StopRecordingAsync(executionId, DateTimeOffset.UtcNow, token);
-    // For an actual abort, call AbortRecordingAsync instead; never send both as two alternative ends.
-    Console.WriteLine($"END ACCEPTED: {end.MessageId}. Waiting for the actual recording result.");
-    try
-    {
-        var result = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60), token);
-        Console.WriteLine($"RECORDING RESULT: {result.State}. {result.Detail}");
+        // 1. PREPARE AND VALIDATE THE RUN -----------------------------------------
+        // MachineId is permanent and configured in settings.json. DriverSessionId
+        // identifies THIS Driver session; ExecutionId identifies THIS CNC run; ContextId
+        // identifies its initial snapshot. Generate each once, then retain it on retries.
+        var session = Guid.NewGuid();
+        var execution = Guid.NewGuid().ToString("N");
+        var scenario = settings.RecoverOnly ? null : ExampleScenario.Load(settings);
+        // Validate files before opening a recording. No partial run is sent for a bad file.
+        using var work = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var keyboard = new CancellationTokenSource();
+        token = work.Token;
+        var client = new PersistentDriverClient(new DriverClientOptions
+        {
+            Host = settings.Address.Host, Port = settings.Address.Port, MachineId = settings.MachineId,
+            QueueDirectory = settings.QueueDirectory,
+            // Credentials are local configuration, never part of contexts/events/outbox.
+            ApiKeyProvider = _ => ValueTask.FromResult(settings.DriverKey),
+            TrustedCaCertificatePath = settings.CaPath,
+            RevocationMode = settings.CaPath is null
+                ? System.Security.Cryptography.X509Certificates.X509RevocationMode.Online
+                : System.Security.Cryptography.X509Certificates.X509RevocationMode.NoCheck,
+            ReceiveCurrentContext = true,
+            NotificationHandler = (notification, _) =>
+            {
+                // Ingestion receipts differ from physical recording outcomes. Handle
+                // notifications idempotently by (MachineId, ExecutionId, Id); the callback
+                // can replay after a crash before its acknowledgment was persisted.
+                ExampleConsole.Log("RECORDING: " + notification.State + ". " + notification.Detail);
+                return ValueTask.CompletedTask;
+            },
+            DataHandler = (message, _) =>
+            {
+                // Runs on an SDK worker thread; marshal to a GUI thread in a real Driver.
+                if (message.Payload.TryGetProperty("context", out var payload))
+                {
+                    var context = AnalysisContextJson.Read(payload);
+                    if (context.ExecutionId == execution && context.DriverSessionId == session)
+                        ExampleConsole.Log($"CONTEXT: MachineState = {(int?)context.MachineState} ({context.MachineState}); MachineActivity = {(int?)context.MachineActivity} ({context.MachineActivity})");
+                }
+                return ValueTask.CompletedTask;
+            }
+        });
+        var quitMonitor = ExampleConsole.WatchQuitAsync(work, keyboard.Token);
+        client.StatusChanged += status => ExampleConsole.Log("CONNECTION: " + status.State + (status.Error is null ? "" : "; " + status.Error.Message));
+        try
+        {
+            // 2. INITIAL CONNECTION -----------------------------------------------
+            // Connect immediately, even before the first execution event. The SDK
+            // authenticates over TLS and reconnects automatically after transient faults.
+            client.Start();
+            await ExampleConsole.WaitForConnectionAsync(client, token);
+            if (settings.RecoverOnly)
+            {
+                ExampleConsole.Log("Recovering the existing queue. q / Ctrl+C disconnects without creating a new execution.");
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return;
+            }
+            var context = scenario!.Context;
+            var events = scenario.Events;
+            for (var index = 0; index < events.Count;)
+            {
+                token.ThrowIfCancellationRequested();
+                var entry = events[index];
+                await Task.Delay(TimeSpan.FromSeconds(entry.DelaySeconds), token);
+                if (index == 0)
+                {
+                    // 3. START + TWO ATOMIC STATUS EVENTS --------------------------
+                    // The first three JSON entries explicitly declare start/Running/
+                    // Machining. ONE SDK call persists all three, in order. Do not send
+                    // the two companion entries again. Value comes from context.json.
+                    // In a REAL Driver, construct this MachiningContext from the CNC's
+                    // existing variables instead of loading a JSON file. The assignments
+                    // below are transport identity/status rules and must remain in that
+                    // integration. All machining/tool/workpiece fields are actual CNC data.
+                    context.MachineId = settings.MachineId; context.MachineName = settings.MachineName;
+                    context.DriverSessionId = session; context.ExecutionId = execution;
+                    context.ContextId = Guid.NewGuid(); // Generate once per initial snapshot.
+                    context.Sequence = 0; // SDK assigns the actual start sequence atomically.
+                    context.MachineState = MachineState.Running; context.MachineActivity = MachineActivity.Machining;
+                    context.OccurredAtUtc = DateTimeOffset.UtcNow; // Actual start, not file edit/load time.
+                    var start = client.StartRecording(context);
+                    await client.WaitForLifecycleDeliveryAsync(start.StartMessageId, token);
+                    LogBoundary(entry.Occurrence, MachineState.Running, MachineActivity.Machining);
+                    index += 3;
+                }
+                else if (index == events.Count - 3)
+                {
+                    // 4. END + TWO ATOMIC STATUS EVENTS ----------------------------
+                    // The last three entries declare completion OR abortion plus Idle/
+                    // Idle. Value is null: do not replace the machining context here.
+                    var end = entry.Occurrence == EventOccurrence.ExecutionAborted
+                        ? client.AbortRecording(execution, DateTimeOffset.UtcNow)
+                        : client.StopRecording(execution, DateTimeOffset.UtcNow);
+                    await client.WaitForLifecycleDeliveryAsync(end, token);
+                    LogBoundary(entry.Occurrence, MachineState.Idle, MachineActivity.Idle);
+                    index += 3;
+                }
+                else
+                {
+                    // 5. ORDINARY EVENTS ------------------------------------------
+                    // Copy this factory to a real Driver and replace the JSON entry by
+                    // a CNC callback. Construct ONCE per occurrence. Keep the SAME ID,
+                    // timestamp and payload if delivery is uncertain; retries are not
+                    // new physical occurrences. The SDK durably queues before sending.
+                    var message = new MachiningEvent
+                    {
+                        SchemaVersion = 7, // Event schema v7; the context schema remains v6.
+                        EventId = Guid.NewGuid(), // Deduplication identity, preserved on retry.
+                        MachineId = settings.MachineId, DriverSessionId = session,
+                        ExecutionId = execution, ContextId = context.ContextId,
+                        // All producers share the SDK allocator with lifecycle events.
+                        // Independent counters can collide. Gaps after failed creation are
+                        // acceptable; assigning the same sequence to different events is not.
+                        Sequence = client.AllocateSequence(session),
+                        OccurredAtUtc = DateTimeOffset.UtcNow, // Actual observation instant, UTC.
+                        ProgramName = context.ProgramName, Simulation = 0,
+                        Occurrence = entry.Occurrence,
+                        // Typed number/enum/partial object from JSON. Only changed fields
+                        // belong in ContextChanged/ToolChange/ToolMeasurement objects.
+                        Value = entry.Value is { ValueKind: not JsonValueKind.Null } value ? value.Clone() : null,
+                        Notes = entry.Notes
+                    };
+                    await client.SendEventAsync(message, token);
+                    ExampleConsole.Log("ACCEPTED: " + message.Occurrence + "; Value = " + (message.Value?.GetRawText() ?? "null"));
+                    index++;
+                }
+            }
+            // The end/status receipts are already confirmed before waiting for a key;
+            // leaving this window open never leaves the recording running.
+            keyboard.Cancel(); await quitMonitor;
+            if (settings.WaitForKeyAtEnd) await ExampleConsole.WaitForExitAsync(token);
+        }
+        finally
+        {
+            keyboard.Cancel(); await quitMonitor;
+            // 6. EARLY SHUTDOWN (q / Ctrl+C / WINDOW CLOSE) -------------------------
+            // A work-token cancellation must NOT cancel the final send. Consult durable
+            // operation state: start/end might have been queued before cancellation of
+            // the receipt wait. Reuse an existing abort/end; never duplicate/change it.
+            try
+            {
+                var operation = client.GetRecordingOperation(execution);
+                if (operation is not null)
+                {
+                    using var shutdown = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                    var end = operation.EndMessageId ?? client.StopRecording(execution, DateTimeOffset.UtcNow);
+                    await client.WaitForLifecycleDeliveryAsync(end, shutdown.Token);
+                    ExampleConsole.Log("Shutdown: service accepted execution end, MachineState = 1 (Idle) and MachineActivity = 1 (Idle).");
+                }
+            }
+            catch (Exception error) when (error is DriverClientException or OperationCanceledException)
+            {
+                ExampleConsole.Log("Shutdown not confirmed; pending events retained for retry: " + error.Message);
+            }
+            finally
+            {
+                await client.DisposeAsync();
+                ExampleConsole.Log("Connection closed. Durable queue retained for the next start.");
+            }
+        }
     }
-    catch (TimeoutException)
+
+    private static void LogBoundary(EventOccurrence occurrence, MachineState state, MachineActivity activity)
     {
-        // An application wait expiring does not cancel a recording or remove queued data.
-        Console.WriteLine("No final confirmation yet. The client continues receiving and reconnecting.");
+        ExampleConsole.Log("ACCEPTED: " + occurrence);
+        ExampleConsole.Log($"ACCEPTED: MachineStateChanged; Value = {(int)state} ({state})");
+        ExampleConsole.Log($"ACCEPTED: MachineActivityChanged; Value = {(int)activity} ({activity})");
     }
-    Console.WriteLine("Connection stays open for service messages. Press Ctrl+C to stop.");
-    await Task.Delay(Timeout.InfiniteTimeSpan, token);
-    return 0;
-}
-catch (OperationCanceledException)
-{
-    Console.WriteLine("Application stopped. Committed pending messages remain in the queue; no end event was fabricated.");
-    return 0;
-}
-catch (DriverDeliveryBlockedException error)
-{
-    Console.Error.WriteLine($"BLOCKED: message={error.MessageId}; code={error.Code}; {error.Rejection?.Title}");
-    if (error.Rejection?.Errors is { } fields)
-        foreach (var field in fields) Console.Error.WriteLine($"{field.Key}: {string.Join("; ", field.Value)}");
-    // Correct the cause, reopen the same queue, then explicitly call RetryBlockedMessage(error.MessageId).
-    return 2;
-}
-catch (DriverClientException error)
-{
-    Console.Error.WriteLine($"{error.GetType().Name}; retryable={error.IsRetryable}: {error.Message}");
-    return 1;
 }

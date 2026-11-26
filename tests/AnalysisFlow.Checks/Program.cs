@@ -1,4 +1,4 @@
-﻿using MachiningMonitor.Core;
+using MachiningMonitor.Core;
 ﻿using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
@@ -32,6 +32,10 @@ var received = new ConcurrentQueue<SocketMessage>();
 var peerSockets = new ConcurrentBag<TcpClient>();
 int connectionCount = 0;
 bool forceAudioUnavailable = false;
+bool holdHeartbeatForShutdown = false;
+bool rejectAnalyzerConnections = false;
+var analyzerConnectionRejected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var heartbeatAtShutdown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 Guid heldFinalSession = Guid.Empty;
 int dropFinalAckOnce = 1, dropStopAcksRemaining = 2;
 var releaseFinalAck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -41,6 +45,7 @@ var tasks = new List<Task>();
 var listen = Task.Run(async () => {
     try { while (true) {
         var socket = await listener.AcceptTcpClientAsync(lifetime.Token);
+        if(Volatile.Read(ref rejectAnalyzerConnections)) {socket.Dispose();analyzerConnectionRejected.TrySetResult();continue;}
         peerSockets.Add(socket);
         Interlocked.Increment(ref connectionCount);
         tasks.Add(Task.Run(async () => {
@@ -50,6 +55,11 @@ var listen = Task.Run(async () => {
                     while (!lifetime.IsCancellationRequested)
                     {
                         var message = await SocketProtocol.ReadAsync(stream, lifetime.Token); received.Enqueue(message);
+                        if(message.Type=="analysis.heartbeat"&&Volatile.Read(ref holdHeartbeatForShutdown))
+                        {
+                            heartbeatAtShutdown.TrySetResult();
+                            await Task.Delay(Timeout.InfiniteTimeSpan,lifetime.Token);
+                        }
                         if (message.Type == "analysis.data" && message.Payload.GetProperty("sequence").GetInt64() == 999) await Task.Delay(1500, lifetime.Token);
                         if (message.Type == "analysis.data" && message.Payload.GetProperty("sessionId").GetGuid() == heldFinalSession &&
                             message.Payload.GetProperty("data").GetProperty("machineState").GetInt32() == 1 && message.Payload.GetProperty("data").GetProperty("machineActivity").GetInt32() == 1)
@@ -121,7 +131,57 @@ var session = Guid.NewGuid();
 var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 var packet = new PlaybackAnalysisRequest(machine, session, "recorded-execution", token, "temporary", DateTimeOffset.UtcNow.AddMinutes(10), 1, 2.5,
     JsonSerializer.SerializeToElement(new { ProgramName = "TEST.NC", PartMaterial = "Steel", Strategy = "Roughing", Tool = new { Tool = "T01", Type = "EndMill", Material = "CementedCarbide", Flutes = 4 }, Parameters = new { FeedRate = new { ProgrammedMmPerMin = 1000, AdjustmentPercent = 125, AdjustedMmPerMin = 1250 } } }), [JsonSerializer.SerializeToElement(new { id = "event1", timestamp_seconds = 2 })]);
+async Task CheckStartupAndShutdown()
+{
+    var inbox=app.Services.GetRequiredService<LocalInbox>();
+    var coordinator=app.Services.GetRequiredService<AnalysisCoordinator>();
+    // A later Analyzer startup must be a retryable connection failure, not host cancellation.
+    var lateMachine=Guid.NewGuid();var lateDriver=Guid.NewGuid();var lateExecution="analyzer-starts-later";
+    store.Save(lateMachine,new MachineRecordingConfiguration{MachineName="Late Analyzer",AnalyzerRealtimeEnabled=true,AnalyzerHost="localhost",AnalyzerPort=port,AnalyzerCertificateSha256=pin,AudioRtspUrl="rtsp://localhost/test"});
+    var lateContext=new MachiningContext{MachineId=lateMachine,ContextId=Guid.NewGuid(),DriverSessionId=lateDriver,ExecutionId=lateExecution,Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow,MachineState=MachineState.Running,MachineActivity=MachineActivity.Machining};
+    var lateStart=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=lateMachine,DriverSessionId=lateDriver,ExecutionId=lateExecution,Sequence=1,OccurredAtUtc=lateContext.OccurredAtUtc,Occurrence=EventOccurrence.ExecutionStarted,Value=JsonSerializer.SerializeToElement(lateContext,MachiningContractJson.Options)};
+    Volatile.Write(ref rejectAnalyzerConnections,true);
+    await inbox.AcceptManyAsync([MessageEnvelope.Create(lateStart,"test")],default);
+    await analyzerConnectionRejected.Task.WaitAsync(TimeSpan.FromSeconds(15));
+    Check(!coordinator.ExecuteTask!.IsCompleted,"Analyzer unavailable during startup does not stop the service");
+    Volatile.Write(ref rejectAnalyzerConnections,false);
+    using(var wait=new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+        while(!received.Any(m=>m.Type=="analysis.data"&&m.Payload.GetProperty("sessionId").GetGuid()==lateStart.EventId))await Task.Delay(20,wait.Token);
+    Check(true,"service retries and forwards the initial context when Analyzer becomes ready");
+    var lateEnd=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=lateMachine,DriverSessionId=lateDriver,ExecutionId=lateExecution,Sequence=2,OccurredAtUtc=DateTimeOffset.UtcNow,Occurrence=EventOccurrence.ExecutionCompleted};
+    await inbox.AcceptManyAsync([MessageEnvelope.Create(lateEnd,"test"),..LifecycleEvents.StatusChanges(lateEnd,3,4).Select(e=>MessageEnvelope.Create(e,"test"))],default);
+    using(var wait=new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+        while(!received.Any(m=>m.Type==AnalysisProtocol.Stop&&m.Payload.GetProperty("sessionId").GetGuid()==lateStart.EventId))await Task.Delay(20,wait.Token);
+    // Both idle-delay cancellation and cancellation during an unanswered heartbeat
+    // must complete the worker successfully rather than leave its task Cancelled.
+    using(var startupCoordinator=new AnalysisCoordinator(inbox,store,app.Services.GetRequiredService<RecordingJournal>(),Microsoft.Extensions.Logging.Abstractions.NullLogger<AnalysisCoordinator>.Instance))
+    using(var startupCancellation=new CancellationTokenSource())
+    {
+        await startupCoordinator.StartAsync(startupCancellation.Token);
+        startupCancellation.Cancel();
+        await startupCoordinator.StopAsync(default);
+        // BackgroundService may cancel its scheduled task before ExecuteAsync even
+        // starts. That framework cancellation is valid; a fault is not.
+        Check(startupCoordinator.ExecuteTask!.IsCompleted&&!startupCoordinator.ExecuteTask.IsFaulted,"analysis cancellation during startup completes without a fault");
+    }
+    using(var idleCoordinator=new AnalysisCoordinator(inbox,store,app.Services.GetRequiredService<RecordingJournal>(),Microsoft.Extensions.Logging.Abstractions.NullLogger<AnalysisCoordinator>.Instance))
+    {
+        await idleCoordinator.StartAsync(default);await Task.Delay(150);
+        await idleCoordinator.StopAsync(default);
+        Check(idleCoordinator.ExecuteTask!.IsCompletedSuccessfully,"idle analysis loop handles host cancellation normally");
+    }
+    var shutdownConfig=store.Read(machine);shutdownConfig.AnalyzerRealtimeEnabled=true;store.Save(machine,shutdownConfig);
+    var shutdownSession=Guid.NewGuid();var shutdownExecution="shutdown-heartbeat";
+    var shutdownContext=new MachiningContext{MachineId=machine,ContextId=Guid.NewGuid(),DriverSessionId=shutdownSession,ExecutionId=shutdownExecution,Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow,MachineState=MachineState.Running,MachineActivity=MachineActivity.Machining};
+    holdHeartbeatForShutdown=true;
+    var shutdownStart=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=shutdownSession,ExecutionId=shutdownExecution,Sequence=1,OccurredAtUtc=shutdownContext.OccurredAtUtc,Occurrence=EventOccurrence.ExecutionStarted,Value=JsonSerializer.SerializeToElement(shutdownContext,MachiningContractJson.Options)};
+    await inbox.AcceptManyAsync([MessageEnvelope.Create(shutdownStart,"test")],default);
+    await heartbeatAtShutdown.Task.WaitAsync(TimeSpan.FromSeconds(20));
+    await app.StopAsync();
+    Check(app.Services.GetRequiredService<AnalysisCoordinator>().ExecuteTask!.IsCompletedSuccessfully,"in-flight heartbeat handles host cancellation normally");
+}
 try {
+    if(args.Contains("--startup-shutdown-only")) {await CheckStartupAndShutdown();Console.WriteLine($"PASS: {count} startup/shutdown checks.");return;}
     using var unauthorized = await http.PostAsJsonAsync("/api/analysis/playback", packet); Check(unauthorized.StatusCode == HttpStatusCode.Unauthorized, "API key required");
     http.DefaultRequestHeaders.Add("X-Api-Key", key);
     var probeRequest = new AnalysisCoordinator.AnalyzerProbeRequest("localhost", port, pin);
@@ -157,7 +217,7 @@ try {
     Check(!data.Data.ToString().Contains("event1") && !data.Data.TryGetProperty("Events", out _) && !data.Data.TryGetProperty("Context", out _), "playback events and wrappers never reach the Analyzer");
     var playbackContext = AnalysisContextJson.Read(data.Data);
     Check(playbackContext.MachineId == machine && playbackContext.ProgramName == "TEST.NC" && playbackContext.ToolType == ToolType.EndMill && playbackContext.ToolTeethCount == 4, "nested playback snapshot becomes MachiningContext");
-    Check(playbackContext.FeedOverridePercent == 125 && playbackContext.ToolDiameterMm is null, "playback values and missing measurements are preserved");
+    Check(playbackContext.FeedOverridePercent == 125 && playbackContext.ToolDiameterMm == 0, "playback values and the configured zero measurement default are preserved");
     Check(data.Data.EnumerateObject().Count() == typeof(MachiningContext).GetProperties().Length, "playback JSON includes every MachiningContext field including nulls");
     Check(app.Services.GetRequiredService<LocalInbox>().ReadAfter(0, 100).Count == 0, "playback does not enter production or recording inbox");
     using var conflict = await http.PostAsJsonAsync("/api/analysis/playback", packet with { Token = new string('b',43) }); Check(conflict.StatusCode == HttpStatusCode.Conflict, "session secret cannot be replaced");
@@ -360,24 +420,24 @@ try {
     Check(allFields.Length == 30 && allFields.All(line => !line.Contains(" -> ")), "initial diagnostics show machining definition and initial machine state/activity");
     var hiddenInitial = new[] { "SchemaVersion", "Simulation", "ContextId", "MachineId", "DriverSessionId", "Sequence", "OccurredAtUtc", "ExecutionId", "SpindleOverridePercent", "FeedOverridePercent", "AdjustedSpindleRpm", "AdjustedFeedMmPerMin", "ActualSpindleRpm", "ActualFeedMmPerMin", "SPowerPercent", "WPowerPercent", "QualityClassification", "ToolUsageTimeMinutes" };
     Check(hiddenInitial.All(name => !allFields.Any(line => line.StartsWith(name + " = ", StringComparison.Ordinal))), "initial diagnostics hide control, adjustment, measured and runtime fields");
-    Check(allFields.Contains("ProgrammedFeedMmPerMin = 1000") && allFields.Contains("StockXYMm = null") && allFields.Contains("ToolUsageTimeAtProgramStartMinutes = null"), "initial diagnostics retain programmed parameters and tool starting data");
-    Check(allFields.Contains("ToolType = 1 (EndMill)") && allFields.Contains("ToolDiameterMm = null"), "diagnostics display enum names and null fields");
+    Check(allFields.Contains("ProgrammedFeedMmPerMin = 1000") && allFields.Contains("StockXYMm = 0") && allFields.Contains("ToolUsageTimeAtProgramStartMinutes = 0"), "initial diagnostics retain programmed parameters and tool starting data");
+    Check(allFields.Contains("ToolType = 1 (EndMill)") && allFields.Contains("ToolDiameterMm = 0"), "diagnostics display enum names and zero-default fields");
     var changedContext = AnalysisContextJson.Read(data.Data);
     changedContext.ProgramName = "CHANGED.NC"; changedContext.ToolDiameterMm = 10; changedContext.Strategy = MachiningStrategy.Finishing;
     var differences = ContextDiagnostics.Changes(playbackContext, changedContext).ToArray();
-    Check(differences.Length == 3 && differences.Any(line => line == "ProgramName: \"TEST.NC\" -> \"CHANGED.NC\"") && differences.Contains("ToolDiameterMm: null -> 10"), "diagnostics show only changed fields with previous and current values");
+    Check(differences.Length == 3 && differences.Any(line => line == "ProgramName: \"TEST.NC\" -> \"CHANGED.NC\"") && differences.Contains("ToolDiameterMm: 0 -> 10"), "diagnostics show only changed fields with previous and current values");
     Check(!ContextDiagnostics.Changes(playbackContext, playbackContext).Any(), "unchanged snapshot has no field differences");
     var measuredChange = AnalysisContextJson.Read(data.Data);
     measuredChange.ActualSpindleRpm = 1234; measuredChange.SPowerPercent = 45; measuredChange.FeedOverridePercent = 80;
     var dynamicDifferences = ContextDiagnostics.Changes(playbackContext, measuredChange).ToArray();
-    Check(dynamicDifferences.Length == 3 && dynamicDifferences.Contains("ActualSpindleRpm: null -> 1234") && dynamicDifferences.Contains("SPowerPercent: null -> 45"), "later diagnostics still report actual readings and adjustments when they change");
+    Check(dynamicDifferences.Length == 3 && dynamicDifferences.Contains("ActualSpindleRpm: 0 -> 1234") && dynamicDifferences.Contains("SPowerPercent: 0 -> 45"), "later diagnostics still report actual readings and adjustments when they change");
     var controlChange = AnalysisContextJson.Read(data.Data);
     controlChange.SchemaVersion = 7; controlChange.Simulation = 1; controlChange.ContextId = Guid.NewGuid();
     controlChange.MachineId = Guid.NewGuid(); controlChange.DriverSessionId = Guid.NewGuid();
     controlChange.Sequence++; controlChange.OccurredAtUtc = controlChange.OccurredAtUtc.AddSeconds(1); controlChange.ExecutionId = "other-execution";
     Check(!ContextDiagnostics.Changes(playbackContext, controlChange).Any(), "later diagnostics suppress all context control fields");
     controlChange.ActualSpindleRpm = 1234;
-    Check(ContextDiagnostics.Changes(playbackContext, controlChange).SequenceEqual(new[] { "ActualSpindleRpm: null -> 1234" }), "actual readings still show previous and current values when control fields also change");
+    Check(ContextDiagnostics.Changes(playbackContext, controlChange).SequenceEqual(new[] { "ActualSpindleRpm: 0 -> 1234" }), "actual readings still show previous and current values when control fields also change");
     var noted = AnalysisContextJson.Read(data.Data);
     noted.Notes = "Simulação: medições fictícias;\nMáquina CNC — operação de precisão.";
     var noteLine = ContextDiagnostics.Changes(null, noted).Single(line => line.StartsWith("Notes = ", StringComparison.Ordinal));
@@ -471,5 +531,6 @@ try {
     var playbackOnly = store.Read(machine);playbackOnly.AnalyzerRealtimeEnabled = false;playbackOnly.AnalyzerPlaybackEnabled = true;store.Save(machine, playbackOnly);
     using var playbackPrepared = await http.PostAsJsonAsync($"/api/analysis/playback/{machine}/prepare", new { });
     Check(playbackPrepared.IsSuccessStatusCode, "recorded analysis can prepare independently of real-time");
+    await CheckStartupAndShutdown();
     Console.WriteLine($"PASS: {count} analysis checks.");
 } finally { await app.StopAsync(); await app.DisposeAsync(); lifetime.Cancel();listener.Stop();await listen;await Task.WhenAll(tasks);Directory.Delete(root,true); }
