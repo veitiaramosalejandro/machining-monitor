@@ -5,6 +5,10 @@ using MachiningMonitor.Service.Persistence;
 
 namespace MachiningMonitor.Checks;
 
+/// <summary>
+/// Contains contract and context-projection checks for explicit simulated Driver requests and generated
+/// readings.
+/// </summary>
 internal static partial class Program
 {
 

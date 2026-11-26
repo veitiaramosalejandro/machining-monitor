@@ -4,10 +4,14 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
 
 namespace MachiningMonitor.Service.Recording;
+
+/// <summary>
+/// Configures service-wide recording tools, compatibility defaults and process startup/shutdown limits.
+/// </summary>
 public sealed class RecordingOptions
 {
 
-    /// <summary>DirectShow audio input buffer in milliseconds; larger values can tolerate scheduling jitter at the cost of latency.</summary>
+    /// <summary>Legacy audio buffer setting in milliseconds, retained for configuration compatibility; current capture uses RTSP rather than DirectShow.</summary>
     public int AudioBufferMilliseconds { get; set; } = 50;
 
     /// <summary>Uses the FFmpeg executables shipped in Tools/FFmpeg beside the application, independently of old paths.</summary>
@@ -27,6 +31,11 @@ public sealed class RecordingOptions
 }
 
 // PascalCase fields deliberately match the complete MA configuration.
+
+/// <summary>
+/// Stores one machine capture, audio and Analyzer configuration together with its optimistic-concurrency
+/// revision.
+/// </summary>
 public sealed class MachineRecordingConfiguration
 {
 
@@ -217,6 +226,10 @@ public sealed class MachineRecordingConfiguration
     }
 }
 
+/// <summary>
+/// Defines a camera source, access credentials, enablement and synchronization offset within a machine
+/// recording.
+/// </summary>
 public sealed class CameraConfiguration
 {
 
@@ -242,6 +255,9 @@ public sealed class CameraConfiguration
     public int AudioSyncMs { get; set; }
 }
 
+/// <summary>
+/// Describes a named RTSP audio source and its capture gain for recording or playback publication.
+/// </summary>
 public sealed class AudioProfile
 {
 
@@ -264,6 +280,10 @@ public sealed class AudioProfile
     public double GainDb { get; set; }
 }
 
+/// <summary>
+/// Persists revisioned machine settings and protects source credentials while separating public
+/// snapshots from internal capture configuration.
+/// </summary>
 public sealed class RecordingConfigurationStore
 {
     internal static readonly JsonSerializerOptions Json = new()
@@ -458,7 +478,16 @@ public sealed class RecordingConfigurationStore
     }
 }
 
+/// <summary>
+/// Rejects a configuration write based on an obsolete revision instead of silently overwriting newer
+/// settings.
+/// </summary>
 public sealed class ConfigurationConflictException : Exception;
+
+/// <summary>
+/// Publishes a complete file through temporary-file replacement so readers do not observe a partially
+/// written configuration or artifact.
+/// </summary>
 internal static class AtomicFile
 {
 

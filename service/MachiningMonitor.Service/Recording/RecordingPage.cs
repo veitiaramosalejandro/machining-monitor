@@ -1,4 +1,9 @@
 namespace MachiningMonitor.Service.Recording;
+
+/// <summary>
+/// Provides the service configuration page and its client-side recording, device-key and
+/// connection-check interactions.
+/// </summary>
 public static class RecordingPage
 {
     public const string Html = """"

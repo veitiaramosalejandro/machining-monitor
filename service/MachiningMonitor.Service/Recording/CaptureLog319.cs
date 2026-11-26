@@ -11,14 +11,29 @@ using System.Collections.Generic;
 
 namespace MachiningMonitor
 {
+
+    /// <summary>
+    /// Drains FFmpeg diagnostics and tracks source readiness, progress and capture start timing for one
+    /// recording process.
+    /// </summary>
     public sealed class CaptureLog164 : IDisposable
     {
+
+        /// <summary>
+        /// Records observed output progress used to determine whether an expected media output is
+        /// actually being written.
+        /// </summary>
         sealed class OutputTrack
         {
             public double First, Seconds;
         }
 
         readonly Dictionary<int, OutputTrack> recordedOutputs = new Dictionary<int, OutputTrack>();
+
+        /// <summary>
+        /// Tracks one input stream and its diagnostics so recording startup and source failures are not
+        /// inferred from process existence alone.
+        /// </summary>
         sealed class Track
         {
             public string Name;

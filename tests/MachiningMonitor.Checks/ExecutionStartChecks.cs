@@ -8,6 +8,11 @@ using Microsoft.Extensions.Options;
 using System.Text.Json;
 
 namespace MachiningMonitor.Checks;
+
+/// <summary>
+/// Checks initial-context and execution-start rules, including retry identity and atomic machine-status
+/// companions.
+/// </summary>
 internal static class ExecutionStartChecks
 {
 

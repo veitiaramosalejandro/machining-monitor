@@ -1,0 +1,7 @@
+MachiningMonitor v150 — validation
+
+- Windows PowerShell 5.1 regression checks passed for recording rows, event context/program rows, context/program lists and legacy metadata recovery.
+- Web/shared checks: 20 passed, including ProgramName/Work separation and read-only listing.
+- Documentation check: 889 declarations across 151 handwritten C# files; valid XML and a blank line before every summary.
+- Full solution build: zero warnings and zero errors.
+- Existing recording files are not rewritten and Work remains a separate field.

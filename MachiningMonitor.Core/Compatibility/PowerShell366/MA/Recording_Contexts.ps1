@@ -17,10 +17,26 @@ function Copy-RecordingContextValue {
 
 <#
 .SYNOPSIS
+Returns the actual program name from a context or recording metadata, never from Work.
+#>
+function Get-RecordingProgramName {
+    param($Context,$Metadata=$null)
+    foreach($source in @($Context,$Metadata)){
+        if($null -eq $source){continue}
+        $property=$source.PSObject.Properties['ProgramName']
+        if($null -ne $property -and -not [string]::IsNullOrWhiteSpace([string]$property.Value)){
+            return ([string]$property.Value).Trim()
+        }
+    }
+    return ''
+}
+
+<#
+.SYNOPSIS
 Creates empty recording context for the v366 recording compatibility workflow.
 #>
 function New-EmptyRecordingContext {
-    return [pscustomobject]@{Machine='';Operator='';Work='';Part='';PartMaterial='';Operation='';Strategy='';
+    return [pscustomobject]@{Machine='';Operator='';ProgramName='';Work='';Part='';PartMaterial='';Operation='';Strategy='';
         Tool=[pscustomobject]@{Tool='';Type='';Material='';HeightMm=$null;DiameterMm=$null;CornerRadiusMm=$null;Flutes=$null;RemainingUsePercent=$null;UsageTimeAtProgramStartMinutes=$null};
         Parameters=[pscustomobject]@{StkXY=$null;StkZ=$null;IncXY=$null;IncZ=$null;SpindleSpeed=[pscustomobject]@{ProgrammedRpm=$null;AdjustmentPercent=100;AdjustedRpm=$null};
         FeedRate=[pscustomobject]@{ProgrammedMmPerMin=$null;AdjustmentPercent=100;AdjustedMmPerMin=$null}};Notes=''}
@@ -96,6 +112,18 @@ function Read-RecordingContexts {
             if($null -ne $meta.Context){$context=Copy-RecordingContextValue $meta.Context}
         }
         $entries=@([pscustomobject]@{id='initial';timestamp_seconds=0.0;context=$context})
+    }
+    # Recover only an explicit program name for legacy initial contexts. Never infer
+    # a program from Work, and do not rewrite the source recording while reading it.
+    if($entries.Count -eq 1 -and $entries[0].context -is [pscustomobject] -and -not (Get-RecordingProgramName $entries[0].context)){
+        $programMetadataPath=Join-Path $Folder 'metadata.json'
+        if(Test-Path -LiteralPath $programMetadataPath){
+            try{
+                $programMetadata=Get-Content -LiteralPath $programMetadataPath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
+                $program=Get-RecordingProgramName $entries[0].context $programMetadata
+                if($program){$entries[0].context | Add-Member NoteProperty ProgramName $program -Force}
+            }catch{ }
+        }
     }
     Test-RecordingContexts $entries
     return @($entries | Sort-Object timestamp_seconds)
@@ -369,7 +397,7 @@ function Update-PlaybackContextList {
         $duration=Format-AnnotationTime ([Math]::Max(0.0,$endSeconds-[double]$e.timestamp_seconds))
         $notes=([string]$e.context.Notes -replace '[\r\n\t]+',' ').Trim()
         $row=New-Object Windows.Forms.ListViewItem($hour)
-        foreach($v in @($time,$duration,$e.context.Machine,$e.context.Work,$e.context.Operation,$e.context.Tool.Tool,$e.context.Tool.Type,$notes)){[void]$row.SubItems.Add([string]$v)}
+        foreach($v in @($time,$duration,$e.context.Machine,(Get-RecordingProgramName $e.context),$e.context.Operation,$e.context.Tool.Tool,$e.context.Tool.Type,$notes)){[void]$row.SubItems.Add([string]$v)}
         $row.ToolTipText=[MachiningMonitor.WrappingToolTip]::Wrap(([string]$e.context.Notes))
         $row.Tag=$e;[void]$list.Items.Add($row)
     }
@@ -436,7 +464,7 @@ function Get-PlaybackContextRemovalMessage {
     else{$lines.Add((Get-QualityText ('Delete these '+$removable.Count+' context changes?') ('Pretende eliminar estas '+$removable.Count+' mudanças de contexto?')))}
     $lines.Add('')
     foreach($row in @($removable | Select-Object -First 12)){
-        $e=$row.Tag;$name=([string]$e.context.Work -replace '[\r\n\t]',' ').Trim()
+        $e=$row.Tag;$name=([string](Get-RecordingProgramName $e.context) -replace '[\r\n\t]',' ').Trim()
         if(-not $name){$name=([string]$e.context.Operation -replace '[\r\n\t]',' ').Trim()}
         if(-not $name){$name=Get-QualityText 'Unnamed context/program' 'Contexto/programa sem nome'}
         if($name.Length -gt 100){$name=$name.Substring(0,97)+'...'}

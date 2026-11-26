@@ -6,8 +6,16 @@ using System.Text;
 
 namespace MachiningMonitor
 {
+
+    /// <summary>
+    /// Reads WAV and MP4 timing information from media headers without launching a decoder.
+    /// </summary>
     public static class MediaDuration161
     {
+
+        /// <summary>
+        /// Represents an MP4 atom extent while locating duration metadata within the file.
+        /// </summary>
         struct Box
         {
             public string Type;

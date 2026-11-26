@@ -1,6 +1,11 @@
 using System.Globalization;
 
 namespace MachiningMonitor.Service.Recording;
+
+/// <summary>
+/// Creates safe machine/execution recording paths without interpreting display names as unrestricted
+/// filesystem paths.
+/// </summary>
 public static class RecordingPaths
 {
 

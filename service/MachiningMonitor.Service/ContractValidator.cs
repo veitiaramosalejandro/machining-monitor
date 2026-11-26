@@ -5,8 +5,17 @@ using MachiningMonitor.Contracts;
 
 namespace MachiningMonitor.Service;
 
+/// <summary>
+/// Validates complete contexts and atomic events before durable acceptance, independently of HTTP or TLS
+/// transport.
+/// </summary>
 public static class ContractValidator
 {
+
+    /// <summary>
+    /// Returns field-level contract errors without mutating the message; an empty result permits
+    /// authorization and durable acceptance to proceed.
+    /// </summary>
     public static Dictionary<string, string[]> Validate(object message)
     {
         var errors = new Dictionary<string, string[]>();
@@ -94,6 +103,10 @@ public static class ContractValidator
         return errors;
     }
 
+    /// <summary>
+    /// Checks machine/session identity, positive source sequence, UTC observation time and execution
+    /// identifier constraints shared by contexts and events.
+    /// </summary>
     private static void ValidateCommon(Guid machine, Guid session, long sequence, DateTimeOffset occurredAt, string? execution, Action<string, string> error)
     {
         if (machine == Guid.Empty) error("MachineId", "A non-empty machine GUID is required.");

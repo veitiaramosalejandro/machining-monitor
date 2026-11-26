@@ -3,10 +3,21 @@ using System.Runtime.InteropServices;
 
 namespace AnalyzerSimulator;
 
+/// <summary>
+/// Retains actionable Analyzer startup diagnostics and determines whether the application owns its
+/// console window.
+/// </summary>
 internal static class StartupFailure
 {
+
+    /// <summary>
+    /// Retrieves the native list of processes attached to the current Windows console.
+    /// </summary>
     [DllImport("kernel32.dll")] private static extern uint GetConsoleProcessList([Out] uint[] processes, uint count);
 
+    /// <summary>
+    /// Determines whether keeping the current console open would affect only this application.
+    /// </summary>
     public static bool HasOwnConsole()
     {
         if (!OperatingSystem.IsWindows() || Debugger.IsAttached || Console.IsInputRedirected || Console.IsOutputRedirected) return false;
@@ -14,6 +25,10 @@ internal static class StartupFailure
         catch (Exception) { return false; }
     }
 
+    /// <summary>
+    /// Attempts to persist the startup exception and returns its diagnostic path, allowing startup
+    /// reporting to continue if saving fails.
+    /// </summary>
     public static string? Save(Exception error)
     {
         var text = $"{DateTimeOffset.Now:o}{Environment.NewLine}Application: {AppContext.BaseDirectory}{Environment.NewLine}Working directory: {Environment.CurrentDirectory}{Environment.NewLine}{error}{Environment.NewLine}";

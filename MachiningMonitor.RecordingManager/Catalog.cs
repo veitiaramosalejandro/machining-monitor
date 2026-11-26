@@ -119,13 +119,21 @@ public sealed partial class Catalog(ManagerOptions options, RecordingEngine engi
                 var context = contexts["contexts"]?.AsArray().FirstOrDefault()?["context"] as JsonObject ?? meta["Context"] as JsonObject;
                 entries.Add(new(Encode(Path.GetFileName(folder)), Path.GetFileName(folder), library,
                     meta["StartTime"]?.ToString(), Duration(meta), meta["Mode"]?.ToString() ?? "", Active(folder),
-                    context?["Machine"]?.ToString() ?? "", context?["ProgramName"]?.ToString() ?? context?["Work"]?.ToString() ?? "",
+                    context?["Machine"]?.ToString() ?? "", RecordingProgramName(context,meta),
                     context?["Operation"]?.ToString() ?? "", context?["Tool"]?["Type"]?.ToString() ?? "", context?["Notes"]?.ToString() ?? ""));
             }
             catch (Exception e) when (e is ArgumentException or System.Text.Json.JsonException) { }
         }
         return entries.OrderByDescending(e => e.Start).ThenBy(e => e.Name).ToArray();
     }
+
+    /// <summary>
+    /// Reads the actual program name from the initial context or recording metadata,
+    /// leaving an unknown program empty rather than presenting the work order as a program.
+    /// </summary>
+    private static string RecordingProgramName(JsonObject? context,JsonObject metadata) =>
+        new[]{context?["ProgramName"]?.ToString(),metadata["ProgramName"]?.ToString()}
+            .FirstOrDefault(name=>!string.IsNullOrWhiteSpace(name))??"";
 
     /// <summary>Matches the supported camera and external audio recording filenames.</summary>
     [GeneratedRegex(@"^(video|camera_\d+|audio)(?:_\d+)?\.(mp4|wav|mkv)$", RegexOptions.IgnoreCase)]

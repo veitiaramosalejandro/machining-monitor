@@ -3,6 +3,11 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace MachiningMonitor.Service.Persistence.Migrations;
 // Legacy names must be mapped before this schema change; never silently assign identities in SQL.
+
+/// <summary>
+/// Migrates the ingestion schema from legacy machine identifiers to the permanent GUID-based machine
+/// identity.
+/// </summary>
 [DbContext(typeof(MonitorDbContext))]
 [Migration("20261109120000_MachineGuid")]
 public partial class MachineGuid : Migration

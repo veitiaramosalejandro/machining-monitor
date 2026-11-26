@@ -111,6 +111,15 @@ public sealed class LocalInbox : IDisposable
         finally { gate.Release(); }
     }
 
+    /// <summary>
+    /// Commits one canonical message within the caller transaction, reuses exact duplicates and rejects
+    /// changed content under an existing identity or sequence.
+    /// </summary>
+    /// <remarks>
+    /// The caller owns the SQLite transaction, allowing a lifecycle boundary and its two status events
+    /// to commit together. Matching identities with changed payloads are conflicts, not harmless
+    /// duplicates.
+    /// </remarks>
     private LocalReceipt AcceptCore(MessageEnvelope message, SqliteConnection connection, SqliteTransaction transaction)
     {
     using var lookup = connection.CreateCommand();

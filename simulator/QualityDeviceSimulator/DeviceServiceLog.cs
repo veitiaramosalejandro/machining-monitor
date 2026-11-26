@@ -8,6 +8,16 @@ namespace QualityDeviceSimulator;
 public sealed class DeviceServiceLog
 {
     private readonly DeviceContextLog contexts=new();
+
+    /// <summary>
+    /// Labels service-forwarded events separately from initial/changed contexts, formatting
+    /// state/activity numbers and hiding initial event context identities.
+    /// </summary>
+    /// <remarks>
+    /// Receiving an event is only a display operation. The classification session updates its production
+    /// snapshot from context messages; event logging must not replace that snapshot or start an
+    /// execution.
+    /// </remarks>
     public string[] Receive(JsonElement data)
     {
         if(data.TryGetProperty("kind",out var kind)&&kind.GetString()=="event"&&data.TryGetProperty("event",out var payload))

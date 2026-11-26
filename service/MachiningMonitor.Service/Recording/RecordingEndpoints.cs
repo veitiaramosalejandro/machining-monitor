@@ -1,8 +1,17 @@
 // Module: RecordingEndpoints.cs
 // HTTP routes for configuration, recording status, notifications and queries; enforce machine authorization before exposing data.
 namespace MachiningMonitor.Service.Recording;
+
+/// <summary>
+/// Maps the authenticated recording configuration, diagnostics and history endpoints used by the service
+/// settings page.
+/// </summary>
 public static class RecordingEndpoints
 {
+
+    /// <summary>
+    /// Carries explicit confirmation before hiding completed executions from the recent list.
+    /// </summary>
     public sealed record ClearRecentRequest(bool Confirm);
 
     /// <summary>Registers configuration, source checks, status, notifications and recording-list HTTP endpoints.</summary>

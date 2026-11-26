@@ -46,4 +46,5 @@ while(!File.Exists(Path.Combine(root,"MachiningMonitor.slnx"))) root = Directory
 var managerProject = await File.ReadAllTextAsync(Path.Combine(root,"MachiningMonitor.RecordingManager","MachiningMonitor.RecordingManager.csproj"));
 Check(managerProject.Contains("MachiningMonitor.Contracts.csproj") && managerProject.Contains("MachiningMonitor.Core.csproj") && !managerProject.Contains("MachiningMonitor.Service.csproj"), "RecordingManager directly references Contracts and Core without referencing Service");
 Check(!Directory.EnumerateFiles(Path.Combine(root,"MachiningMonitor.RecordingManager"),"*AnalyzerConnection*",SearchOption.TopDirectoryOnly).Any(), "RecordingManager contains no direct Analyzer connection implementation");
+CatalogProgramChecks.Run(Check);
 Console.WriteLine($"PASS: {checks} shared architecture and context checks.");

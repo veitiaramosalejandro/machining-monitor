@@ -2,6 +2,11 @@ using System.Text;
 
 namespace MachiningMonitor.Service;
 // Writes UTC records with daily/10 MiB rotation and retention of 30 files.
+
+/// <summary>
+/// Persists categorized service log entries with bounded file rotation and coordinated access across
+/// logger instances.
+/// </summary>
 public sealed class RollingFileLoggerProvider : ILoggerProvider
 {
     private readonly object gate = new();
@@ -94,6 +99,9 @@ public sealed class RollingFileLoggerProvider : ILoggerProvider
         }
     }
 
+    /// <summary>
+    /// Forwards one category&apos;s enabled log messages to the shared rolling-file provider.
+    /// </summary>
     private sealed class FileLogger(RollingFileLoggerProvider owner, string category) : ILogger
     {
 

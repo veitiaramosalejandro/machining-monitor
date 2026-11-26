@@ -3,6 +3,10 @@ using MachiningMonitor.Contracts;
 
 namespace AnalyzerSimulator;
 
+/// <summary>
+/// Owns the RTSP audio reader and reconnection loop for one analysis session, independently of TLS
+/// context delivery.
+/// </summary>
 internal sealed class AudioSession(string ffmpegPath, Action<string> report) : IAsyncDisposable
 {
     private readonly SemaphoreSlim gate = new(1);
@@ -16,6 +20,10 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
     public bool IsReceiving => receiving;
     private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>
+    /// Validates the session/source and starts its audio reader; accepting the request does not yet
+    /// prove audio readiness.
+    /// </summary>
     public async Task<AnalysisAccepted> StartAsync(AnalysisStart request)
     {
         if (request.SessionId == Guid.Empty || !Uri.TryCreate(request.Url, UriKind.Absolute, out var url) || url.Scheme is not ("rtsp" or "rtsps") || !string.IsNullOrEmpty(url.UserInfo)) throw new ArgumentException("URL RTSP ou sessão inválidos.");
@@ -33,6 +41,10 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
         finally { gate.Release(); }
     }
 
+    /// <summary>
+    /// Waits for the first decoded audio bytes within a bounded deadline and stops waiting if the
+    /// session is cancelled.
+    /// </summary>
     public async Task WaitUntilReady()
     {
         CancellationToken stopped;
@@ -45,6 +57,9 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
         catch (OperationCanceledException) { throw new IOException("Audio was stopped or did not become ready within three seconds."); }
     }
 
+    /// <summary>
+    /// Stops the matching audio session idempotently or remembers an already-ended session identity.
+    /// </summary>
     public async Task<AnalysisAccepted> StopAsync(Guid session)
     {
         await gate.WaitAsync();
@@ -57,6 +72,10 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
         finally { gate.Release(); }
     }
 
+    /// <summary>
+    /// Cancels and joins the owned audio reader before disposing its cancellation source and reporting
+    /// the session audio end.
+    /// </summary>
     private async Task StopCurrent()
     {
         if (current == Guid.Empty) return;
@@ -68,6 +87,10 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
         ended.Add(previous); state = "Fim de receção de dados"; report(state + " | Origem: " + previousRequest?.Origin + " | Máquina: " + previousRequest?.MachineId);
     }
 
+    /// <summary>
+    /// Decodes RTSP audio through FFmpeg, reports a bounded interruption cause and reconnects until
+    /// explicit session cancellation.
+    /// </summary>
     private async Task ReadAudio(AnalysisStart request, CancellationToken token)
     {
         // Keep the reader alive across a temporary RTSP EOF/disconnect. A stopped
@@ -118,6 +141,9 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
         }
     }
 
+    /// <summary>
+    /// Maps FFmpeg diagnostics to a safe failure category without echoing an authenticated RTSP URL.
+    /// </summary>
     private static string AudioFailure(string errors, int exitCode)
     {
         // Never echo raw FFmpeg stderr: it can contain the authenticated RTSP URL.
@@ -133,13 +159,31 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
         return exitCode == 0 ? "a origem terminou o fluxo de áudio" : "o leitor de áudio terminou (código " + exitCode + ")";
     }
 
+    /// <summary>
+    /// Serializes final audio shutdown with session operations before disposing the synchronization
+    /// gate.
+    /// </summary>
     public async ValueTask DisposeAsync() { await gate.WaitAsync(); try { await StopCurrent(); } finally { gate.Release(); gate.Dispose(); } }
 }
 
 
 // Each session owns its audio reader and ordering; recorded playback cannot stop live analysis.
+
+/// <summary>
+/// Keeps concurrent live/playback analysis sessions, context ordering and audio ownership independent
+/// while supervising control leases.
+/// </summary>
+/// <remarks>
+/// RTSP audio availability and TLS context reception are independent. Missing Driver control heartbeats
+/// do not establish that physical machining has ended; an explicit stop remains authoritative.
+/// </remarks>
 public sealed class AnalysisEngine : IAsyncDisposable
 {
+
+    /// <summary>
+    /// Stores one session&apos;s audio reader, source request, accepted context sequence and
+    /// control-lease state.
+    /// </summary>
     private sealed class Entry(AudioSession audio, AnalysisStart start)
     {
         public AudioSession Audio { get; } = audio;
@@ -157,7 +201,17 @@ public sealed class AnalysisEngine : IAsyncDisposable
     private readonly HashSet<Guid> ended = [];
     private readonly CancellationTokenSource lifetime = new();
     private readonly Task watchdog;
+
+    /// <summary>
+    /// Creates the session engine and starts its lease watchdog using the selected FFmpeg executable and
+    /// log callback.
+    /// </summary>
     public AnalysisEngine(string ffmpegPath, Action<string> reporter) { ffmpeg = ffmpegPath; report = reporter; watchdog = Watch(); }
+
+    /// <summary>
+    /// Starts or renews an unchanged session identity and optionally waits for audio readiness without
+    /// blocking independent session stops.
+    /// </summary>
     public async Task<AnalysisAccepted> StartAsync(AnalysisStart request)
     {
         if (request.LeaseSeconds is < 5 or > 60 || request.SessionId == Guid.Empty || request.Username is null || request.Password is null ||
@@ -186,6 +240,11 @@ public sealed class AnalysisEngine : IAsyncDisposable
         if (request.WaitForAudio) await selected.WaitUntilReady();
         return new(request.SessionId, request.WaitForAudio ? "audioReady" : "accepted");
     }
+
+    /// <summary>
+    /// Accepts ordered complete contexts, rejects conflicting sequence reuse and logs initial data or
+    /// field changes without restarting audio.
+    /// </summary>
     public async Task<AnalysisAccepted> DataAsync(AnalysisData data)
     {
         if (data.Sequence < 1 || !double.IsFinite(data.PositionSeconds) || data.PositionSeconds < 0 || data.Kind != "context" || data.Data.ValueKind != System.Text.Json.JsonValueKind.Object) throw new ArgumentException("Invalid analysis data.");
@@ -209,24 +268,44 @@ public sealed class AnalysisEngine : IAsyncDisposable
         }
         finally { gate.Release(); }
     }
+
+    /// <summary>
+    /// Renews a known session&apos;s control lease and reports whether audio is receiving or
+    /// reconnecting.
+    /// </summary>
     public async Task<AnalysisAccepted> HeartbeatAsync(Guid session)
     {
         await gate.WaitAsync();
         try { if (!active.TryGetValue(session, out var entry)) throw new ArgumentException("Unknown session."); Contact(entry); return new(session, entry.Audio.IsReceiving ? "alive" : "audioReconnecting"); }
         finally { gate.Release(); }
     }
+
+    /// <summary>
+    /// Serializes explicit session termination and acknowledges repeated stop requests without
+    /// resurrecting ended sessions.
+    /// </summary>
     public async Task<AnalysisAccepted> StopAsync(Guid session)
     {
         await gate.WaitAsync();
         try { await Stop(session); return new(session, "stopped"); }
         finally { gate.Release(); }
     }
+
+    /// <summary>
+    /// Removes the session and disposes its audio reader, optionally retaining its identity to reject a
+    /// later restart.
+    /// </summary>
     private async Task Stop(Guid session, bool remember = true)
     {
         if (active.Remove(session, out var entry)) { report(remember ? "Sessão terminada" : "Receção de dados interrompida"); await entry.Audio.DisposeAsync(); }
         if (ended.Count >= 10000) ended.Clear();
         if (remember) ended.Add(session);
     }
+
+    /// <summary>
+    /// Renews the control lease and reports restored control after a temporary interruption without
+    /// replacing the session.
+    /// </summary>
     private void Contact(Entry entry)
     {
         entry.Lease = DateTimeOffset.UtcNow.AddSeconds(entry.Start.LeaseSeconds);
@@ -234,6 +313,11 @@ public sealed class AnalysisEngine : IAsyncDisposable
         entry.ControlInterrupted = false;
         report("Ligação de controlo restabelecida; sessão de maquinagem preservada.");
     }
+
+    /// <summary>
+    /// Preserves Driver machining sessions after missed control heartbeats while expiring abandoned
+    /// recording-manager sessions.
+    /// </summary>
     private async Task Watch()
     {
         try
@@ -264,6 +348,11 @@ public sealed class AnalysisEngine : IAsyncDisposable
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
     }
+
+    /// <summary>
+    /// Cancels the lease watchdog and terminates owned session audio readers before releasing engine
+    /// resources.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
         lifetime.Cancel(); await watchdog; await gate.WaitAsync();

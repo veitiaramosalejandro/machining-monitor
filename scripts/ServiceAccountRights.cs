@@ -4,8 +4,17 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 
 // Grants exactly one local account right; it never replaces the machine's security policy.
+
+/// <summary>
+/// Grants the Windows service-logon right to the selected account through the Local Security Authority
+/// API.
+/// </summary>
 public static class MachiningMonitorServiceRights
 {
+
+    /// <summary>
+    /// Matches the native LSA object-attribute layout used when opening the local security policy.
+    /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct ObjectAttributes
     {
@@ -15,6 +24,9 @@ public static class MachiningMonitorServiceRights
         public IntPtr Security, Quality;
     }
 
+    /// <summary>
+    /// Represents a counted native UTF-16 string passed to LSA account-right operations.
+    /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct UnicodeString
     {

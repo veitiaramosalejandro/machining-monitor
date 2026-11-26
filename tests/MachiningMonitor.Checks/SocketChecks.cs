@@ -16,6 +16,10 @@ using MachiningMonitor.Service.Persistence;
 
 namespace MachiningMonitor.Checks;
 
+/// <summary>
+/// Contains authenticated Driver socket checks for machine scope, correlated replies and unsolicited
+/// service delivery.
+/// </summary>
 internal static partial class Program
 {
 

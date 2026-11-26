@@ -8,6 +8,11 @@ using MachiningMonitor.Service.Recording;
 
 namespace MachiningMonitor.Service;
 // Separate from Driver authentication. Only hashes and machine grants are persisted.
+
+/// <summary>
+/// Owns local web authentication, machine registrations and independently scoped Driver/classification
+/// keys, including protected recoverable key copies.
+/// </summary>
 public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataProtectionProvider protection)
 {
     private const string Cookie = "MM.Configuration.Session";
@@ -16,6 +21,11 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
     private readonly ConcurrentDictionary<string, (string Owner, DateTimeOffset Expires)> sessions = new();
     private readonly ConcurrentDictionary<string, (int Count, DateTimeOffset Until)> failures = new();
     private State state = Load();
+
+    /// <summary>
+    /// Persists the web owner, authentication verifier, registered machines and retired/released machine
+    /// identities.
+    /// </summary>
     private sealed class State
     {
         public string Username { get; set; } = "";
@@ -28,11 +38,37 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
         public List<Guid> ReleasedMachineIds { get; set; } = [];
     }
 
+    /// <summary>
+    /// Stores one machine owner and Driver identity with key verifiers and optional protected
+    /// Driver/classification key copies.
+    /// </summary>
     public sealed record Machine(Guid Id, string Owner, string DriverName, string KeySha256, string? ProtectedDriverKey = null, string? QualityKeySha256 = null, string? ProtectedQualityKey = null);
+
+    /// <summary>
+    /// Carries the local web username and password for an authentication attempt; it is not a machine
+    /// device key.
+    /// </summary>
     public sealed record Credentials(string Username, string Password);
+
+    /// <summary>
+    /// Carries the requested inactivity timeout for authenticated settings-page sessions.
+    /// </summary>
     public sealed record PageIdleRequest(int PageIdleMinutes);
+
+    /// <summary>
+    /// Carries a machine display name and optional permanent GUID for a new registration.
+    /// </summary>
     public sealed record NewMachine(string MachineName, Guid? MachineId = null);
+
+    /// <summary>
+    /// Requires explicit confirmation before replacing a machine device key and revoking its
+    /// predecessor.
+    /// </summary>
     public sealed record RotateKey(bool Confirm);
+
+    /// <summary>
+    /// Carries machine-removal confirmation and any required owner-password verification.
+    /// </summary>
     public sealed record DeleteMachineRequest(bool Confirm, string? Password);
 
     /// <summary>Reads the saved administration account and machine grants, or creates an empty bootstrap state.</summary>
@@ -64,6 +100,10 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
         }
     }
     public int PageIdleMinutes { get { lock (gate) return state.PageIdleMinutes is >= 1 and <= 480 ? state.PageIdleMinutes : 15; } }
+
+    /// <summary>
+    /// Validates and persists the owner-authorized settings-page inactivity timeout.
+    /// </summary>
     public IResult SetPageIdleMinutes(HttpContext http, int minutes)
     {
         if (!ApiSecurity.Client(http).CanConfigureRecording) return Results.StatusCode(403);
@@ -281,6 +321,10 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
         }
     }
 
+    /// <summary>
+    /// Coordinates an authorized machine GUID change across registration, recording configuration and
+    /// journal history with rollback on failure.
+    /// </summary>
     public IResult ChangeIdentity(HttpContext http, Guid machine, NewIdentity request, RecordingConfigurationStore configurations, RecordingJournal journal)
     {
         var client = ApiSecurity.Client(http);
@@ -307,13 +351,24 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
         }
     }
 
+    /// <summary>
+    /// Reports whether a machine GUID is active, retired or available without changing its ownership.
+    /// </summary>
     public IResult IdentityAvailability(HttpContext http, Guid machine)
     {
         if (!ApiSecurity.Client(http).CanConfigureRecording) return Results.StatusCode(403);
         lock (gate) return Results.Ok(new { deleted = state.DeletedMachines.Contains(machine) && !state.ReleasedMachineIds.Contains(machine) && !state.Machines.Any(m => m.Id == machine) });
     }
 
+    /// <summary>
+    /// Requires explicit owner confirmation before making a deleted machine GUID reusable.
+    /// </summary>
     public sealed record ReleaseIdentityRequest(bool Confirm);
+
+    /// <summary>
+    /// Archives a deleted machine&apos;s configuration/history under another GUID before allowing reuse,
+    /// refusing active recordings or registrations.
+    /// </summary>
     public IResult ReleaseDeletedIdentity(HttpContext http, Guid machine, ReleaseIdentityRequest request, RecordingConfigurationStore configurations, RecordingJournal journal)
     {
         var client = ApiSecurity.Client(http);
@@ -339,6 +394,10 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
         }
     }
 
+    /// <summary>
+    /// Carries the replacement permanent machine GUID and optional recording configuration used during
+    /// identity transfer.
+    /// </summary>
     public sealed record NewIdentity(Guid MachineId, MachineRecordingConfiguration? Configuration = null);
 
     /// <summary>Encrypts the recoverable Driver key with a purpose bound to this permanent machine GUID.</summary>
@@ -506,10 +565,10 @@ public sealed class WebAdministration(IOptions<SecurityOptions> security, IDataP
         }
     }
 
-    /// <summary>Rotates a machine&apos;s dispositivo de classificação key after explicit confirmation and persists its new verifier and protected copy.</summary>
+    /// <summary>Rotates a machine&apos;s classification-device key after explicit confirmation and persists its new verifier and protected copy.</summary>
     public IResult ReplaceQualityKey(HttpContext http, Guid machine, RotateKey request)
     {
-        // Replacing the verifier immediately invalidates the previous key; callers must distribute the replacement to the dispositivo de classificação.
+        // Replacing the verifier immediately invalidates the previous key; callers must distribute the replacement to the classification device.
         var client = ApiSecurity.Client(http);
         if (!client.CanConfigureRecording || !ApiSecurity.CanAccess(client, machine))
             return Results.StatusCode(403);

@@ -4,6 +4,15 @@ using System.Text.Json;
 using MachiningMonitor.Contracts;
 
 namespace MachiningMonitor.Service.Recording;
+
+/// <summary>
+/// Persists the execution and capture lifecycle, process identity, media folder and last known duration
+/// independently of SQL delivery.
+/// </summary>
+/// <remarks>
+/// Driver start/end times describe the CNC execution. Capture start/end and DurationSeconds describe
+/// produced media; these values can differ and must not be inferred solely from an ingestion receipt.
+/// </remarks>
 public sealed class ExecutionRecording
 {
     public string MachineName { get; set; } = "";
@@ -26,7 +35,16 @@ public sealed class ExecutionRecording
 }
 
 // Separate from SQL delivery: the recording cursor advances only after local side effects are durable.
+
+/// <summary>
+/// Carries a durable per-execution recording outcome and cursor for delivery to a subscribed Driver.
+/// </summary>
 public sealed record RecordingNotification(long Id, DateTimeOffset AtUtc, string State, string? Detail);
+
+/// <summary>
+/// Stores recording state, context history, accepted events and notification cursors used for capture
+/// recovery and playback export.
+/// </summary>
 public sealed class RecordingJournal
 {
     private readonly string connectionString;
@@ -284,6 +302,10 @@ public sealed class RecordingJournal
         return q.ExecuteScalar() is string payload ? JsonSerializer.Deserialize<MachiningContext>(payload, Persistence.MessageEnvelope.Json) : null;
     }
 
+    /// <summary>
+    /// Reads the matching machine/session snapshot no later than the requested time, optionally
+    /// requiring the original ContextId.
+    /// </summary>
     public MachiningContext? Context(Guid machine, Guid session, DateTimeOffset at, Guid? id = null)
     {
         using var c = Open();

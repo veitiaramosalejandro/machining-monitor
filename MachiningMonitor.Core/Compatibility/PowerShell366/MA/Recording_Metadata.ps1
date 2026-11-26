@@ -121,7 +121,7 @@ function New-RecordingMetadataDialog {
     Complete-MetadataContext $metadata.Context $defaults
     $d=New-Object Windows.Forms.Form
     $d.Text=Get-QualityText 'Recording context/program' 'Contexto/programa da gravação'
-    $d.ClientSize=New-Object Drawing.Size(960,710); $d.MinimumSize=New-Object Drawing.Size(976,500); $d.StartPosition='CenterParent'
+    $d.ClientSize=New-Object Drawing.Size(960,756); $d.MinimumSize=New-Object Drawing.Size(976,500); $d.StartPosition='CenterParent'
     $panel=New-Object Windows.Forms.Panel; $panel.Dock='Fill'; $panel.AutoScroll=$true; $d.Controls.Add($panel)
     $bottom=New-Object Windows.Forms.Panel; $bottom.Dock='Bottom'; $bottom.Height=76; $d.Controls.Add($bottom)
     $name=New-Object Windows.Forms.Label
@@ -130,13 +130,13 @@ function New-RecordingMetadataDialog {
     $name.SetBounds(12,10,936,26); $name.AutoEllipsis=$true; $panel.Controls.Add($name)
     $fields=New-Object 'System.Collections.Generic.List[object]'
     $context=$metadata.Context
-    $general=New-SplitEditorSection $panel (Get-UiText 'General data') 12 42 936 168
-    $rows=@(@('Machine','Machine'),@('Operator','Operator'),@('Work','Program'),@('Part','Part'),@('PartMaterial','Part material'),@('Strategy','Strategy'))
+    $general=New-SplitEditorSection $panel (Get-UiText 'General data') 12 42 936 214
+    $rows=@(@('Machine','Machine'),@('Operator','Operator'),@('ProgramName','Program'),@('Work','Work'),@('Part','Part'),@('PartMaterial','Part material'),@('Strategy','Strategy'))
     for ($i=0;$i -lt $rows.Count;$i++) {
         $null=Add-SplitEditorField $context $rows[$i][0] (Get-UiText $rows[$i][1]) $general $fields (12+($i%3)*312) (18+[int][Math]::Floor($i/3)*46) 288
     }
-    $null=Add-SplitEditorField $context 'Operation' (Get-UiText 'Operation') $general $fields 12 110 912
-    $tool=New-SplitEditorSection $panel (Get-QualityText 'Tool data' 'Dados da ferramenta') 12 218 412 258
+    $null=Add-SplitEditorField $context 'Operation' (Get-UiText 'Operation') $general $fields 12 156 912
+    $tool=New-SplitEditorSection $panel (Get-QualityText 'Tool data' 'Dados da ferramenta') 12 264 412 258
     $rows=@(@('Tool','Name',12,18,188),@('Type','Type',212,18,188),@('Material','Material',12,64,388),@('HeightMm','Height (TH) [mm]',12,110,110),@('DiameterMm','Diameter (TD) [mm]',132,110,120),@('CornerRadiusMm','Corner radius (TR) [mm]',262,110,138),@('Flutes','Teeth/inserts (TZ)',12,156,388),@('UsageTimeAtProgramStartMinutes','Usage time at program start [hh:mm:ss]',12,202,388))
     for ($i=0;$i -lt $rows.Count;$i++) {
         $row=$rows[$i]
@@ -150,7 +150,7 @@ function New-RecordingMetadataDialog {
         }
         $null=Add-SplitEditorField $context.Tool $row[0] $caption $tool $fields $row[2] $row[3] $row[4] -Numeric:($i -ge 3)
     }
-    $parameters=New-SplitEditorSection $panel (Get-UiText 'Machining parameters') 436 218 512 304
+    $parameters=New-SplitEditorSection $panel (Get-UiText 'Machining parameters') 436 264 512 304
     $rates=@()
     $rates+=Add-SplitRateRow $context.Parameters.SpindleSpeed 'ProgrammedRpm' 'AdjustedRpm' (Get-QualityText 'Spindle speed (S)' 'Velocidade de rotação do fuso (S)') $parameters $fields 18
     $rates+=Add-SplitRateRow $context.Parameters.FeedRate 'ProgrammedMmPerMin' 'AdjustedMmPerMin' (Get-QualityText 'Feed rate (F)' 'Avanço (F)') $parameters $fields 112
@@ -164,7 +164,7 @@ function New-RecordingMetadataDialog {
     foreach($field in $stockFields){
         $null=Add-SplitEditorField $context.Parameters $field[0] $field[1] $parameters $fields $field[2] 222 110 -Numeric
     }
-    $notes=Add-SplitEditorField $context 'Notes' (Get-UiText 'Notes') $panel $fields 12 534 936
+    $notes=Add-SplitEditorField $context 'Notes' (Get-UiText 'Notes') $panel $fields 12 580 936
     $notes.Multiline=$true; $notes.Height=64; $notes.ScrollBars='Vertical'
     $save=New-Object Windows.Forms.Button; Register-ButtonActionTooltip $save; $save.Text=Get-QualityText 'Save' 'Guardar'; $save.SetBounds(12,38,100,30); $bottom.Controls.Add($save)
     $cancel=New-Object Windows.Forms.Button; Register-ButtonActionTooltip $cancel; $cancel.Text=Get-QualityText 'Cancel' 'Cancelar'; $cancel.SetBounds(120,38,100,30); $cancel.DialogResult='Cancel'; $bottom.Controls.Add($cancel); $d.CancelButton=$cancel
