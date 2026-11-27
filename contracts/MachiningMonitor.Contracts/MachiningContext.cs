@@ -52,20 +52,6 @@ public sealed class MachiningContext
     /// <summary>The physical activity at the snapshot time; defaults to Unknown (0), independently of controller state. Legacy null remains readable.</summary>
     public MachineActivity? MachineActivity { get; set; } = (MachineActivity)0;
 
-    // Program execution and operator
-
-    /// <summary>Identifier shared by all messages of one program execution. Required for execution and quality events; null when no execution applies.</summary>
-    public string? ExecutionId { get; set; }
-
-    /// <summary>Actual CNC program name at this snapshot; null when unknown. This is a display/context value, not the execution identity.</summary>
-    public string? ProgramName { get; set; }
-
-    /// <summary>Actual CNC program path, if available; null when unknown. The service does not execute or read this path.</summary>
-    public string? ProgramPath { get; set; }
-
-    /// <summary>Operator identifier or name reported by the Driver; null when unknown.</summary>
-    public string? Operator { get; set; }
-
     // Workpiece and machining operation
 
     /// <summary>Work order or job associated with the program; null when unknown.</summary>
@@ -85,6 +71,20 @@ public sealed class MachiningContext
 
     /// <summary>The machining strategy associated with this context, such as roughing or finishing.</summary>
     public MachiningStrategy? Strategy { get; set; } = (MachiningStrategy)0;
+
+    // Program execution and operator
+
+    /// <summary>Identifier shared by all messages of one program execution. Required for execution and quality events; null when no execution applies.</summary>
+    public string? ExecutionId { get; set; }
+
+    /// <summary>Actual CNC program name at this snapshot; null when unknown. This is a display/context value, not the execution identity.</summary>
+    public string? ProgramName { get; set; }
+
+    /// <summary>Actual CNC program path, if available; null when unknown. The service does not execute or read this path.</summary>
+    public string? ProgramPath { get; set; }
+
+    /// <summary>Operator identifier or name reported by the Driver; null when unknown.</summary>
+    public string? Operator { get; set; }
 
     // Tool identity and material
 
@@ -128,20 +128,6 @@ public sealed class MachiningContext
     /// <summary>The remaining tool use/life percentage, from 0 to 100; null when unknown.</summary>
     public double? ToolRemainingUsePercent { get; set; } = 100;
 
-    // Stock allowances and machining increments
-
-    /// <summary>The XY stock allowance, in millimetres; null when unknown.</summary>
-    public double? StockXYMm { get; set; } = 0;
-
-    /// <summary>The Z stock allowance, in millimetres; null when unknown.</summary>
-    public double? StockZMm { get; set; } = 0;
-
-    /// <summary>The XY machining increment, in millimetres; null when unknown.</summary>
-    public double? IncrementXYMm { get; set; } = 0;
-
-    /// <summary>The Z machining increment, in millimetres; null when unknown.</summary>
-    public double? IncrementZMm { get; set; } = 0;
-
     // Spindle speed
 
     /// <summary>Programmed spindle speed before override, in revolutions per minute; non-negative when supplied, null when unknown.</summary>
@@ -171,6 +157,20 @@ public sealed class MachiningContext
 
     /// <summary>The machine-reported actual feed rate at the snapshot time, in mm/min.</summary>
     public double? ActualFeedMmPerMin { get; set; } = 0;
+
+    // Stock allowances and machining increments
+
+    /// <summary>The XY stock allowance, in millimetres; null when unknown.</summary>
+    public double? StockXYMm { get; set; } = 0;
+
+    /// <summary>The Z stock allowance, in millimetres; null when unknown.</summary>
+    public double? StockZMm { get; set; } = 0;
+
+    /// <summary>The XY machining increment, in millimetres; null when unknown.</summary>
+    public double? IncrementXYMm { get; set; } = 0;
+
+    /// <summary>The Z machining increment, in millimetres; null when unknown.</summary>
+    public double? IncrementZMm { get; set; } = 0;
 
     // Power and load signals
 

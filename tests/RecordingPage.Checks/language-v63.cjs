@@ -1,0 +1,5 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict'),path=require('path');
+const script=fs.readFileSync(path.join(__dirname,'../../service/MachiningMonitor.Service/Recording/RecordingPage.cs'),'utf8').split('<script>')[1].split('</script>')[0];
+const dictionary=script.slice(script.indexOf('const english ='),script.indexOf("let pageLanguage='pt'"));const translate=script.slice(script.indexOf('function t(text)'),script.indexOf('function updateLanguageButton('));const c={};vm.createContext(c);vm.runInContext(dictionary+"let pageLanguage='pt';\n"+translate,c);
+for(const text of ['Exportar configuração','Importar configuração','Importar configuração?','Carregar configuração existente','Guardar e continuar']){let rendered=text;for(let i=0;i<3;i++){vm.runInContext("pageLanguage='en'",c);rendered=c.t(rendered);assert.notEqual(rendered,text);vm.runInContext("pageLanguage='pt'",c);rendered=c.t(rendered);assert.equal(rendered,text)}}
+console.log('PASS: PT -> EN -> PT repeatedly restores export/import and related labels');

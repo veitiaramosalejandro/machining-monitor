@@ -1,0 +1,22 @@
+MachiningMonitor v143 — eventos atómicos na lista, sem contextos repetidos
+
+Base: v142. Mantém o contexto completo no início/fim, os enumeráveis iniciados em zero e a apresentação do estado/atividade no Analyzer.
+
+Driver e SDK
+Voltam a enviar MachineStateChanged e MachineActivityChanged juntamente com ExecutionStarted, ExecutionCompleted e ExecutionAborted.
+Os eventos atómicos mantêm IDs estáveis, o mesmo instante do evento principal e sequências próprias. No SDK, os três eventos são guardados numa só transação; uma fila sem capacidade não deixa eventos parciais.
+O contexto completo continua no Value do evento principal, incluindo Running/Machining no início e Idle/Idle no fim.
+
+Serviço
+O redutor comum não cria outro contexto quando um evento de estado/atividade repete o valor atual. Os eventos são recebidos e guardados nas gravações para a lista, mas não são enviados ao Analyzer como novo contexto.
+Uma alteração efetiva de estado/atividade durante a execução continua a gerar e enviar o contexto atualizado.
+Na conclusão/aborto, o contexto final completo continua a ser confirmado antes do fecho da sessão de análise.
+
+Gestores
+PowerShell v368: a lista lê estado/atividade tanto dos eventos atómicos como dos contextos completos dos eventos de início/fim. Corrige também a apresentação de gravações das v141/v142, sem inventar eventos nem reescrever ficheiros.
+Web: a tabela passa a mostrar as colunas Estado e Atividade, calculadas pelo contexto efetivo no instante de cada evento. Mantém todos os eventos atómicos na lista.
+Mantêm-se os formatos de gravações antigas e os eventos individuais de alterações durante a execução.
+
+Atualização
+Atualizar primeiro Serviço e gestores; depois Driver/SDK. Aplicar PowerShell v368 sobre v367, mantendo a estrutura MA. O Analyzer v142 pode continuar a ser utilizado.
+Este pacote contém código-fonte completo; não instala componentes de produção automaticamente.

@@ -49,6 +49,12 @@ public sealed class MachineRecordingConfiguration
     public bool AnalyzerEnabled { get => AnalyzerRealtimeEnabled || AnalyzerPlaybackEnabled; set => legacyAnalyzerEnabled = value; }
     public bool AnalyzerRealtimeEnabled { get => realtimeEnabled ?? legacyAnalyzerEnabled; set => realtimeEnabled = value; }
     public bool AnalyzerPlaybackEnabled { get => playbackEnabled ?? legacyAnalyzerEnabled; set => playbackEnabled = value; }
+
+    /// <summary>Forwards live Driver events and current contexts to connected control devices; enabled for existing configurations.</summary>
+    public bool ControlDeviceRealtimeEnabled { get; set; } = true;
+
+    /// <summary>Forwards recording playback contexts to connected control devices independently of Analyzer enablement.</summary>
+    public bool ControlDevicePlaybackEnabled { get; set; } = true;
     public string AnalyzerHost { get; set; } = "localhost";
     public int AnalyzerPort { get; set; } = 7444;
     public string AnalyzerCertificateSha256 { get; set; } = "";

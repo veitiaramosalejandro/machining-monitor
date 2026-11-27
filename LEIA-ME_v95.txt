@@ -1,0 +1,70 @@
+MACHININGMONITOR v95 — CERTIFICADO WINDOWS NO ANALYZER
+
+Compatível com as aplicações PowerShell v342. Não é necessário atualizá-las.
+Mantém a análise unificada e as configurações da v94.
+
+O AnalyzerSimulator permite selecionar exatamente um certificado em My
+(Pessoal), pela impressão digital Thumbprint de 40 caracteres hexadecimais.
+O repositório predefinido é LocalMachine. Também pode usar CurrentUser.
+Não exporta a chave privada nem pede a palavra-passe do certificado Windows.
+O modo PFX anterior permanece disponível, como alternativa.
+
+REUTILIZAR O CERTIFICADO DO SERVIÇO NO MESMO COMPUTADOR
+
+1. No PowerShell, consulte o certificado configurado no serviço:
+
+   $manifesto = Get-Content 'C:\MachiningMonitor\Certificate\certificate.json' -Raw | ConvertFrom-Json
+   $manifesto.Thumbprint
+
+   Se o certificado do serviço não foi criado pelos nossos scripts, consulte
+   a impressão digital do certificado efetivamente selecionado na instalação.
+
+2. Confirme que a conta Windows que executa o Analyzer tem permissão de leitura
+   da chave privada. Abra certlm.msc como administrador: Pessoal > Certificados,
+   selecione o certificado pela impressão digital e use Todas as tarefas >
+   Gerir Chaves Privadas. Conceda Leitura à conta Windows do Analyzer.
+   Não altere as permissões da conta do serviço. Usando a mesma conta que já
+   tem acesso à chave, normalmente não é necessário acrescentar permissões.
+
+3. Na pasta da publicação AnalyzerSimulator_v95_Windows_x64, execute:
+
+   .\Iniciar_AnalyzerSimulator.ps1 -CertificateThumbprint $manifesto.Thumbprint -CertificateStore LocalMachine -Listen 127.0.0.1 -Port 7444
+
+   O endereço 127.0.0.1 limita a entrada ao próprio computador. Para serviço
+   remoto, indique um endereço apropriado e restrinja a firewall ao serviço.
+
+4. Na configuração da máquina no serviço, use localhost como Computador do
+   Analyzer e 7444 como Porta TLS. O certificado tem de abranger localhost.
+   O script original do MachiningMonitor inclui localhost nos nomes DNS.
+   Se o certificado atual não o abranger, use um nome que esteja incluído e
+   um endereço de escuta que permita essa ligação.
+
+5. O campo SHA-256 do certificado do Analyzer pode ficar vazio se a conta do
+   serviço já confiar nesse certificado. O instalador original instala essa
+   confiança em LocalMachine\Root. Caso mantenha a identificação explícita,
+   obtenha os 64 caracteres SHA-256 do certificado real e atualize esse campo.
+   O Thumbprint de 40 caracteres usado para localizar no Windows é diferente
+   do SHA-256 de 64 caracteres usado para fixar a identidade da ligação.
+
+OUTROS MODOS DE ARRANQUE
+
+   AnalyzerSimulator.exe --certificate-thumbprint IMPRESSAO_DIGITAL --certificate-store LocalMachine --listen 127.0.0.1 --port 7444
+
+   .\Iniciar_AnalyzerSimulator.ps1 -CertificateThumbprint IMPRESSAO_DIGITAL -CertificateStore CurrentUser
+
+   .\Iniciar_AnalyzerSimulator.ps1 -Certificate .\analyzer.pfx
+
+CurrentUser refere-se ao utilizador que está a executar o Analyzer. Não use
+esse repositório para procurar um certificado instalado apenas no computador.
+O modo PFX continua a ler ANALYZER_CERTIFICATE_PASSWORD; o script pede-a de
+forma protegida. Não combine -Certificate e -CertificateThumbprint.
+
+VALIDAÇÃO
+Rejeita impressão digital inválida, repositório inválido, certificado ausente,
+expirado, sem chave privada, sem utilização TLS de servidor ou chave inacessível.
+Testa acesso RSA/ECDSA sem exportar o segredo. A validação de nome/confiança do
+servidor continua a ser feita pelo serviço ao estabelecer a ligação TLS.
+Ao renovar ou substituir o certificado, atualize a impressão digital do
+arranque e, quando configurado, o SHA-256 no serviço. Reinicie o Analyzer.
+
+As instruções da v94 sobre as fontes, os tokens e as ligações mantêm-se.

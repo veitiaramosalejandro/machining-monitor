@@ -1,0 +1,13 @@
+MachiningMonitor v154 - control-device infrastructure names
+
+- ClassificationSession and its source file are renamed ControlDeviceSession. Connection supervision, incoming data and the production snapshot are described independently of quality classification.
+- SimulatorSettings in ControlDeviceSimulator is renamed ControlDeviceSettings. The Driver simulator keeps its own existing settings type.
+- ProductionContextReceived explicitly distinguishes the production snapshot from general service data, including playback contexts and forwarded event logs.
+- Outgoing quality state and UI actions use precise names, including pendingClassificationMessageId, QualityClassificationChoice and SendClassificationAsync.
+- Service infrastructure now uses SendControlDeviceData, ControlDeviceKey, ReplaceControlDeviceKey and ProtectControlDeviceKey. The page uses a controlDeviceKey button identifier.
+- QualityDevice.Checks is renamed ControlDevice.Checks, including the solution entry and launch profile. Device documentation is now docs/CONTROL_DEVICE.txt.
+- ClassifyAsync, CanClassify, LastDeliveredClassification, QualityClassification and QualityClassificationChanged remain quality-specific.
+- Existing Quality protocol-role values, key API routes/JSON fields, protected-key purposes, preferences and queue paths are retained for deployed-client compatibility. No new event permissions are granted by the naming changes.
+- English summaries/comments explain the general connection responsibilities and the classification-specific retry, sequence and execution rules.
+
+Extract the complete MachiningMonitor folder and rebuild the solution. Keep existing connection settings, keys and recordings. The standalone PowerShell source remains at v374; this release updates the solution infrastructure names.

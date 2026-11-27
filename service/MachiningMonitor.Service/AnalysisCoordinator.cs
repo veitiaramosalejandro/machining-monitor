@@ -52,11 +52,16 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
     /// <summary>Sends an ordered analysis command through the Service-owned channel.</summary>
     private async Task<bool> Send(Session session, string type, object payload, CancellationToken token)
     {
+        var playback = session.Start.Origin == "RecordingManager";
+        var config = configurations.Read(session.Start.MachineId);
+        // Device delivery uses its existing authenticated socket and must not wait
+        // for an Analyzer connection, audio availability or protocol acknowledgment.
+        if (type == "analysis.data") deviceSockets?.SendControlDeviceData(session.Start.MachineId, JsonSerializer.SerializeToElement(payload, SocketProtocol.Json), playback);
+        if (!(playback ? config.AnalyzerPlaybackEnabled : config.AnalyzerRealtimeEnabled)) return false;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, type == AnalysisProtocol.Stop ? CancellationToken.None : session.Pending.Token);
         var channel = Channel(session.Start.MachineId, session.Host, session.Port, session.Certificate, type == AnalysisProtocol.Stop);
         try {
             var accepted = await channel.Send(type, payload, deadline.Token, type == AnalysisProtocol.Stop ? null : session.Start);
-            if (type == "analysis.data") deviceSockets?.SendQuality(session.Start.MachineId, JsonSerializer.SerializeToElement(payload, SocketProtocol.Json));
             return accepted;
         }
         catch (Exception e) when (type == AnalysisProtocol.Stop && !deadline.IsCancellationRequested && e is IOException or SocketException)
@@ -71,7 +76,8 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
     private async Task Prepare(Guid machine, CancellationToken token)
     {
         var config = configurations.Read(machine);
-        if (!config.AnalyzerPlaybackEnabled) throw new InvalidOperationException("Playback analysis disabled.");
+        if (!config.AnalyzerPlaybackEnabled && !config.ControlDevicePlaybackEnabled) throw new InvalidOperationException("Playback data delivery disabled.");
+        if (!config.AnalyzerPlaybackEnabled) return;
         using var probe = CancellationTokenSource.CreateLinkedTokenSource(token);
         playbackProbes.AddOrUpdate(machine, probe, (_, old) => { old.Cancel(); return probe; });
         try
@@ -202,15 +208,15 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             !double.IsFinite(request.PositionSeconds) || request.PositionSeconds < 0 || request.Events is null || request.Events.Length > 1000 || request.Context.ValueKind != JsonValueKind.Object)
             throw new ArgumentException("Invalid playback session, token, expiry or timeline.");
         if (stopped.ContainsKey(request.SessionId)) throw new InvalidOperationException("Playback session already stopped; create a new session.");
+        var config = configurations.Read(request.MachineId);
+        if (!config.AnalyzerPlaybackEnabled && !config.ControlDevicePlaybackEnabled) throw new InvalidOperationException("Envio de dados ao reproduzir gravações desativado para esta máquina.");
         if (!sessions.TryGetValue(request.SessionId, out var session))
         {
             if (request.Paused) throw new InvalidOperationException("Playback session has not started.");
             if (sessions.Count >= 128) throw new InvalidOperationException("Too many analysis sessions.");
-            var config = configurations.Read(request.MachineId);
-            if (!config.AnalyzerPlaybackEnabled) throw new InvalidOperationException("Análise ao reproduzir gravações desativada para esta máquina.");
             var source = string.IsNullOrWhiteSpace(config.RecordedAudioProfile) ? null : config.AudioRtspProfiles.SingleOrDefault(p => p.Name == config.RecordedAudioProfile);
-            if (source is null || string.IsNullOrWhiteSpace(source.AudioRtspUrl)) throw new ArgumentException("Configure the recorded audio source on the service.");
-            var candidate = new Session(new(request.SessionId, source.AudioRtspUrl, request.Username, request.Token, request.MachineId, "RecordingManager", request.ExecutionId, WaitForAudio: true), config.AnalyzerHost, config.AnalyzerPort, owner, config.AnalyzerCertificateSha256) { Expires = request.ExpiresAtUtc };
+            if (config.AnalyzerPlaybackEnabled && (source is null || string.IsNullOrWhiteSpace(source.AudioRtspUrl))) throw new ArgumentException("Configure the recorded audio source on the service.");
+            var candidate = new Session(new(request.SessionId, source?.AudioRtspUrl ?? "", request.Username, request.Token, request.MachineId, "RecordingManager", request.ExecutionId, WaitForAudio: true), config.AnalyzerHost, config.AnalyzerPort, owner, config.AnalyzerCertificateSha256) { Expires = request.ExpiresAtUtc };
             session = sessions.GetOrAdd(request.SessionId, candidate);
         }
         await session.Gate.WaitAsync(token);
@@ -237,11 +243,14 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
                 var restored = await Send(session, "analysis.heartbeat", new AnalysisStop(request.SessionId), token);
                 if (restored)
                     await Send(session, "analysis.data", new AnalysisData(request.SessionId, request.Sequence, "context", AnalysisContextJson.Write(session.LastPlaybackContext!), request.PositionSeconds), token);
+                else
+                    deviceSockets?.SendControlDeviceData(request.MachineId, JsonSerializer.SerializeToElement(new AnalysisData(request.SessionId, request.Sequence, "context", AnalysisContextJson.Write(session.LastPlaybackContext!), request.PositionSeconds), SocketProtocol.Json), playback: true);
             }
             else
             {
                 await Send(session, "analysis.data", new AnalysisData(request.SessionId, request.Sequence, "context", AnalysisContextJson.Write(context), request.PositionSeconds), token);
-                // Commit only after the Analyzer acknowledges; failed sends must remain retryable.
+                // Analyzer failures remain retryable. Device-only delivery commits after
+                // queuing the context and never opens an Analyzer or audio connection.
                 session.LastPlaybackContext = context;
             }
             session.Sequence = request.Sequence;

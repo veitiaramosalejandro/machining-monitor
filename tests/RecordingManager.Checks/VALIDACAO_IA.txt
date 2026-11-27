@@ -1,0 +1,11 @@
+PASS: Pedidos de análise chegam exclusivamente à API HTTPS do serviço simulado
+PASS: 503 conserva o pedido e a sequência durante as repetições
+PASS: Recuperação conserva a identidade da sessão
+PASS: Áudio processado chega ao gestor por WSS sem depender das confirmações da IA
+PASS: Credenciais têm validade finita de três dias
+PASS: O áudio RTSP é acessível com a credencial temporária da sessão
+PASS: Pausa manual conserva o último contexto confirmado até à retoma
+PASS: Retomar aplica o contexto editado sem esperar pela IA no navegador
+PASS: Pausa, seek e retoma conservam as credenciais
+PASS: Desativação explícita é transmitida ao serviço
+PASS: Desativar revoga o acesso e fecha a emissão RTSP

@@ -1,0 +1,17 @@
+﻿MachiningMonitor v125 — MachiningContext uniforme e diagnostico por campo
+
+Inclui todas as alteracoes anteriores ate a v124.
+Servico -> Analyzer: ambos os modos enviam o objeto MachiningContext diretamente em analysis.data/data, com os mesmos campos JSON e incluindo nulls. Os eventos nao sao enviados ao Analyzer.
+Na reproducao, o Servico converte o contexto projetado do Gestor: Tool e Parameters sao mapeados para as propriedades da classe, preservando unidades, enums, designacoes e valores desconhecidos. Se o contexto recebido nao tiver identidade/timestamp obrigatorios, sao usados metadados da sessao de reproducao. O payload projetado do Gestor permanece inalterado; nenhum dado de reproducao entra na caixa de producao.
+As novas gravacoes preservam separadamente as categorias de material/tipo e as suas designacoes, bem como o indicador Simulation.
+
+Consola Analyzer:
+- Cada contexto aceite tem uma linha Contexto recebido.
+- No contexto inicial da sessao, mostra todas as propriedades da classe, incluindo nulls, no formato Campo = valor atual.
+- Nos seguintes, mostra apenas campos alterados no formato Campo: valor anterior -> valor atual.
+- Um reenvio identico tem a indicacao de rececao mas nenhuma diferenca de campo.
+- A comparacao e independente por sessao. Strings sao representadas como JSON, enums pelo nome e valores desconhecidos por null.
+O Analyzer valida a identidade, o schema, a maquina da sessao e os enumeraveis de MachiningContext.
+
+Atualizar Servico e Analyzer em conjunto. Nenhuma alteracao do PowerShell e necessaria; manter a v363 com a correcao RTSP.
+Este pacote contem toda a pasta MachiningMonitor. Os sumarios XML C# mantem uma linha em branco antes de cada sumario.

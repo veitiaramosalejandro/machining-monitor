@@ -37,7 +37,7 @@ Creates empty recording context for the v366 recording compatibility workflow.
 #>
 function New-EmptyRecordingContext {
     return [pscustomobject]@{Machine='';Operator='';ProgramName='';Work='';Part='';PartMaterial='';Operation='';Strategy='';
-        Tool=[pscustomobject]@{Tool='';Type='';Material='';HeightMm=$null;DiameterMm=$null;CornerRadiusMm=$null;Flutes=$null;RemainingUsePercent=$null;UsageTimeAtProgramStartMinutes=$null};
+        Tool=[pscustomobject]@{Tool='';Type='';Material='';HeightMm=$null;DiameterMm=$null;CornerRadiusMm=$null;Flutes=$null;RemainingUsePercent=$null;UsageTimeAtProgramStartMinutes=$null;UsageTimeMinutes=$null};
         Parameters=[pscustomobject]@{StkXY=$null;StkZ=$null;IncXY=$null;IncZ=$null;SpindleSpeed=[pscustomobject]@{ProgrammedRpm=$null;AdjustmentPercent=100;AdjustedRpm=$null};
         FeedRate=[pscustomobject]@{ProgrammedMmPerMin=$null;AdjustmentPercent=100;AdjustedMmPerMin=$null}};Notes=''}
 }
@@ -83,7 +83,7 @@ function Test-RecordingContexts {
         foreach($rate in @($e.context.Parameters.SpindleSpeed,$e.context.Parameters.FeedRate)){
             foreach($p in $rate.PSObject.Properties){if($null -ne $p.Value -and ($p.Value -isnot [ValueType] -or [double]::IsNaN([double]$p.Value) -or [double]::IsInfinity([double]$p.Value) -or [double]$p.Value -lt 0)){throw 'Invalid context parameter.'}}
         }
-        foreach($name in @('HeightMm','DiameterMm','CornerRadiusMm','Flutes','RemainingUsePercent','UsageTimeAtProgramStartMinutes')){
+        foreach($name in @('HeightMm','DiameterMm','CornerRadiusMm','Flutes','RemainingUsePercent','UsageTimeAtProgramStartMinutes','UsageTimeMinutes')){
             $v=$e.context.Tool.$name
             if($null -ne $v -and ($v -isnot [ValueType] -or [double]::IsNaN([double]$v) -or [double]::IsInfinity([double]$v) -or $v -lt 0)){throw 'Invalid tool parameter.'}
             if($null -ne $v -and (($name -eq 'Flutes' -and ($v -lt 0 -or $v -ne [Math]::Truncate($v))) -or ($name -eq 'RemainingUsePercent' -and $v -gt 100))){throw 'Invalid tool parameter.'}

@@ -1,0 +1,7 @@
+MACHINING MONITOR - V59
+Base completa v58, com todas as alteracoes anteriores preservadas.
+
+Ao adicionar uma maquina, Carregar configuracao existente conserva o nome ja
+escrito. Se estiver vazio, propoe o nome da configuracao carregada.
+Botao renomeado de Criar a partir de configuracao para Carregar configuracao existente.
+Entrega apenas do projeto completo, sem publicacao Windows.

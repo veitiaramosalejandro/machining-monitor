@@ -1,0 +1,20 @@
+MachiningMonitor v148
+
+Base: v147, com os dados personalizados e as correções anteriores preservados.
+
+Fluxo de comunicação
+- O Driver continua a comunicar apenas com o serviço.
+- O serviço encaminha também os eventos aceites do Driver para os dispositivos de classificação ligados à mesma máquina.
+- Inclui os eventos de início/fim e os estados/atividades associados, mantendo os identificadores, valores e a ordem de receção.
+- Encaminha eventos mesmo quando não alteram o contexto e quando o Analyzer está desativado.
+- As tentativas duplicadas não originam outro evento na mesma ligação.
+- Os eventos de classificação produzidos pelo próprio Dispositivo não são reenviados como eventos do Driver.
+
+Log do Dispositivo
+- [Contexto] identifica o contexto inicial e as alterações recebidas.
+- [Evento] identifica o tipo e valor de um evento encaminhado pelo serviço.
+- Estados e atividades incluem o número e o nome entre parênteses.
+
+O encaminhamento de eventos é em tempo real para os dispositivos ligados; não existe reprodução automática do histórico ao ligar. O contexto atual continua a ser disponibilizado quando existe uma execução ativa.
+
+Extrair a pasta MachiningMonitor e recompilar a solução.

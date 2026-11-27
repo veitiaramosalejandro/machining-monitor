@@ -514,7 +514,7 @@ try {
     Check(latency.ElapsedMilliseconds < 750, "stop cancels audio readiness wait without waiting for its timeout");
     rejected=false;try { await waiting; } catch(IOException) { rejected=true; }
     Check(rejected,"stopped warming session cannot later acknowledge a start");
-    var disabled = store.Read(machine); disabled.AnalyzerRealtimeEnabled = false; disabled.AnalyzerPlaybackEnabled = false; store.Save(machine, disabled);
+    var disabled = store.Read(machine); disabled.AnalyzerRealtimeEnabled = false; disabled.AnalyzerPlaybackEnabled = false; disabled.ControlDevicePlaybackEnabled = false; store.Save(machine, disabled);
     var beforeDisabled = received.Count;
     using var refusedPrepare = await http.PostAsJsonAsync($"/api/analysis/playback/{machine}/prepare", new { });
     Check(refusedPrepare.StatusCode == HttpStatusCode.Conflict, "playback-disabled mode refuses preparation");

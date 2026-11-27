@@ -1,0 +1,102 @@
+MACHININGMONITOR v97 — LIGAÇÕES PREPARADAS E ANÁLISE SEM FILA ATRASADA
+
+Atualização conjunta: serviço e AnalyzerSimulator v97, aplicações PowerShell
+v343. Feche as aplicações antes de atualizar. Conserve os appsettings.json
+configurados; o pacote contém apenas os modelos com certificado por preencher.
+Não é necessário mudar os certificados, portas, chaves ou fontes da v96.
+
+LIGAÇÕES
+Ao abrir a lista de gravações, o Gestor prepara HTTPS até ao serviço e pede-lhe
+que prepare TLS até ao Analyzer. Não é iniciada uma análise nem autorizado um
+leitor de áudio só por abrir a lista. Enquanto estiver inativo, o cliente faz
+uma verificação a cada cinco segundos. A preparação é assíncrona.
+
+O serviço mantém dois canais TLS por máquina/destino/certificado: um de dados
+e outro de paragem prioritária. Ambos são preparados ao abrir a lista. Não abre
+uma ligação por comando. Só envia o início uma vez por sessão e por ligação; após
+uma quebra, reconecta e restabelece a sessão antes de transmitir novos dados.
+Mantém a validação do nome, confiança ou SHA-256 e validade do certificado.
+Para localhost, tenta primeiro IPv4, mantendo localhost como identidade TLS.
+
+O Gestor reutiliza HTTPS, consome as respostas completas e desativa a espera
+Expect 100 Continue neste cliente. Envia contexto/eventos pela posição de
+reprodução, aproximadamente a cada 100 ms, preservando os eventos do intervalo.
+O registo enviado contém também a hora UTC de emissão, para diagnóstico.
+
+INÍCIO E SINCRONIZAÇÃO
+No leitor mpv, uma reprodução destinada à análise arranca pausada. O Gestor
+envia o contexto inicial e aguarda a confirmação de áudio recebido pelo
+Analyzer e a preparação da captura do processo antes de libertar o leitor.
+É apresentada A preparar análise e áudio durante esta preparação.
+O motor alternativo também faz uma pausa de preparação quando o relógio do
+leitor fica disponível; a temporização inicial depende desse leitor.
+
+Uma ligação preparada elimina o estabelecimento TCP/TLS na primeira reprodução.
+A preparação do leitor de áudio RTSP/FFmpeg ainda requer algum tempo; não é
+prometido arranque sem qualquer latência nem alinhamento ao nível da amostra.
+Não existe calibração automática do atraso Windows/AAC/RTSP entre máquinas.
+
+A fila do Gestor é limitada. Atraso excessivo, perda da ligação ou áudio
+interrompido provocam pausa da reprodução e fim da sessão, com motivo no estado
+do leitor, para evitar continuar a analisar dados desfasados. Após recuperar,
+retome para criar uma sessão nova na posição atual. Não se simula reprodução
+offline nem se descartam eventos silenciosamente durante uma sessão saudável.
+
+PARAGEM
+A paragem tem prioridade: cancela o pedido dessa sessão que esteja em curso,
+remove os seus dados ainda não enviados e passa à frente dos pedidos normais.
+O serviço cancela a operação dessa sessão antes de aguardar o seu bloqueio.
+Uma paragem não fica bloqueada pelos dados de outra sessão.
+Uma sessão parada não pode ser recriada por pacotes antigos atrasados.
+A paragem também pode cancelar a espera inicial por uma fonte indisponível.
+
+ÁUDIO PERSISTENTE DO GESTOR
+O servidor MediaMTX e o emissor PCM/AAC pertencem ao Gestor. Mantêm-se ativos
+na lista, nas pausas, nos saltos e entre gravações, emitindo silêncio quando
+não há leitor em reprodução. Não são reiniciados para mudar o token da análise.
+Só param ao fechar/desativar a emissão, em falha, ou numa alteração que exija
+reconfigurar a emissão (por exemplo, IP, porta ou formato).
+
+O acesso temporário é agora validado por um pequeno serviço local do próprio
+Gestor. Cada análise recebe um token aleatório novo de 256 bits, válido por
+até 30 minutos. Em memória, o validador guarda o hash desse token. O YAML do
+MediaMTX não guarda o token nem a palavra-passe de administração local.
+O API de administração fica limitado a loopback e usa credenciais aleatórias
+apenas em memória. Não requer configuração manual de portas adicionais.
+
+Ao parar, a análise é terminada primeiro; após confirmação (ou um segundo,
+se a ligação falhar), o Gestor revoga o token e desliga os leitores desse
+utilizador através do API local. O servidor e o publisher mantêm os mesmos
+processos. A expiração fecha apenas o leitor. A renovação de uma análise longa
+cria um novo token/sessão, sem reiniciar a emissão.
+
+Um guardião independente termina os processos da emissão quando o Gestor sai
+ou falha. O guardião não usa o prazo do token para terminar o servidor.
+Usar MediaMTX v1.21.3 ou posterior compatível com autenticação HTTP, expireAt e
+os endpoints /v3/rtsp/sessions. A versão 1.21.3 fornecida nos binários existentes
+foi usada nos testes. A API e a autenticação local não ficam expostas à rede.
+
+O áudio RTSP continua sem cifra de transporte: mantenha rede protegida/VPN.
+As ligações de controlo continuam HTTPS/TLS. As credenciais externas permanecem
+cifradas no serviço, e a chave do Gestor mantém proteção DPAPI.
+
+ANALYZER
+O leitor já não considera um EOF inesperado como um fim normal definitivo.
+Assinala a interrupção, tenta restabelecer o RTSP e reporta a recuperação.
+Se a sessão de análise for parada, as tentativas são canceladas imediatamente.
+Durante uma interrupção, a confirmação dos dados sinaliza a falta de áudio;
+o Gestor pausa para exigir uma nova sincronização. Não oculta lacunas de áudio.
+O tempo de preparação inicial tem um limite de três segundos.
+
+MANTER CONFIGURAÇÃO E TESTAR
+1. Atualize serviço e Analyzer para v97 e o Gestor para v343. Reinicie-os.
+2. Mantenha o appsettings.json do Analyzer e as definições do serviço/Gestor.
+3. Abra a lista de gravações: o Analyzer deve receber a ligação antes de tocar.
+4. Inicie uma gravação: confirme início, áudio e sequências sem atraso crescente.
+5. Pause, retome, faça um salto e feche a gravação. O servidor de áudio deve
+   continuar ativo; cada retoma utiliza uma nova sessão de análise.
+6. Feche o Gestor: a emissão termina e os acessos temporários são revogados.
+
+Os tempos medidos localmente e os limites dos testes constam de VALIDACAO_v97.txt.
+Pontos de interrupção prolongados no debugger suspendem a execução e podem
+provocar a pausa de proteção/expiração da sessão; não medem latência normal.

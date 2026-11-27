@@ -1,0 +1,16 @@
+MachiningMonitor v142 — estado e atividade no contexto inicial do Analyzer
+
+Base: v141, incluindo Driver, Serviço e gestores Web/PowerShell compatíveis com os novos contextos completos.
+
+O Analyzer passa a apresentar MachineState e MachineActivity no primeiro contexto recebido.
+Exemplo:
+MachineState = 2 (Running)
+MachineActivity = 3 (Machining)
+
+Quando o contexto final recebido na mesma sessão contém Idle, apresenta as diferenças:
+MachineState: 2 (Running) -> 1 (Idle)
+MachineActivity: 3 (Machining) -> 1 (Idle)
+
+Mantêm-se ocultos AdjustedSpindleRpm e AdjustedFeedMmPerMin, como solicitado anteriormente. Os valores continuam disponíveis no contexto.
+Atualizar apenas o Analyzer para esta alteração. Manter Driver/Serviço v141 e PowerShell v367; o pacote completo conserva esses componentes.
+Se uma alteração final não aparecer no Analyzer instalado, confirmar que foi recebido o contexto final na mesma sessão e que os componentes são os da v141 ou posteriores. O teste incluído valida o recetor real de contextos do Analyzer, sem depender de uma placa de som.

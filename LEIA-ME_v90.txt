@@ -1,0 +1,18 @@
+MACHINING MONITOR v90 — LOCALIZAÇÃO DO FFmpeg NO ANALYZER SIMULATOR
+
+Corrige a execução do simulador a partir de bin/Debug/net10.0, sem --ffmpeg.
+A procura sobe pelas pastas da aplicação e do diretório de trabalho para
+localizar bin/ffmpeg.exe ou service/MachiningMonitor.Service/Tools/FFmpeg/ffmpeg.exe,
+incluindo a organização da própria solução. Também aceita executável junto
+ao simulador e PATH. Um --ffmpeg explícito tem prioridade.
+
+O caminho encontrado aparece na consola ao arrancar. Se faltar o executável,
+o erro é apresentado logo no arranque com a indicação de --ffmpeg, em vez de
+só aparecer depois de Iniciar análise.
+
+Pode indicar manualmente:
+AnalyzerSimulator.exe --ffmpeg "D:\Registos MA\bin\ffmpeg.exe"
+No Visual Studio, colocar esses argumentos no perfil de execução do projeto.
+
+O gestor PowerShell mantém-se na v340. Não necessita de nova atualização.
+Mantém URL na linha Iniciar análise, comunicação e estados da v89.

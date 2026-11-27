@@ -1,0 +1,19 @@
+MACHINING MONITOR - V64
+Base completa v63, com todas as alteracoes anteriores preservadas.
+
+Install-MachiningMonitorHttpsService.ps1 deixa de executar Backup-Metadata e
+nao grava o campo Backup em deployment-identity.json. Outros scripts e os seus
+procedimentos nao foram alterados.
+
+Guia de instalacao refeito para um PC novo, com inicio na instalacao do certificado,
+sem explicacoes sobre transferencia/publicacao dos ficheiros e sem referencia de
+versao no guia. Inclui instalacao InitialSetup, chave inicial, utilizador/password,
+importacao da mesma maquina, chave nova do Driver, revisao das fontes e teste.
+Guia Word: docs/Guia_Instalacao_MachiningMonitor.docx.
+Instrucoes texto atualizadas: docs/WINDOWS_SERVICE.txt e docs/CONFIGURATION_TRANSFER.txt.
+
+Validacao: sintaxe dos scripts e comandos em Windows PowerShell 5.1; ausencia de
+Backup-Metadata e do campo Backup no instalador; compilacao do servico sem erros/
+avisos; guia renderizado com Word para tres paginas e paginas verificadas visualmente.
+Nao foi instalada/reconfigurada qualquer instancia real do servico ou certificado.
+Entrega apenas do projeto completo, sem publicacao Windows.

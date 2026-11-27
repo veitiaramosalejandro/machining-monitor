@@ -1,0 +1,9 @@
+MachiningMonitor v154 - validation
+
+- Full solution build succeeded with zero warnings and zero errors after class, source-file, project and reference renames.
+- 68 ControlDevice.Checks integration checks passed over actual local TLS connections, covering production-context reception, classification submission, key recovery/rotation, Driver event forwarding, independent delivery modes and device-only playback.
+- Browser checks passed for eight tabs, the renamed controlDeviceKey button identifier, key/probe placement, connection-result dialogs, mobile layout and read-only access.
+- Documentation checks passed for 889 declarations in 151 handwritten C# files and 153 documented properties; XML is valid and every summary has a preceding blank line.
+- Active source/project references no longer use ClassificationSession, SendQuality or QualityDevice.Checks. Quality-specific contract types and deployed-client compatibility names are intentionally retained.
+- Existing encryption purposes, queue paths, serialized settings fields, API routes and quality event permissions are unchanged.
+- The complete source package includes tests, release notes and the renamed Visual Studio user file. Git exclusion patterns remain removed.

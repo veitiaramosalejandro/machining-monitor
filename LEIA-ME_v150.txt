@@ -1,0 +1,14 @@
+MachiningMonitor v150 — program names in recording management
+
+Based on v149; existing personalized configuration is preserved.
+
+- The recording list Program column uses ProgramName rather than Work in PowerShell and Web.
+- Context/program list rows, event-list context separators, playback titles and context-removal labels use ProgramName.
+- The context editor Program field edits ProgramName instead of overwriting the work order.
+- A missing context program name can fall back to explicit recording metadata ProgramName; Work is never substituted.
+- Legacy context defaults include an empty ProgramName without changing existing Work values.
+- Regression checks exercise real PowerShell list/event rows and the Web recording catalog with different program and work-order names.
+
+The PowerShell changes are in MachiningMonitor.Core/Compatibility/PowerShell366/MA and are also used by the common recording adapter.
+
+Extract the complete MachiningMonitor folder and rebuild the solution.

@@ -1,0 +1,85 @@
+MACHINING MONITOR v66 - HTTP + TCP BIDIRECIONAL COM TLS
+
+HTTP/HTTPS permanece disponivel, com os mesmos endpoints, contratos v6,
+autenticacao, recibos e fila local da v65. TCP e um transporte adicional.
+Nao ha alteracao ao esquema SQL nem migracao dos dados existentes.
+
+O Driver inicia uma ligacao TLS persistente ao servico (porta 7443 por defeito).
+Essa mesma ligacao transporta contextos/eventos para o servico e recibos,
+estado, notificacoes de gravacao e dados do servico para o Driver.
+
+INSTALACAO / ATUALIZACAO
+1. Parar o servico antes de substituir a publicacao. Preservar ProgramData,
+   conta do servico, certificados, configuracao e gravacoes existentes.
+2. Copiar TODO o conteudo de Service da publicacao v66 para a pasta instalada.
+3. Ativar DriverSocket no appsettings.Local.json persistente em ProgramData:
+
+   "DriverSocket": {
+     "Enabled": true,
+     "ListenAddress": "0.0.0.0",
+     "Port": 7443,
+     "MaximumConnections": 100,
+     "CertificateThumbprint": "THUMBPRINT_DO_CERTIFICADO_HTTPS"
+   }
+
+   O certificado deve estar em LocalMachine/My, valido, com chave privada
+   acessivel a MESMA conta que ja executa o servico. Pode ser o certificado HTTPS.
+   O nome usado pelo Driver deve constar do certificado. Confiar no certificado
+   ou na CA no PC do Driver com o procedimento ja usado para HTTPS.
+4. Permitir a porta TCP 7443 na firewall apenas para a rede pretendida e iniciar
+   o servico. Procurar "Driver TLS socket listening" no log.
+
+O instalador HTTPS atualizado configura tambem TCP TLS (-TcpPort 7443), reutiliza
+o certificado do manifesto e cria uma regra de firewall Domain/Private com
+o mesmo RemoteAddress. Para instalacoes existentes, usar -ConfigureOnly e os
+parametros da maquina existente. Nao usar -InitialSetup se ja ha maquinas.
+Nao alterar a conta MA nem copiar dados protegidos para outra conta.
+
+A configuracao base tem Enabled=false: uma simples substituicao de ficheiros
+mantem HTTP/HTTPS operacional sem exigir configuracao imediata do certificado TCP.
+O instalador atualizado ativa TCP, ou pode ser feita a configuracao manual acima.
+Nao se altera qualquer instalacao real durante a compilacao ou os testes.
+
+SIMULADOR
+Usar o campo Endereco do servico:
+  https://nome-do-servidor:7243   -> modo HTTP existente
+  tls://nome-do-servidor:7443     -> modo sockets TLS (sem HTTP para os dados)
+Manter o MachineId e a chave do Driver da maquina. Iniciar/parar funciona nos
+dois modos. No modo TCP, os estados sao consultados por sockets e as notificacoes
+sao recebidas por subscricao. Dados enviados pelo servico surgem no registo
+como "TCP recebido do servico". O Driver envia uma confirmacao de rececao.
+
+Na consola, manter os argumentos existentes, substituindo apenas o endereco:
+  DriverSimulator.exe --console tls://servidor:7443 GUID 30 TESTE.NC
+  Chave: variavel MACHININGMONITOR_API_KEY (nunca argumento de linha de comandos).
+
+Opcional para laboratorio com CA privada: MACHININGMONITOR_TLS_CA pode apontar
+para o certificado publico .cer da CA. Essa CA e usada apenas por este cliente,
+sem modificar o armazenamento de confianca do Windows. Continua a verificar-se
+a cadeia, validade e nome do servidor; neste modo nao se consulta revogacao.
+Sem essa variavel, usa-se a validacao normal do sistema com revogacao online.
+
+TESTAR SERVICO -> DRIVER
+Com o simulador ligado em TLS, enviar um POST HTTPS para:
+  /api/v6/drivers/{MachineId}/send
+Cabecalho X-Api-Key: chave de um cliente administrador autorizado para a maquina
+(CanConfigureRecording=true e MachineIds contendo o GUID).
+Corpo JSON de exemplo: {"type":"test","text":"Ola Driver v66"}
+O resultado 202 indica enfileiramento nas ligacoes ativas; 409 indica que nao
+existe Driver ligado. A chave do Driver comum nao autoriza este endpoint.
+Nao enviar comandos CNC de producao: este envio de dados e apenas em direto,
+sem fila persistente de saida nem garantia de execucao ou entrega apos reconexao.
+
+GARANTIAS
+- Recibo de contexto/evento so e emitido depois da aceitacao local duravel.
+- Aceitacao local nao confirma entrega SQL nem inicio/fim fisico da gravacao.
+- Repetir IDs, sequencias e conteudo originais apos resposta perdida, mesmo
+  quando se muda de TCP para HTTP. Nunca recriar IDs para repetir uma mensagem.
+- O simulador conserva mensagens em memoria; um Driver de producao deve
+  persistir mensagens ainda nao confirmadas em disco.
+- Reconexao ocorre no pedido seguinte. O simulador consulta estado periodicamente;
+  notificacoes persistidas sao retomadas a partir do ultimo cursor consumido.
+- Heartbeat 15 s, leitura inativa 60 s no servico, 45 s no cliente; escrita e
+  autenticacao limitadas a 10 s. Filas limitadas desligam consumidores lentos.
+
+Ver docs/TCP_TLS_PROTOCOL.txt para implementar o Driver.
