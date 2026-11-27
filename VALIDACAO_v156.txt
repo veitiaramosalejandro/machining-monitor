@@ -1,0 +1,12 @@
+MachiningMonitor v156 — validação
+
+- Compilação da solução completa: zero avisos e zero erros.
+- 81 verificações de integração de dispositivos, incluindo uma única ligação TLS para duas máquinas, identificação das máquinas, envio em reprodução, interruptores independentes, classificação, rejeição de máquinas desconhecidas e revogação da chave.
+- Verificações adicionais de migração de duas chaves antigas para uma chave global protegida, persistência após reinício e preservação das chaves dos Drivers.
+- Testes de navegador: duas áreas principais, sete abas de máquina, chave e verificação globais sem máquina selecionada, ligação inicial sem máquinas, preservação de alterações, validação de formulários, permissões de consulta, traduções PT/EN e disposição de computador/telemóvel.
+- Verificações existentes das abas atualizadas e aprovadas.
+- Verificação da documentação C# aprovada.
+- Compatibilidade com o PowerShell v374: hashes dos três ficheiros da atualização correspondem exatamente ao pacote v374. O teste de integração abriu uma exportação real do serviço pelo leitor PowerShell.
+
+Ambiente de compilação sem acesso ao índice NuGet: restauro feito com os pacotes locais e NuGetAudit=false apenas como argumento de compilação; as definições da solução não foram alteradas.
+Os testes TLS e de navegador usaram certificados, dados e perfis temporários locais. Não foram usados dispositivos de produção.

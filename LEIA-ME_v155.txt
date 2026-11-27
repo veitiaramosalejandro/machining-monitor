@@ -1,0 +1,14 @@
+MachiningMonitor v155 - Git exclusions for generated files
+
+- Restores narrowly scoped Git exclusions for .vs/, **/bin/ and **/obj/.
+- Visual Studio locked indexes and generated build outputs no longer block Git staging.
+- Source code, PowerShell modules, tests, documentation and release notes remain eligible for Git.
+- Includes all v154 control-device naming and compatibility changes.
+
+Extract the complete MachiningMonitor folder, including its .gitignore file.
+If .vs files were already tracked or staged, run from the repository root:
+
+    git rm -r --cached --ignore-unmatch -- .vs
+    git add .
+
+The first command changes the Git index only; it does not delete local Visual Studio files.
