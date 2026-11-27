@@ -29,7 +29,7 @@ public sealed class DriverSocketOptions
     public string CertificatePassword { get; set; } = "";
 }
 
-/// <summary>Authenticates a single machine within a channel already protected by TLS.</summary>
+/// <summary>Authenticates a Driver machine, or the shared device service with an empty MachineId, inside TLS.</summary>
 public sealed record SocketHello(string ApiKey, Guid MachineId, bool ReceiveContexts = false);
 
 /// <summary>Subscribes to an execution starting after the last cursor consumed by the Driver.</summary>
@@ -51,7 +51,7 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
         var config = configurations.Read(machine);
         if (!(playback ? config.ControlDevicePlaybackEnabled : config.ControlDeviceRealtimeEnabled)) return 0;
         var sent = 0;
-        foreach (var c in connections.Values.Where(c => c.Machine == machine && c.CurrentClient()?.DeviceRole == "Quality"))
+        foreach (var c in connections.Values.Where(c => (c.Machine == machine || c.Machine == Guid.Empty) && c.CurrentClient() is { DeviceRole: "Quality" } client && ApiSecurity.CanAccess(client, machine)))
             if (c.Queue(SocketMessage.Create("data", Guid.NewGuid(), context))) sent++;
         return sent;
     }
@@ -59,7 +59,9 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
     /// <summary>Requires a correlated response from an active, currently authorized device connection.</summary>
     public async Task<bool> ProbeAsync(Guid machine, string role, CancellationToken token)
     {
-        foreach (var c in connections.Values.Where(c => c.Machine == machine && c.CurrentClient()?.DeviceRole == role))
+        foreach (var c in connections.Values.Where(c => c.CurrentClient() is { } client && client.DeviceRole == role &&
+            ((machine == Guid.Empty && client.Name == WebAdministration.DeviceServiceClientName) ||
+             (machine != Guid.Empty && (c.Machine == machine || c.Machine == Guid.Empty) && ApiSecurity.CanAccess(client, machine)))))
         {
             var id = Guid.NewGuid(); var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             probes[id] = (c.Id, completion);
@@ -77,6 +79,12 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
     /// <summary>Registers administrator-only, machine-scoped device connection probes.</summary>
     public static void Map(WebApplication app)
     {
+        app.MapPost("/api/recording/device-service/check", async (HttpContext http, DriverSocketServer server) =>
+        {
+            if (!ApiSecurity.Client(http).CanConfigureRecording) return Results.StatusCode(403);
+            var connected = await server.ProbeAsync(Guid.Empty, "Quality", http.RequestAborted);
+            return Results.Ok(new { connected, checkedAtUtc = DateTimeOffset.UtcNow });
+        });
         app.MapPost("/api/recording/device-check/{machine:guid}/{role}", async (Guid machine, string role, HttpContext http, DriverSocketServer server) =>
         {
             var client = ApiSecurity.Client(http);
@@ -195,10 +203,13 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
                                     ? frame.Payload.Deserialize<MachiningContext>(SocketProtocol.Json) ?? throw new JsonException()
                                     : frame.Payload.Deserialize<MachiningEvent>(SocketProtocol.Json) ?? throw new JsonException();
                                 var machine = contract is MachiningContext context ? context.MachineId : ((MachiningEvent)contract).MachineId;
-                                if (machine != connection.Machine) { connection.Error(frame.RequestId, 403, "Message machine differs from authenticated connection."); break; }
+                                if ((connection.Machine != Guid.Empty && machine != connection.Machine) || !ApiSecurity.CanAccess(client, machine)) { connection.Error(frame.RequestId, 403, "Message machine differs from authenticated connection."); break; }
                                 var result = await ingestion.ReceiveAsync(contract, client, lifetime.Token);
                                 connection.Queue(SocketMessage.Create(result.Receipt is null ? "error" : "receipt", frame.RequestId, result));
                                 break;
+                            case "subscribe" when connection.Machine == Guid.Empty:
+                            case "status" when connection.Machine == Guid.Empty:
+                                connection.Error(frame.RequestId, 400, "Machine-scoped queries require a machine connection."); break;
                             case "subscribe":
                                 var subscription = frame.Payload.Deserialize<SocketSubscription>(SocketProtocol.Json) ?? throw new JsonException();
                                 if (string.IsNullOrWhiteSpace(subscription.ExecutionId) || subscription.ExecutionId.Length > 256 || subscription.After < 0) throw new JsonException();
@@ -238,9 +249,9 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
     /// <summary>Compares hashes in constant time and requires authorization for the requested machine GUID.</summary>
     private ApiClient? Authenticate(string key, Guid machine)
     {
-        if (key is null || key.Length is < 32 or > 1024 || machine == Guid.Empty) return null;
+        if (key is null || key.Length is < 32 or > 1024) return null;
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
-        return administration.Clients().FirstOrDefault(c => ApiSecurity.CanAccess(c, machine) && CryptographicOperations.FixedTimeEquals(hash, Convert.FromHexString(c.KeySha256)));
+        return administration.Clients().FirstOrDefault(c => (ApiSecurity.CanAccess(c, machine) || (machine == Guid.Empty && c.Name == WebAdministration.DeviceServiceClientName && c.DeviceRole == "Quality")) && CryptographicOperations.FixedTimeEquals(hash, Convert.FromHexString(c.KeySha256)));
     }
 
     /// <summary>Publishes persisted notifications and heartbeats without waiting for Driver requests.</summary>
@@ -249,46 +260,56 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
         try
         {
             var tick = 0;
-            Guid? lastContext = null;
-            string? lastExecution = null;
+            var lastContexts = new Dictionary<Guid, Guid>();
+            var lastExecutions = new Dictionary<Guid, string?>();
+            var eventCursors = new Dictionary<Guid, long>();
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
             while (await timer.WaitForNextTickAsync(token))
             {
                 var currentClient = connection.CurrentClient();
                 if (currentClient is null) return;
-                var realtimeEnabled = configurations.Read(connection.Machine).ControlDeviceRealtimeEnabled;
-                if(currentClient.DeviceRole=="Quality" && !realtimeEnabled)
+                foreach (var machine in connection.Machine == Guid.Empty ? currentClient.MachineIds : [connection.Machine])
                 {
-                    // Disabled live delivery is not a backlog subscription. Resume with
-                    // the current context and only subsequently accepted Driver events.
-                    connection.EventCursor=inbox.TailOrdinal();
-                }
-                if(currentClient.DeviceRole=="Quality" && realtimeEnabled)
-                {
-                    // The SERVICE forwards committed Driver events, never the Driver
-                    // directly. A per-connection cursor prevents duplicate retries and
-                    // preserves source reception order, even without Analyzer enabled.
-                    foreach(var entry in inbox.ReadEventsAfter(connection.Machine,connection.EventCursor,100))
+                    var cursor = eventCursors.GetValueOrDefault(machine, connection.EventCursor);
+                    Guid? lastContext = lastContexts.TryGetValue(machine, out var savedContext) ? savedContext : null;
+                    var lastExecution = lastExecutions.GetValueOrDefault(machine);
+                    var realtimeEnabled = configurations.Read(machine).ControlDeviceRealtimeEnabled;
+                    if(currentClient.DeviceRole=="Quality" && !realtimeEnabled)
                     {
-                        var item=JsonSerializer.Deserialize<MachiningEvent>(entry.Message.Payload,MessageEnvelope.Json)!;
-                        // Classification is produced by this device, not by the Driver.
-                        // Synthetic readings are service-generated; lifecycle companions
-                        // still belong to the accepted Driver start/end operation.
-                        if(item.Occurrence!=EventOccurrence.QualityClassificationChanged &&
-                           (entry.Message.ClientName!="service-simulation" || item.Occurrence is EventOccurrence.MachineStateChanged or EventOccurrence.MachineActivityChanged))
-                            if(!connection.Queue(SocketMessage.Create("data",Guid.NewGuid(),new {kind="event",@event=item})))return;
-                        connection.EventCursor=entry.Ordinal;
+                        // Disabled live delivery is not a backlog subscription. Resume with
+                        // the current context and only subsequently accepted Driver events.
+                        cursor=inbox.TailOrdinal();
                     }
-                }
-                if (((currentClient.DeviceRole == "Quality" && realtimeEnabled) || (currentClient.DeviceRole == "Driver" && connection.ReceiveContexts)) && journal.LatestContext(connection.Machine, DateTimeOffset.UtcNow) is { } context && lastContext != context.ContextId)
-                {
-                    var execution=context.ExecutionId is {} id?journal.Find(context.MachineId,id):null;
-                    var alreadyObserved=lastContext is not null&&lastExecution==context.ExecutionId;
-                    var inProgress=execution is { DriverEndedAtUtc: null } && execution.State is not ("interrupted" or "ended_without_start");
-                    if(alreadyObserved||inProgress){
-                        if (!connection.Queue(SocketMessage.Create("data", Guid.NewGuid(), new { kind = "context", context = AnalysisContextJson.Write(context) }))) return;
-                        lastContext = context.ContextId;lastExecution=context.ExecutionId;
+                    if(currentClient.DeviceRole=="Quality" && realtimeEnabled)
+                    {
+                        // The SERVICE forwards committed Driver events, never the Driver
+                        // directly. A per-connection cursor prevents duplicate retries and
+                        // preserves source reception order, even without Analyzer enabled.
+                        foreach(var entry in inbox.ReadEventsAfter(machine,cursor,100))
+                        {
+                            var item=JsonSerializer.Deserialize<MachiningEvent>(entry.Message.Payload,MessageEnvelope.Json)!;
+                            // Classification is produced by this device, not by the Driver.
+                            // Synthetic readings are service-generated; lifecycle companions
+                            // still belong to the accepted Driver start/end operation.
+                            if(item.Occurrence!=EventOccurrence.QualityClassificationChanged &&
+                               (entry.Message.ClientName!="service-simulation" || item.Occurrence is EventOccurrence.MachineStateChanged or EventOccurrence.MachineActivityChanged))
+                                if(!connection.Queue(SocketMessage.Create("data",Guid.NewGuid(),new {kind="event",@event=item})))return;
+                            cursor=entry.Ordinal;
+                        }
                     }
+                    if (((currentClient.DeviceRole == "Quality" && realtimeEnabled) || (currentClient.DeviceRole == "Driver" && connection.ReceiveContexts)) && journal.LatestContext(machine, DateTimeOffset.UtcNow) is { } context && lastContext != context.ContextId)
+                    {
+                        var execution=context.ExecutionId is {} id?journal.Find(context.MachineId,id):null;
+                        var alreadyObserved=lastContext is not null&&lastExecution==context.ExecutionId;
+                        var inProgress=execution is { DriverEndedAtUtc: null } && execution.State is not ("interrupted" or "ended_without_start");
+                        if(alreadyObserved||inProgress){
+                            if (!connection.Queue(SocketMessage.Create("data", Guid.NewGuid(), new { kind = "context", context = AnalysisContextJson.Write(context) }))) return;
+                            lastContext = context.ContextId;lastExecution=context.ExecutionId;
+                        }
+                    }
+                    eventCursors[machine] = cursor;
+                    if (lastContext is { } contextId) lastContexts[machine] = contextId;
+                    lastExecutions[machine] = lastExecution;
                 }
                 lock (connection.SubscriptionLock)
                 {
@@ -321,7 +342,7 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
         public void Subscribe(SocketSubscription subscription) { lock (SubscriptionLock) Subscription = subscription; }
 
         /// <summary>Checks current permissions, including key rotations and revocations performed by administration.</summary>
-        public ApiClient? CurrentClient() => administration.Clients().FirstOrDefault(c => ApiSecurity.CanAccess(c, Machine) && CryptographicOperations.FixedTimeEquals(digest, Convert.FromHexString(c.KeySha256)));
+        public ApiClient? CurrentClient() => administration.Clients().FirstOrDefault(c => (ApiSecurity.CanAccess(c, Machine) || (Machine == Guid.Empty && c.Name == WebAdministration.DeviceServiceClientName && c.DeviceRole == "Quality")) && CryptographicOperations.FixedTimeEquals(digest, Convert.FromHexString(c.KeySha256)));
 
         /// <summary>An error in either half of the connection also terminates the other half.</summary>
         public void Cancel() => lifetime.Cancel();

@@ -1,3 +1,7 @@
+# Machining Monitor v155
+
+Git excludes only Visual Studio cache and generated build outputs; source, tests and documentation remain included. See LEIA-ME_v155.txt.
+
 # Machining Monitor v154
 
 ControlDeviceSession and consistent control-device infrastructure names, with quality-specific operations retained. See LEIA-ME_v154.txt and docs/CONTROL_DEVICE.txt.
