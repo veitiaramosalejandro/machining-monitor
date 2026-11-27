@@ -1,8 +1,8 @@
 {
   "serviceAddress": "tls://localhost:7443",
-  "machineId": "98e5b9ba-dec0-4726-b36e-c7dcfb9f1fb9",
+  "machineId": "7d084d9e-ecd6-40e8-b14b-ee11607e564e",
   "machineName": "DMG MORI - DMU 50P",
-  "driverKey": "D7DA155E808C60BCB03F8CF358F862D0B136ABA0CB6D3C3F3E432F4AE68E8148",
+  "driverKey": "6F94347BF47F154C33A01D229D691519662ECC88B9F05A9A8E9CB60C365D273B",
   "contextFile": "context.json",
   "eventsFile": "events.json",
   "queueDirectory": null,
