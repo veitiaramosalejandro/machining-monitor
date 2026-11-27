@@ -19,6 +19,7 @@ var root=Path.Combine(Path.GetTempPath(),"control-device-"+Guid.NewGuid().ToStri
 Environment.SetEnvironmentVariable("MACHININGMONITOR_HOME",root);
 Environment.SetEnvironmentVariable("CONTROLDEVICESIMULATOR_QUEUE_HOME",Path.Combine(root,"quality-queue"));
 int checks=0;
+if(args.Contains("--service-credentials-only")){DeviceServiceCredentialChecks.Run(root);return;}
 void Check(bool value,string message){if(!value)throw new Exception(message);checks++;Console.WriteLine("PASS "+message);}
 async Task Until(Func<bool> ready,string label){using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));try{while(!ready())await Task.Delay(50,timeout.Token);}catch(OperationCanceledException){throw new Exception("Timed out: "+label);}Check(true,label);}
 if(args.Contains("--ui-values-only")){await DriverValueUiChecks.Run(root);Console.WriteLine("PASS: actual Driver form value controls.");return;}
@@ -100,6 +101,30 @@ MachiningEvent[] DeviceEvents()=>live.Where(p=>p.TryGetProperty("kind",out var k
 await using var driver=new PersistentDriverClient(new DriverClientOptions{Host="localhost",Port=socketPort,MachineId=machine,QueueDirectory=Path.Combine(root,"driver-queue"),ApiKeyProvider=_=>ValueTask.FromResult(driverKey),TrustedCaCertificatePath=ca,RevocationMode=X509RevocationMode.NoCheck});driver.Start();
 using var device=new ControlDeviceSession("tls://localhost:"+socketPort,machine,qualityKey);device.ServiceDataReceived+=p=>live.Enqueue(p);device.Start();
 var server=app.Services.GetRequiredService<DriverSocketServer>();
+await using var servicePeer = new DeviceServicePeer();
+await servicePeer.Connect(socketPort, qualityKey, cert);
+Check(await server.ProbeAsync(Guid.Empty,"Quality",default),"One machine-independent TLS connection answers the global service probe");
+using(var globalProbe=await http.PostAsJsonAsync("/api/recording/device-service/check",new{})){
+    globalProbe.EnsureSuccessStatusCode();Check((await globalProbe.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("connected").GetBoolean(),"Global probe endpoint does not require a selected machine");
+}
+var secondAdded=await http.PostAsJsonAsync("/api/recording/machines",new{machineName="Second CNC"});secondAdded.EnsureSuccessStatusCode();var secondJson=await secondAdded.Content.ReadFromJsonAsync<JsonElement>();var secondMachine=secondJson.GetProperty("machineId").GetGuid();
+var globalKeyResponse=await http.GetFromJsonAsync<JsonElement>("/api/recording/device-service/key");Check(globalKeyResponse.GetProperty("qualityKey").GetString()==qualityKey,"Adding another machine preserves the single global key");
+var secondConfig=store.Read(secondMachine);secondConfig.Enabled=false;secondConfig.ControlDeviceRealtimeEnabled=false;secondConfig.ControlDevicePlaybackEnabled=true;store.Save(secondMachine,secondConfig);
+var testData=JsonSerializer.SerializeToElement(new{kind="multi-machine-check",machineId=secondMachine});
+Check(server.SendControlDeviceData(secondMachine,testData)==0,"Second machine realtime switch is independent");
+Check(server.SendControlDeviceData(secondMachine,testData,true)==1,"Second machine playback uses the same global TLS connection");
+await Until(()=>servicePeer.Data.Any(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="multi-machine-check"),"Global connection receives the second machine identity");
+Check((await servicePeer.Call("subscribe",new{executionId="missing"})).Type=="error","Global connection rejects ambiguous machine-scoped subscriptions");
+var secondContext=new MachiningContext{MachineId=secondMachine,MachineName="Second CNC",DriverSessionId=Guid.NewGuid(),ContextId=Guid.NewGuid(),ExecutionId="second-execution",Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow,ProgramName="SECOND.NC",MachineState=MachineState.Running};
+var secondStart=new MachiningEvent{MachineId=secondMachine,EventId=Guid.NewGuid(),ContextId=secondContext.ContextId,DriverSessionId=secondContext.DriverSessionId,ExecutionId=secondContext.ExecutionId,Sequence=1,OccurredAtUtc=secondContext.OccurredAtUtc,Occurrence=EventOccurrence.ExecutionStarted,Value=AnalysisContextJson.Write(secondContext)};
+var secondDriverGrant=admin.Clients().Single(c=>c.KeySha256==Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secondJson.GetProperty("driverKey").GetString()!))));
+var secondResult=await app.Services.GetRequiredService<IngestionService>().ReceiveAsync(secondStart,secondDriverGrant,default);Check(secondResult.Code==202,"Second machine starts independently");
+await Until(()=>app.Services.GetRequiredService<RecordingJournal>().LatestContext(secondMachine,DateTimeOffset.UtcNow) is not null,"Second machine context is committed");
+var secondClassification=new MachiningEvent{MachineId=secondMachine,EventId=Guid.NewGuid(),DriverSessionId=Guid.NewGuid(),ExecutionId=secondContext.ExecutionId,Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow,Occurrence=EventOccurrence.QualityClassificationChanged,Value=JsonSerializer.SerializeToElement((int)QualityClassification.Excellent)};
+Check((await servicePeer.Call("event",secondClassification)).Type=="receipt","Single global connection submits classification for the second machine");
+secondClassification.MachineId=Guid.NewGuid();secondClassification.EventId=Guid.NewGuid();Check((await servicePeer.Call("event",secondClassification)).Type=="error","Global connection rejects unregistered machine identities");
+secondConfig=store.Read(secondMachine);secondConfig.ControlDeviceRealtimeEnabled=true;store.Save(secondMachine,secondConfig);
+await Until(()=>servicePeer.Data.Any(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="context"&&p.TryGetProperty("context",out var ctx)&&ctx.GetProperty("machineId").GetGuid()==secondMachine),"Global connection forwards the second machine current context when realtime is enabled");
 await Until(()=>admin.Clients().Any(c=>c.DeviceRole=="Quality"),"Classification role registered");
 using var probeDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(20));
 while(!await server.ProbeAsync(machine,"Driver",probeDeadline.Token))await Task.Delay(50,probeDeadline.Token);
@@ -113,6 +138,7 @@ var context=new MachiningContext{MachineId=machine,MachineName="Quality test CNC
 var start=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=source,Sequence=1,OccurredAtUtc=at,ExecutionId=execution,ContextId=context.ContextId,ProgramName=context.ProgramName,Occurrence=EventOccurrence.ExecutionStarted,Value=AnalysisContextJson.Write(context)};
 using var delivery=new CancellationTokenSource(TimeSpan.FromSeconds(60));await driver.WaitForDeliveryAsync(driver.EnqueueEvent(start),delivery.Token);
 await Until(()=>device.CanClassify,"Device receives active context without starting its own CNC execution");
+await Until(()=>servicePeer.Data.Any(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="context"&&p.TryGetProperty("context",out var ctx)&&ctx.GetProperty("machineId").GetGuid()==machine),"Same global connection also receives the first machine context");
 await Until(()=>DeviceEvents().Count(e=>e.DriverSessionId==source)==3,"Service forwards start and both status events to the device");
 Check(DeviceEvents().Where(e=>e.DriverSessionId==source).Select(e=>e.Sequence).SequenceEqual(new long[]{1,2,3}),"Forwarded events preserve Driver identities and order");
 Environment.SetEnvironmentVariable("CONTROLDEVICESIMULATOR_QUEUE_HOME",Path.Combine(root,"late-device-queue"));
