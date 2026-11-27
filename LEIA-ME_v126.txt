@@ -1,0 +1,10 @@
+﻿MachiningMonitor v126 — contextos de reproducao apenas quando mudam
+
+Inclui todas as alteracoes anteriores ate a v125.
+O Servico guarda por sessao o ultimo MachiningContext confirmado pelo Analyzer. Envia o primeiro contexto e, depois, apenas quando algum valor muda. ContextId, Sequence e OccurredAtUtc nao contam como alteracoes de conteudo; a posicao do leitor e a hora de envio tambem nao provocam reenvios.
+As confirmacoes ao Gestor e a detecao de interrupcao de audio continuam atraves de analysis.heartbeat, sem reenviar o contexto. O Analyzer verifica o estado do audio tambem nesse comando.
+A cache so e atualizada depois da confirmacao do Analyzer. Uma falha nao impede a repeticao da alteracao. Apos restabelecer a ligacao/sessao, o contexto atual e reposto uma vez para restaurar o estado, mesmo que os valores nao tenham mudado.
+A comparacao e independente por sessao e deteta transicoes para null e regresso a valores anteriores.
+
+Atualizar Servico e Analyzer em conjunto. Nenhuma alteracao de PowerShell nesta atualizacao.
+O pacote contem toda a pasta MachiningMonitor. Os sumarios XML C# mantem a linha em branco anterior.

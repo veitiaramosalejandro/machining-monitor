@@ -1,0 +1,11 @@
+﻿MachiningMonitor v130 — consola Analyzer e notas legiveis
+
+Inclui todas as alteracoes anteriores ate a v129.
+A linha de rececao fica: Sessao | Contexto recebido | origem Driver/RecordingManager. Nao inclui a sequencia nem a posicao.
+A lista de campos continua a excluir SchemaVersion, Simulation, ContextId, MachineId, DriverSessionId, Sequence, OccurredAtUtc e ExecutionId no contexto inicial e nos seguintes.
+As notas mostram os caracteres Unicode reais (acentos, cedilhas, etc.) e quebras de linha reais com continuacao indentada. Nao sao apresentadas como JSON com codigos de escape Unicode. Os restantes textos tambem mostram os acentos normalmente.
+Nos contextos seguintes mantem-se a apresentacao Campo: anterior -> atual.
+O MachiningContext enviado a IA permanece completo; esta correcao e apenas de apresentacao.
+
+Recompilar e atualizar o AnalyzerSimulator. Fechar o Analyzer em execucao e iniciar a nova compilacao para carregar o codigo corrigido. Nenhuma alteracao do PowerShell.
+O pacote contem toda a pasta MachiningMonitor.

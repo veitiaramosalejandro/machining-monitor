@@ -1,0 +1,13 @@
+MachiningMonitor v145
+
+Solução completa, baseada na v144 com as correções anteriores.
+
+CompleteDriverUsage
+- settings.json e context.json incluem as alterações fornecidas pelo utilizador.
+- Os enumeráveis do contexto e os tipos de evento em events.json usam os identificadores numéricos dos contratos.
+- As designações de material e ferramenta estão preenchidas em inglês, incluindo a troca de ferramenta.
+- Os ficheiros JSON ficam junto do executável e as cópias editadas são preservadas ao recompilar/publicar.
+- context.json inclui um executionId aleatório; a aplicação gera outro em cada execução.
+- Mantém a reprodução temporizada dos eventos, o fim com Idle/Idle e o tratamento do fecho.
+
+Extrair a pasta MachiningMonitor e recompilar a solução.

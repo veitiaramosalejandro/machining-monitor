@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import { locate, time, parseTime } from '../../recording-manager/MachiningMonitor.RecordingManager/wwwroot/player.js';
+const parts=[{start:0,duration:2},{start:2,duration:3}];
+assert.deepEqual(locate(parts,0),{index:0,local:0});
+assert.deepEqual(locate(parts,1.999),{index:0,local:1.999});
+assert.deepEqual(locate(parts,2),{index:1,local:0});
+assert.deepEqual(locate(parts,5),{index:1,local:3});
+assert.equal(locate(parts,-.1),null);assert.equal(locate(parts,5.01),null);
+assert.equal(time(3661.123),'01:01:01.123');assert.equal(time(86400),'24:00:00.000');
+assert.equal(parseTime('01:01:01.123'),3661.123);assert.equal(parseTime('1,125'),1.125);
+assert.throws(()=>parseTime('00:70:12.000'));
+console.log('PASS: limites dos blocos, saltos, durações superiores a 24h e validação de tempos.');

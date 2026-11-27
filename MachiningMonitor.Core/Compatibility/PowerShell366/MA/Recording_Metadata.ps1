@@ -41,7 +41,7 @@ function Save-RecordingMetadataDialog {
     }
     foreach ($field in $c.Fields) {
         $value=Get-ContextEditorFieldValue $field
-        if($field.Name -eq 'UsageTimeAtProgramStartMinutes'){$value=Convert-ToolUsageTime $value}
+        if($field.Name -in @('UsageTimeAtProgramStartMinutes','UsageTimeMinutes')){$value=Convert-ToolUsageTime $value}
         elseif ($field.Numeric) {
             if ([string]::IsNullOrWhiteSpace($value)) { $value=$null }
             else {
@@ -130,14 +130,13 @@ function New-RecordingMetadataDialog {
     $name.SetBounds(12,10,936,26); $name.AutoEllipsis=$true; $panel.Controls.Add($name)
     $fields=New-Object 'System.Collections.Generic.List[object]'
     $context=$metadata.Context
-    $general=New-SplitEditorSection $panel (Get-UiText 'General data') 12 42 936 214
-    $rows=@(@('Machine','Machine'),@('Operator','Operator'),@('ProgramName','Program'),@('Work','Work'),@('Part','Part'),@('PartMaterial','Part material'),@('Strategy','Strategy'))
+    $general=New-SplitEditorSection $panel (Get-UiText 'General data') 12 42 936 168
+    $rows=@(@('Machine','Machine'),@('Operator','Operator'),@('Work','Work'),@('Part','Part'),@('PartMaterial','Part material'),@('Operation','Operation'),@('ProgramName','Program'),@('Strategy','Strategy'))
     for ($i=0;$i -lt $rows.Count;$i++) {
         $null=Add-SplitEditorField $context $rows[$i][0] (Get-UiText $rows[$i][1]) $general $fields (12+($i%3)*312) (18+[int][Math]::Floor($i/3)*46) 288
     }
-    $null=Add-SplitEditorField $context 'Operation' (Get-UiText 'Operation') $general $fields 12 156 912
-    $tool=New-SplitEditorSection $panel (Get-QualityText 'Tool data' 'Dados da ferramenta') 12 264 412 258
-    $rows=@(@('Tool','Name',12,18,188),@('Type','Type',212,18,188),@('Material','Material',12,64,388),@('HeightMm','Height (TH) [mm]',12,110,110),@('DiameterMm','Diameter (TD) [mm]',132,110,120),@('CornerRadiusMm','Corner radius (TR) [mm]',262,110,138),@('Flutes','Teeth/inserts (TZ)',12,156,388),@('UsageTimeAtProgramStartMinutes','Usage time at program start [hh:mm:ss]',12,202,388))
+    $tool=New-SplitEditorSection $panel (Get-QualityText 'Tool data' 'Dados da ferramenta') 12 218 412 350
+    $rows=@(@('Tool','Name',12,18,188),@('Type','Type',212,18,188),@('Material','Material',12,64,388),@('HeightMm','Height (TH) [mm]',12,110,110),@('DiameterMm','Diameter (TD) [mm]',132,110,120),@('CornerRadiusMm','Corner radius (TR) [mm]',262,110,138),@('Flutes','Teeth/inserts (TZ)',12,156,388),@('UsageTimeAtProgramStartMinutes','Usage time at program start [hh:mm:ss]',12,202,388),@('UsageTimeMinutes','Total usage time [hh:mm:ss]',12,248,388),@('RemainingUsePercent','Remaining tool life [%]',12,294,388))
     for ($i=0;$i -lt $rows.Count;$i++) {
         $row=$rows[$i]
         $caption=switch($row[0]){
@@ -146,14 +145,16 @@ function New-RecordingMetadataDialog {
             'DiameterMm' {Get-QualityText 'Diameter (TD) [mm]' 'Diâmetro (TD) [mm]'}
             'CornerRadiusMm' {Get-QualityText 'Corner radius (TR) [mm]' 'Raio de canto (TR) [mm]'}
             'Flutes' {Get-QualityText 'Teeth/inserts (TZ)' 'Dentes/navalhas (TZ)'}
+            'RemainingUsePercent' {Get-QualityText 'Remaining tool life [%]' 'Vida restante da ferramenta [%]'}
+            'UsageTimeMinutes' {Get-QualityText 'Total usage time [hh:mm:ss]' 'Tempo total de utilização [hh:mm:ss]'}
             default {Get-UiText $row[1]}
         }
         $null=Add-SplitEditorField $context.Tool $row[0] $caption $tool $fields $row[2] $row[3] $row[4] -Numeric:($i -ge 3)
     }
-    $parameters=New-SplitEditorSection $panel (Get-UiText 'Machining parameters') 436 264 512 304
+    $parameters=New-SplitEditorSection $panel (Get-UiText 'Machining parameters') 436 218 512 304
     $rates=@()
-    $rates+=Add-SplitRateRow $context.Parameters.SpindleSpeed 'ProgrammedRpm' 'AdjustedRpm' (Get-QualityText 'Spindle speed (S)' 'Velocidade de rotação do fuso (S)') $parameters $fields 18
-    $rates+=Add-SplitRateRow $context.Parameters.FeedRate 'ProgrammedMmPerMin' 'AdjustedMmPerMin' (Get-QualityText 'Feed rate (F)' 'Avanço (F)') $parameters $fields 112
+    $rates+=Add-SplitRateRow $context.Parameters.SpindleSpeed 'ProgrammedRpm' 'AdjustedRpm' (Get-QualityText 'Spindle speed (S)' 'Velocidade de rotação do fuso (S)') $parameters $fields 18 -OmitAdjusted
+    $rates+=Add-SplitRateRow $context.Parameters.FeedRate 'ProgrammedMmPerMin' 'AdjustedMmPerMin' (Get-QualityText 'Feed rate (F)' 'Avanço (F)') $parameters $fields 112 -OmitAdjusted
     foreach($spec in @(@('Stock',12),@((Get-QualityText 'Increment' 'Incremento'),260))){
         $caption=New-Object Windows.Forms.Label
         $caption.Text=$spec[0]; $caption.SetBounds($spec[1],202,236,20); $parameters.Controls.Add($caption)

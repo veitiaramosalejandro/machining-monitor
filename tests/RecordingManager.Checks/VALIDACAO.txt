@@ -1,0 +1,30 @@
+PASS: A biblioteca exige autenticação
+PASS: Pedidos de alteração exigem o cabeçalho de proteção
+PASS: Opções de ocorrências da v366 disponíveis
+PASS: Catálogo encontra a gravação criada
+PASS: Leitura normaliza enumerações numéricas e por nome
+PASS: Consultar a gravação preserva os ficheiros originais
+PASS: Duas câmaras e áudio externo detetados
+PASS: Blocos de vídeo preservam a ordem
+PASS: Reprodução suporta pedidos parciais HTTPS
+PASS: Travessia de pastas é rejeitada
+PASS: Edição de eventos conserva a codificação e grava os dados
+PASS: Edição concorrente com revisão antiga é rejeitada
+PASS: Contexto inicial pode ser editado com as regras da v366
+PASS: Preferências de reprodução persistem por gravação
+PASS: Filtros de vibração persistem no formato original da v366
+PASS: Operações de gestão são bloqueadas enquanto há um gravador a escrever
+PASS: Extração de duas câmaras, áudio e eventos: Gravação 1/1: Validacao_Web_dfabcd6f d'áudio_extraida
+PASS: Extração publicada com a duração correta
+PASS: Extração conserva o contexto inicial
+PASS: Extração preserva a gravação de origem
+PASS: Tabela de alinhamento valida a assinatura dos ficheiros de origem
+PASS: Extração usa o fluxo PCM alinhado original: Gravação 1/1: Validacao_Web_dfabcd6f d'áudio_alinhada
+PASS: Cancelamento retira um trabalho pendente sem publicar uma gravação incompleta
+PASS: Áudio curto e periódico é enviado para revisão em vez de inventar um alinhamento
+PASS: Análise inconclusiva preserva a tabela de alinhamento anterior
+PASS: Renomear não permite sair da biblioteca
+PASS: Renomear conserva os dados e atualiza o catálogo
+PASS: A área de recuperação apresenta a gravação removida
+PASS: Remoção e recuperação conservam a gravação completa
+Fixture retida para inspeção: Validacao_Web_dfabcd6f d'áudio_renomeada

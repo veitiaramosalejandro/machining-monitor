@@ -2,7 +2,7 @@
   <Project Path="MachiningMonitor.RecordingManager/MachiningMonitor.RecordingManager.csproj" />
   <Project Path="MachiningMonitor.Core/MachiningMonitor.Core.csproj" />
   <Folder Name="/tests/">
-    <Project Path="tests/QualityDevice.Checks/QualityDevice.Checks.csproj" />
+    <Project Path="tests/ControlDevice.Checks/ControlDevice.Checks.csproj" />
     <Project Path="tests/AnalysisFlow.Checks/AnalysisFlow.Checks.csproj" />
     <Project Path="tests/AnalyzerCertificate.Checks/AnalyzerCertificate.Checks.csproj" />
     <Project Path="tests/AnalyzerLifecycleDisplay.Checks/AnalyzerLifecycleDisplay.Checks.csproj" />
@@ -23,5 +23,5 @@
   <Project Path="simulator/AnalyzerSimulator/AnalyzerSimulator.csproj" />
   <Project Path="driver/MachiningMonitor.Driver.Client/MachiningMonitor.Driver.Client.csproj" />
   <Project Path="examples/CompleteDriverUsage/CompleteDriverUsage.csproj" />
-  <Project Path="simulator/QualityDeviceSimulator/QualityDeviceSimulator.csproj" />
+  <Project Path="simulator/ControlDeviceSimulator/ControlDeviceSimulator.csproj" />
 </Solution>

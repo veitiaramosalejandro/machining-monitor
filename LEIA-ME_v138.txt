@@ -1,0 +1,25 @@
+MachiningMonitor v138 — preservar maquinagem sem canal de controlo e corrigir mensagem do Driver
+
+Base: v137 desta correção, que inclui a v136 e a validade de áudio de 3 dias renováveis. Manter PowerShell v366.
+
+1. Sessão de maquinagem
+No AnalyzerSimulator, LeaseSeconds (20 segundos por omissão) passa a detetar e assinalar falta de controlo nas sessões com Origin = Driver, sem terminar a análise.
+O analisador mantém o mesmo SessionId, leitor RTSP, contexto anterior e sequência. Quando o Serviço recupera e repete analysis.start/heartbeat, reutiliza essa sessão e indica a recuperação da ligação. Uma repetição com identidade diferente continua a ser rejeitada.
+O Serviço já mantém as sessões Driver sem prazo absoluto de duração. Conserva-se o fecho explícito por conclusão/aborto da v136, incluindo o prazo de 30 segundos depois desses eventos, e a paragem explícita. A perda de controlo, por si só, não prova que a máquina terminou.
+Sessões abandonadas de reprodução (Origin = RecordingManager) mantêm a política anterior de limpeza. A validade das credenciais continua finita, de 3 dias com renovação; não foi introduzida validade indefinida.
+Se o Serviço nunca voltar, a sessão Driver permanece no analisador até uma paragem explícita ou encerramento do processo. A alteração conserva estado em memória; não oferece continuidade após reinício dos processos.
+
+IMPORTANTE: atualizar o analisador, além do Driver para a correção visual. Instalar apenas o Serviço não altera o comportamento de um protótipo de IA externo. Esse protótipo deve implementar a mesma regra de conservação das sessões Driver e reaceitar analysis.start idempotente com a identidade original. Ver docs/ANALYSIS_CONTROL_RECOVERY_v138.txt.
+
+2. Mensagem no Driver
+Quando o serviço já devolve "Gravação automática desativada para esta máquina.", o Driver deixa de antepor "Gravação desativada nesta máquina.".
+Texto final: "Gravação automática desativada para esta máquina."
+Informação adicional de diagnóstico continua a ser mostrada.
+
+3. Validação
+385 verificações integradas da análise passaram.
+Teste com ligação TLS real desligada durante 26 segundos: áudio RTSP continuou a chegar; mesmo objeto interno da sessão, mesmo leitor de áudio e contexto; recuperação ordenada; uma única inicialização da análise; paragem explícita confirmada.
+Driver compilado sem avisos/erros e verificação específica da mensagem duplicada aprovada.
+A bateria geral antiga do Driver não chegou a esta verificação: tem uma expectativa de Part/Operator não nulos que já não corresponde ao contexto simulado desta base. A correção visual foi validada separadamente, sem alterar essa geração de dados.
+
+Pacote com código-fonte completo. Publicar e atualizar os componentes pelos procedimentos existentes da solução. Nada foi instalado no sistema de produção.

@@ -1,0 +1,27 @@
+MACHINING MONITOR - V62
+Base completa v61, com todas as alteracoes anteriores preservadas.
+
+- A verificacao de alteracoes usa apenas os campos editaveis do formulario,
+  MachineId, idioma e importacoes pedidas pelo utilizador. Normalizacoes internas
+  de fontes ou metadados deixam de causar avisos falsos.
+- Ao adicionar uma maquina com alteracoes pendentes, antes de abrir o formulario:
+  Guardar e continuar, Descartar e continuar ou Cancelar.
+- A verificacao permanente que bloqueava Criar maquina foi removida; a decisao
+  sobre a maquina atual acontece antes de abrir o formulario da nova maquina.
+- Palavras-passe das camaras e fontes RTSP protegidas contra preenchimento
+  automatico indevido com credenciais de entrada da pagina, especialmente quando
+  os utilizadores da pagina e da camara sao ambos admin.
+- Campos guardados aparecem vazios com Guardada. Para editar, clicar no campo
+  ou usar o teclado. Limpar palavra-passe deixa o campo vazio e impede reposicao
+  automatica. Guardar configuracao aplica a limpeza ao servico.
+- O inicio de sessao e as credenciais guardadas para entrar na pagina nao sao alterados.
+- Mantidas regras Git: tests/ e LEIA-ME_v*.txt. Sem publicacao Windows.
+
+VALIDACAO
+Build sem erros/avisos. Testes JS dos handlers reais: guardar/mudar/criar;
+guardar/descartar/cancelar; falhas e cancelamentos; edicoes durante guardar;
+comparacao de campos; reproducao do falso positivo da v61; autofill indevido;
+placeholder Guardada; limpeza e bloqueio da reposicao automatica.
+No navegador, em dados de ensaio: guardar e criar TESTE 5; decisoes antes de
+adicionar; campo Guardada vazio; limpar para Sem palavra-passe; guardar e continuar
+para o formulario de criacao. Nao foram usadas credenciais ou maquinas reais.

@@ -1,10 +1,5 @@
+# Visual Studio local cache and generated .NET build outputs.
+# Source code, tests, documentation and release notes remain eligible for Git.
+.vs/
 **/bin/
 **/obj/
-.vs/
-.cli/
-.packages/
-data/
-**/appsettings.Local.json
-**/*.user
-tests/
-LEIA-ME_v*.txt

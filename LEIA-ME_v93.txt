@@ -1,0 +1,16 @@
+MACHINING MONITOR v93 — ANALYZER SIMULATOR
+
+Nome uniformizado para AnalyzerSimulator em projetos, namespaces, ficheiros,
+solução, documentação, executável, scripts de arranque e nomes de registos.
+O projeto passa a simulator/AnalyzerSimulator/AnalyzerSimulator.csproj.
+Mantém Tools/FFmpeg incluído e copiado na compilação/publicação.
+A consola deixa de mostrar o caminho do FFmpeg no arranque normal.
+Mantém as mensagens de erro e o registo AnalyzerSimulator-erro.log.
+
+O gestor correspondente é PowerShell v341. As opções persistidas passam a
+AnalyzerEnabled, AnalyzerHost e AnalyzerPort. O leitor aceita as chaves das
+configurações anteriores e escreve os novos nomes ao guardar, preservando
+IP/porta/ativação e credenciais. O protocolo de rede não muda.
+
+Reabrir a solução atualizada e usar o projeto AnalyzerSimulator.
+Extrair toda a publicação portátil, incluindo Tools/FFmpeg e o runtime.

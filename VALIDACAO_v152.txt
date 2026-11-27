@@ -1,0 +1,12 @@
+MachiningMonitor v152 - validation
+
+- Full solution build succeeded with zero warnings and zero errors.
+- All 46 MachiningContext property declarations and initializers match v151; only section order changed.
+- Real PowerShell context controls were rendered and reviewed for layout.
+- Context-form tests passed for requested general-field order, total usage display, hh:mm:ss-to-minutes saving, negative usage rejection and independent start/total usage.
+- Programmed rates and overrides save without modifying stored legacy adjusted values.
+- Shared legacy event-dialog controls remain available to their existing handlers.
+- The four-file PowerShell update was applied to the previous installation fixture; context, recording-list, event-list and actual duration-helper loading checks passed.
+- All PowerShell modules parse successfully.
+- Documentation checks passed for 889 declarations in 151 handwritten C# files, with valid XML and blank lines before summaries.
+- Source-controlled Git ignore patterns were removed; the source package includes tests and release notes.
