@@ -37,16 +37,19 @@ public sealed record SocketSubscription(string ExecutionId, long After = 0);
 
 /// <summary>Driver-initiated TLS sessions. Outgoing data is live; recording notifications can be replayed by cursor.</summary>
 public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, WebAdministration administration,
-    IngestionService ingestion, RecordingJournal journal, ILogger<DriverSocketServer> logger, LocalInbox inbox) : BackgroundService
+    IngestionService ingestion, RecordingJournal journal, ILogger<DriverSocketServer> logger, LocalInbox inbox,
+    RecordingConfigurationStore configurations) : BackgroundService
 {
     private readonly ConcurrentDictionary<Guid, Connection> connections = new();
     private readonly ConcurrentDictionary<Guid, Task> tasks = new();
 
     private readonly ConcurrentDictionary<Guid, (Guid Connection, TaskCompletionSource<bool> Completion)> probes = new();
 
-    /// <summary>Queues complete analysis contexts only for authorized classification-device connections.</summary>
-    public int SendQuality(Guid machine, JsonElement context)
+    /// <summary>Queues contexts for authorized control devices only when the corresponding machine delivery mode is enabled.</summary>
+    public int SendControlDeviceData(Guid machine, JsonElement context, bool playback = false)
     {
+        var config = configurations.Read(machine);
+        if (!(playback ? config.ControlDevicePlaybackEnabled : config.ControlDeviceRealtimeEnabled)) return 0;
         var sent = 0;
         foreach (var c in connections.Values.Where(c => c.Machine == machine && c.CurrentClient()?.DeviceRole == "Quality"))
             if (c.Queue(SocketMessage.Create("data", Guid.NewGuid(), context))) sent++;
@@ -253,7 +256,14 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
             {
                 var currentClient = connection.CurrentClient();
                 if (currentClient is null) return;
-                if(currentClient.DeviceRole=="Quality")
+                var realtimeEnabled = configurations.Read(connection.Machine).ControlDeviceRealtimeEnabled;
+                if(currentClient.DeviceRole=="Quality" && !realtimeEnabled)
+                {
+                    // Disabled live delivery is not a backlog subscription. Resume with
+                    // the current context and only subsequently accepted Driver events.
+                    connection.EventCursor=inbox.TailOrdinal();
+                }
+                if(currentClient.DeviceRole=="Quality" && realtimeEnabled)
                 {
                     // The SERVICE forwards committed Driver events, never the Driver
                     // directly. A per-connection cursor prevents duplicate retries and
@@ -270,7 +280,7 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
                         connection.EventCursor=entry.Ordinal;
                     }
                 }
-                if ((currentClient.DeviceRole == "Quality" || (currentClient.DeviceRole == "Driver" && connection.ReceiveContexts)) && journal.LatestContext(connection.Machine, DateTimeOffset.UtcNow) is { } context && lastContext != context.ContextId)
+                if (((currentClient.DeviceRole == "Quality" && realtimeEnabled) || (currentClient.DeviceRole == "Driver" && connection.ReceiveContexts)) && journal.LatestContext(connection.Machine, DateTimeOffset.UtcNow) is { } context && lastContext != context.ContextId)
                 {
                     var execution=context.ExecutionId is {} id?journal.Find(context.MachineId,id):null;
                     var alreadyObserved=lastContext is not null&&lastExecution==context.ExecutionId;

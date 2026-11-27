@@ -136,7 +136,7 @@ internal sealed record ExampleScenario(MachiningContext Context, IReadOnlyList<S
         if (occurrence is EventOccurrence.ExecutionStarted or EventOccurrence.ExecutionCompleted or EventOccurrence.ExecutionAborted)
             throw new ArgumentException("Lifecycle boundaries belong only in the first/last triple of events.json.");
         if (occurrence == EventOccurrence.QualityClassificationChanged)
-            throw new ArgumentException("QualityClassificationChanged belongs to the independent classification device, not the Driver.");
+            throw new ArgumentException("QualityClassificationChanged belongs to the independent control device, not the Driver.");
         if (occurrence is EventOccurrence.AlarmRaised or EventOccurrence.AlarmCleared)
         { if (!NullValue()) throw new ArgumentException(occurrence + " requires value null."); return; }
         if (occurrence == EventOccurrence.MachineStateChanged && MachiningContextReducer.TryEnum<MachineState>(value, out _)) return;

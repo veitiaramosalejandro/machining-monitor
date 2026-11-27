@@ -1,0 +1,8 @@
+MachiningMonitor v136 - fecho automatico com prazo de 30 segundos
+
+Inclui todas as alteracoes anteriores ate a v135.
+Apos conclusao ou aborto, o Servico termina a sessao assim que a IA confirma o contexto final com estado e atividade Idle (1).
+Se isso nao acontecer, termina automaticamente ao fim de 30 segundos desde o processamento do evento de conclusao ou aborto. As repeticoes nao reiniciam o prazo.
+O fecho por prazo regista um aviso com a indicacao de ter havido, ou nao, confirmacao do contexto final.
+Mesmo que o comando de terminar nao possa ser entregue, a sessao e removida do Servico; no Analyzer permanece a protecao existente por prazo de inatividade.
+Atualizar o Servico. Pacote com toda a pasta MachiningMonitor. PowerShell inalterado, manter v365.

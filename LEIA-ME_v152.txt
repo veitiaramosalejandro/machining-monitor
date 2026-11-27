@@ -1,0 +1,13 @@
+MachiningMonitor v152 - context organization and PowerShell context editor
+
+- MachiningContext sections follow the requested logical order without removing fields or changing defaults.
+- General data reads Machine, Operator, Work, Part, Part material, Operation, Program and Strategy.
+- Both context editors include total accumulated tool usage, displayed as hh:mm:ss and stored as Tool.UsageTimeMinutes (contract ToolUsageTimeMinutes).
+- Programmed spindle/feed values and override percentages remain editable. Suspended adjusted fields are no longer shown or recalculated; legacy stored values are preserved.
+- New/default contexts include total usage and validate it as non-negative minutes.
+- Project Git exclusion rules have been removed, including the rules that excluded tests and release notes.
+- Previous standalone PowerShell program-name, event compatibility and duration-helper corrections are retained.
+
+For standalone PowerShell, close the manager and apply PowerShell_v373_Ficheiros_Alterados.zip over version 372. It contains only the four changed MA source files. Preserve existing configuration and media tools.
+
+The complete source archive has one top-level MachiningMonitor folder. Generated build outputs are excluded from the source archive; the project no longer has Git ignore patterns.

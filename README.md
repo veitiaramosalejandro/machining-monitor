@@ -1,3 +1,15 @@
+# Machining Monitor v154
+
+ControlDeviceSession and consistent control-device infrastructure names, with quality-specific operations retained. See LEIA-ME_v154.txt and docs/CONTROL_DEVICE.txt.
+
+# Machining Monitor v153
+
+ControlDeviceSimulator, independent control-device delivery settings and remaining tool life in PowerShell. See LEIA-ME_v153.txt.
+
+# Machining Monitor v152
+
+Reordered context sections and updated PowerShell context fields. See LEIA-ME_v152.txt.
+
 # Machining Monitor v151
 
 Standalone PowerShell event compatibility and separate work-order fields. See LEIA-ME_v151.txt and VALIDACAO_v151.txt.

@@ -72,7 +72,7 @@ function New-SplitContext {
     param($Metadata)
     if ($null -ne $Metadata.Context) { return Copy-SplitObject $Metadata.Context }
     return [pscustomobject]@{Machine='';Operator='';ProgramName='';Work='';Part='';PartMaterial='';Operation='';Strategy='';
-        Tool=[pscustomobject]@{Tool='';Type='';Material='';HeightMm=$null;DiameterMm=$null;CornerRadiusMm=$null;Flutes=$null;RemainingUsePercent=$null;UsageTimeAtProgramStartMinutes=$null};
+        Tool=[pscustomobject]@{Tool='';Type='';Material='';HeightMm=$null;DiameterMm=$null;CornerRadiusMm=$null;Flutes=$null;RemainingUsePercent=$null;UsageTimeAtProgramStartMinutes=$null;UsageTimeMinutes=$null};
         Parameters=[pscustomobject]@{StkXY=$null;StkZ=$null;IncXY=$null;IncZ=$null;SpindleSpeed=[pscustomobject]@{ProgrammedRpm=$null;AdjustmentPercent=100;AdjustedRpm=$null};
         FeedRate=[pscustomobject]@{ProgrammedMmPerMin=$null;AdjustmentPercent=100;AdjustedMmPerMin=$null}};Notes=''}
 }
@@ -564,7 +564,7 @@ function Add-SplitEditorField {
         $input.Text=[string]$Object.$Name
     }
     $input.SetBounds($X,($Y+20),$Width,24); $Panel.Controls.Add($input)
-    if($Name -eq 'UsageTimeAtProgramStartMinutes'){
+    if($Name -in @('UsageTimeAtProgramStartMinutes','UsageTimeMinutes')){
         $Numeric=$false;$input.Text=Format-ToolUsageTime $Object.$Name;$input.Width=[Math]::Min($Width,130);$input.TextAlign='Right'
     }
     if ($Numeric) { $input.Width=[Math]::Min($Width,110); $input.TextAlign='Right' }
@@ -722,7 +722,7 @@ function Update-SplitValidation {
         }
     }
     foreach ($field in $c.Fields) {
-        if($field.Name -eq 'UsageTimeAtProgramStartMinutes'){
+        if($field.Name -in @('UsageTimeAtProgramStartMinutes','UsageTimeMinutes')){
             try{$null=Convert-ToolUsageTime $field.Input.Text;$field.Input.BackColor=[Drawing.SystemColors]::Window}
             catch{$field.Input.BackColor=[Drawing.Color]::MistyRose;$errors.Add($_.Exception.Message);Set-SplitFieldWarning $c $field.Input 'hh:mm:ss'}
         }
@@ -757,24 +757,26 @@ function Update-SplitValidation {
     $c.Warning.Text=(@($errors | Select-Object -Unique) -join ' ')
     $c.Save.Enabled=$errors.Count -eq 0 -and $c.TimeValid.Start -and $c.TimeValid.End
 }
-# Create a related set of programmed and adjusted machining-rate controls.
+# Edit programmed rates and override percentages while preserving legacy adjusted values.
 
 <#
 .SYNOPSIS
-Adds split rate row for the v366 recording compatibility workflow.
+Adds rate controls, optionally omitting suspended adjusted fields in context editors.
 #>
 function Add-SplitRateRow {
-    param($Object,[string]$ProgrammedKey,[string]$AdjustedKey,[string]$Title,$Panel,$Fields,[int]$Y)
+    param($Object,[string]$ProgrammedKey,[string]$AdjustedKey,[string]$Title,$Panel,$Fields,[int]$Y,[switch]$OmitAdjusted)
     $caption=New-Object Windows.Forms.Label; $caption.Text=$Title; $caption.SetBounds(12,$Y,($Panel.ClientSize.Width-24),18); $Panel.Controls.Add($caption)
     $group=@{Updating=$false;Valid=$true;Error='';Object=$Object;LastRole=$null}
     $helpName=if($ProgrammedKey -eq 'ProgrammedRpm'){'SpindleSpeed'}else{'FeedRate'}
     Set-ContextFieldTooltip $caption $helpName
     $x=12
-    # Each caption must fit inside its own column. Wider captions previously
-    # overlapped the next label because columns advanced only 108 pixels.
-    $columnWidth=[Math]::Min(148,[int][Math]::Floor(($Panel.ClientSize.Width-48)/3.0))
+    # Context editors leave the stored adjusted value untouched. Legacy event
+    # dialogs retain their hidden third control because their existing handlers use it.
+    $columnWidth=if($OmitAdjusted){[Math]::Min(220,[int][Math]::Floor(($Panel.ClientSize.Width-36)/2.0))}else{[Math]::Min(148,[int][Math]::Floor(($Panel.ClientSize.Width-48)/3.0))}
     $unit='mm/min'; if ($ProgrammedKey -eq 'ProgrammedRpm') { $unit='rpm' }
-    foreach ($row in @(@('Programmed',$ProgrammedKey,((Get-QualityText 'Programmed' 'Programado')+' ['+$unit+']')),@('Percent','AdjustmentPercent',(Get-QualityText 'Adjustment [%]' 'Ajuste [%]')),@('Adjusted',$AdjustedKey,((Get-QualityText 'Adjusted' 'Após ajuste')+' ['+$unit+']')))) {
+    $rows=@(@('Programmed',$ProgrammedKey,((Get-QualityText 'Programmed' 'Programado')+' ['+$unit+']')),@('Percent','AdjustmentPercent',(Get-QualityText 'Adjustment [%]' 'Ajuste [%]')))
+    if(-not $OmitAdjusted){$rows+=,@('Adjusted',$AdjustedKey,((Get-QualityText 'Adjusted' 'Após ajuste')+' ['+$unit+']'))}
+    foreach ($row in $rows) {
         $label=New-Object Windows.Forms.Label; $label.Text=$row[2]; $label.SetBounds($x,($Y+18),$columnWidth,18); $Panel.Controls.Add($label)
         $box=New-Object Windows.Forms.TextBox; $box.SetBounds($x,($Y+36),96,24); $box.TextAlign='Right'; $box.Text=[string]$Object.($row[1])
         if ($row[0] -eq 'Percent' -and $null -ne $Object.($row[1])) { $box.Text=([Math]::Round([double]$Object.($row[1]),2,[MidpointRounding]::AwayFromZero)).ToString('0.00',[Globalization.CultureInfo]::CurrentCulture) }
@@ -783,8 +785,10 @@ function Add-SplitRateRow {
         Set-ContextFieldTooltip $label $row[1]
         $Fields.Add(@{Object=$Object;Name=$row[1];Input=$box;Numeric=$true}); $x+=$columnWidth+12
     }
-    foreach ($box in @($group.Programmed,$group.Percent,$group.Adjusted)) { $box.Add_TextChanged({param($sender,$eventArgs) Sync-SplitRate $sender}) }
-    $group.Percent.Add_Leave({param($sender,$eventArgs) Sync-SplitRate $sender -Normalize})
+    if(-not $OmitAdjusted){
+        foreach ($box in @($group.Programmed,$group.Percent,$group.Adjusted)) { $box.Add_TextChanged({param($sender,$eventArgs) Sync-SplitRate $sender}) }
+        $group.Percent.Add_Leave({param($sender,$eventArgs) Sync-SplitRate $sender -Normalize})
+    }
     return $group
 }
 # Edit an extraction interval, its name and machining context.
@@ -847,7 +851,7 @@ function Show-SplitPartEditor {
     param($State,$Part)
     $d=New-Object Windows.Forms.Form
     try {
-        $d.Text=Get-QualityText 'Recording context/program' 'Contexto/programa da gravação'; $d.ClientSize=New-Object Drawing.Size(960,720); $d.MinimumSize=New-Object Drawing.Size(976,540); $d.StartPosition='CenterParent'
+        $d.Text=Get-QualityText 'Recording context/program' 'Contexto/programa da gravação'; $d.ClientSize=New-Object Drawing.Size(960,812); $d.MinimumSize=New-Object Drawing.Size(976,540); $d.StartPosition='CenterParent'
         $panel=New-Object Windows.Forms.Panel; $panel.Dock='Fill'; $panel.AutoScroll=$true; $d.Controls.Add($panel)
         $bottom=New-Object Windows.Forms.Panel; $bottom.Dock='Bottom'; $bottom.Height=44; $d.Controls.Add($bottom)
         $copy=Copy-SplitObject $Part; Complete-MetadataContext $copy.Context (New-SplitContext $null); $fields=New-Object 'System.Collections.Generic.List[object]'
@@ -858,21 +862,22 @@ function Show-SplitPartEditor {
         $absoluteStart=$strip.AbsoluteStart;$absoluteEnd=$strip.AbsoluteEnd;$times=$strip.Times
         foreach($kind in @('Start','End')){$fields.Add(@{Object=$header;Name=$kind;Input=$times[$kind].Clock;Numeric=$false})}
         $general=New-SplitEditorSection $panel (Get-UiText 'General data') 12 148 936 168
-        $generalRows=@(@('Machine','Machine'),@('Operator','Operator'),@('Work','Program'),@('Part','Part'),@('PartMaterial','Part material'),@('Strategy','Strategy'))
+        $generalRows=@(@('Machine','Machine'),@('Operator','Operator'),@('Work','Work'),@('Part','Part'),@('PartMaterial','Part material'),@('Operation','Operation'),@('ProgramName','Program'),@('Strategy','Strategy'))
         for ($i=0;$i -lt $generalRows.Count;$i++) {
             $row=$generalRows[$i]; $null=Add-SplitEditorField $copy.Context $row[0] (Get-UiText $row[1]) $general $fields (12+($i%3)*312) (18+[int][Math]::Floor($i/3)*46) 288
         }
-        $null=Add-SplitEditorField $copy.Context 'Operation' (Get-UiText 'Operation') $general $fields 12 110 912
-        $tool=New-SplitEditorSection $panel (Get-UiText 'Tool') 12 324 412 258
-        $toolRows=@(@('Tool','Tool',12,18,188),@('Type','Type',212,18,188),@('Material','Material',12,64,388),@('HeightMm','Length [mm]',12,110,100),@('DiameterMm','Diameter [mm]',122,110,100),@('CornerRadiusMm','RC (corner radius) [mm]',232,110,176),@('Flutes','Teeth/inserts (cutting edges)',12,156,388),@('UsageTimeAtProgramStartMinutes','Usage time at program start [hh:mm:ss]',12,202,388))
+        $tool=New-SplitEditorSection $panel (Get-UiText 'Tool') 12 324 412 350
+        $toolRows=@(@('Tool','Tool',12,18,188),@('Type','Type',212,18,188),@('Material','Material',12,64,388),@('HeightMm','Length [mm]',12,110,100),@('DiameterMm','Diameter [mm]',122,110,100),@('CornerRadiusMm','RC (corner radius) [mm]',232,110,176),@('Flutes','Teeth/inserts (cutting edges)',12,156,388),@('UsageTimeAtProgramStartMinutes','Usage time at program start [hh:mm:ss]',12,202,388),@('UsageTimeMinutes','Total usage time [hh:mm:ss]',12,248,388),@('RemainingUsePercent','Remaining tool life [%]',12,294,388))
         for ($i=0;$i -lt $toolRows.Count;$i++) {
-            $row=$toolRows[$i]; $null=Add-SplitEditorField $copy.Context.Tool $row[0] (Get-UiText $row[1]) $tool $fields $row[2] $row[3] $row[4] -Numeric:($i -ge 3)
+            $row=$toolRows[$i]
+            $caption=if($row[0] -eq 'RemainingUsePercent'){Get-QualityText 'Remaining tool life [%]' 'Vida restante da ferramenta [%]'}elseif($row[0] -eq 'UsageTimeMinutes'){Get-QualityText 'Total usage time [hh:mm:ss]' 'Tempo total de utilização [hh:mm:ss]'}else{Get-UiText $row[1]}
+            $null=Add-SplitEditorField $copy.Context.Tool $row[0] $caption $tool $fields $row[2] $row[3] $row[4] -Numeric:($i -ge 3)
         }
         $parameters=New-SplitEditorSection $panel (Get-UiText 'Machining parameters') 436 324 512 258
         $rates=@()
-        $rates+=Add-SplitRateRow $copy.Context.Parameters.SpindleSpeed 'ProgrammedRpm' 'AdjustedRpm' (Get-QualityText 'Spindle speed' 'Velocidade de rotação do fuso') $parameters $fields 18
-        $rates+=Add-SplitRateRow $copy.Context.Parameters.FeedRate 'ProgrammedMmPerMin' 'AdjustedMmPerMin' (Get-QualityText 'Feed rate' 'Avanço') $parameters $fields 112
-        $notes=Add-SplitEditorField $copy.Context 'Notes' (Get-UiText 'Notes') $panel $fields 12 590 936
+        $rates+=Add-SplitRateRow $copy.Context.Parameters.SpindleSpeed 'ProgrammedRpm' 'AdjustedRpm' (Get-QualityText 'Spindle speed' 'Velocidade de rotação do fuso') $parameters $fields 18 -OmitAdjusted
+        $rates+=Add-SplitRateRow $copy.Context.Parameters.FeedRate 'ProgrammedMmPerMin' 'AdjustedMmPerMin' (Get-QualityText 'Feed rate' 'Avanço') $parameters $fields 112 -OmitAdjusted
+        $notes=Add-SplitEditorField $copy.Context 'Notes' (Get-UiText 'Notes') $panel $fields 12 682 936
         $notes.Multiline=$true; $notes.Height=52; $notes.ScrollBars='Vertical'
         $warning=New-Object Windows.Forms.Label; $warning.Visible=$false; $bottom.Controls.Add($warning)
         $save=New-Object Windows.Forms.Button; Register-ButtonActionTooltip $save; $save.Text='Guardar'; $save.SetBounds(12,6,90,30); $bottom.Controls.Add($save)
@@ -880,7 +885,7 @@ function Show-SplitPartEditor {
         $d.Tag=@{Fields=$fields;Copy=$copy;Header=$header;State=$State;AbsoluteStart=$absoluteStart;AbsoluteEnd=$absoluteEnd;Times=$times;TimeValid=@{Start=$true;End=$true};SyncingTime=$false;Rates=$rates;Warning=$warning;Save=$save}
         $d.Tag.DurationClock=$strip.DurationClock;$d.Tag.DurationSeconds=$strip.DurationSeconds
         $d.Tag.FieldWarnings=@{}
-        $warningControls=@($fields | Where-Object { $_.Numeric -or $_.Name -in @('Name','Start','End','UsageTimeAtProgramStartMinutes') } | ForEach-Object { $_.Input })+@($times.Start.Seconds,$times.End.Seconds)
+        $warningControls=@($fields | Where-Object { $_.Numeric -or $_.Name -in @('Name','Start','End','UsageTimeAtProgramStartMinutes','UsageTimeMinutes') } | ForEach-Object { $_.Input })+@($times.Start.Seconds,$times.End.Seconds)
         foreach ($control in $warningControls) {
             $label=New-Object Windows.Forms.Label; $label.ForeColor=[Drawing.Color]::Firebrick; $label.SetBounds($control.Left,($control.Bottom+3),$control.Width,28); $control.Parent.Controls.Add($label); $d.Tag.FieldWarnings[$control]=$label
         }
@@ -906,7 +911,7 @@ function Show-SplitPartEditor {
                 foreach ($rate in $c.Rates) { if (-not $rate.Valid) { throw $rate.Error } }
                 foreach ($field in $c.Fields) {
                     $value=Get-ContextEditorFieldValue $field
-                    if($field.Name -eq 'UsageTimeAtProgramStartMinutes'){$value=Convert-ToolUsageTime $value}
+                    if($field.Name -in @('UsageTimeAtProgramStartMinutes','UsageTimeMinutes')){$value=Convert-ToolUsageTime $value}
                     elseif ($field.Numeric) {
                         if ([string]::IsNullOrWhiteSpace($value)) { $value=$null }
                         else { $value=[double]::Parse($value.Replace(',','.'),[Globalization.CultureInfo]::InvariantCulture); if ($value -lt 0 -or [double]::IsNaN($value) -or [double]::IsInfinity($value)) { throw 'Valor numérico inválido.' } }
@@ -1762,7 +1767,7 @@ Validates tool context value for the v366 recording compatibility workflow.
 function Test-ToolContextValue {
     param([string]$Name,$Value)
     if($null -eq $Value){return}
-    if($Name -eq 'UsageTimeAtProgramStartMinutes' -and ($Value -isnot [ValueType] -or [double]::IsNaN([double]$Value) -or [double]::IsInfinity([double]$Value) -or $Value -lt 0)){
+    if($Name -in @('UsageTimeAtProgramStartMinutes','UsageTimeMinutes') -and ($Value -isnot [ValueType] -or [double]::IsNaN([double]$Value) -or [double]::IsInfinity([double]$Value) -or $Value -lt 0)){
         throw (Get-QualityText 'Usage time must be a non-negative number of minutes.' 'O tempo de uso deve ser um número de minutos igual ou superior a zero.')
     }
     if($Name -eq 'CornerRadiusMm' -and ($Value -isnot [ValueType] -or [double]::IsNaN([double]$Value) -or [double]::IsInfinity([double]$Value) -or $Value -lt 0)){

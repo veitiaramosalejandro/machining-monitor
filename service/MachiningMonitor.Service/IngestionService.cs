@@ -19,9 +19,9 @@ public sealed class IngestionService(LocalInbox inbox, RecordingJournal journal)
     public async Task<IngestionResult> ReceiveAsync(object contract, ApiClient client, CancellationToken token)
     {
         if (client.DeviceRole == "Quality" && contract is not MachiningEvent { Occurrence: EventOccurrence.QualityClassificationChanged })
-            return new(403, "The classification device can send only quality classification events.");
+            return new(403, "The control device can send only quality classification events.");
         if (client.DeviceRole != "Quality" && !client.CanConfigureRecording && contract is MachiningEvent { Occurrence: EventOccurrence.QualityClassificationChanged })
-            return new(403, "Quality classification requires the classification device key.");
+            return new(403, "Quality classification requires the control device key.");
         if (client.DeviceRole == "Quality" && contract is MachiningEvent quality)
         {
             if (!ApiSecurity.CanAccess(client, quality.MachineId)) return new(403, "This device is not authorized for the requested machine.");

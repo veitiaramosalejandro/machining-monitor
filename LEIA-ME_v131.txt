@@ -1,0 +1,9 @@
+﻿MachiningMonitor v131 — identificador de sessao apenas no inicio
+
+Inclui todas as alteracoes anteriores ate a v130.
+A consola do Analyzer mostra o identificador da sessao apenas na mensagem de inicio de rececao. Retirado o prefixo desse identificador das linhas Contexto recebido, dos campos, das mensagens de audio e das mensagens de fim/interrupcao.
+Mantem os timestamps da consola, a origem quando aplicavel, o filtro dos campos de controlo e as notas com texto legivel.
+A alteracao e apenas visual; os identificadores continuam no protocolo e o processamento mantem o isolamento entre sessoes.
+
+Recompilar, fechar o Analyzer anterior e iniciar a nova compilacao. Nenhuma alteracao de PowerShell.
+Este pacote contem toda a pasta MachiningMonitor.

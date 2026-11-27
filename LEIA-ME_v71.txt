@@ -1,0 +1,22 @@
+MACHINING MONITOR v75 - CHAVE DIRETA NO EXEMPLO DE INTEGRACAO
+
+Em examples/CompleteDriverUsage/Program.cs, preencher o bloco inicial:
+- serverHost: nome do servidor presente no certificado, sem tls://.
+- machineIdText: GUID da maquina configurada no servico.
+- queueDirectory: pasta local persistente do cliente no PC do Driver.
+- serverPort: porta TCP/TLS, por defeito 7443.
+- apiKey: chave do DRIVER dessa maquina, entre aspas.
+
+ReadDriverKey devolve diretamente apiKey e ApiKeyProvider entrega esse valor
+ao cliente. O exemplo nao le nem exige MACHININGMONITOR_API_KEY.
+O pacote inclui um marcador para preencher, nao uma chave real.
+Nao utilizar initial-access-key.txt: essa e a chave administrativa.
+
+CompleteDriverUsage continua a ser o unico exemplo de integracao.
+Nao houve alteracao a logica da biblioteca, ao protocolo ou ao processamento
+do servico. Nao e necessario atualizar a instalacao existente do servico.
+
+Validacao: compilacao Release da solucao; verificacao da mensagem de configuracao
+quando a chave nao foi preenchida. Os testes de comunicacao da biblioteca
+permanecem documentados em docs/VALIDATION_v69.txt.
+Comentarios em ingles. Pacote apenas com a solucao, sem publicacoes ou bin/obj.

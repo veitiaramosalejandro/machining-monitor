@@ -1,0 +1,18 @@
+ANALYZER SIMULATOR v91 — ERROS DE ARRANQUE VISÍVEIS
+
+Ao abrir diretamente o EXE com duplo clique, se houver erro de arranque, mostra
+a mensagem e aguarda uma tecla antes de fechar. Em execução por uma consola
+já existente, pelo depurador ou com entrada/saída redirecionadas, não acrescenta
+uma espera bloqueante. --no-pause desativa explicitamente a espera.
+
+Guarda o erro completo em AnalyzerSimulator-erro.log junto ao EXE. Se essa
+pasta não permitir escrita, tenta LocalAppData/MachiningMonitor/AnalyzerSimulator
+e depois TEMP. O caminho efetivamente usado aparece na consola.
+
+A publicação inclui Iniciar_AnalyzerSimulator.bat, que mantém a consola aberta
+mesmo perante erros anteriores à inicialização do .NET. Extrair todos os ficheiros
+do pacote, não copiar apenas o EXE.
+
+O FFmpeg continua a ser reutilizado de bin ou das ferramentas da solução.
+Se necessário, iniciar com --ffmpeg "caminho completo para ffmpeg.exe".
+PowerShell mantém v340. Sem alterações ao protocolo ou à análise.

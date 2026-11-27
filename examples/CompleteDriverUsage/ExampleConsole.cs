@@ -45,7 +45,7 @@ internal sealed class ConnectionParameters
 
     /// <summary>
     /// Visible plain-text Driver key in this editable example file; it is distinct from the
-    /// classification-device and web login credentials.
+    /// control-device and web login credentials.
     /// </summary>
     public string DriverKey { get; set; } = "";
 

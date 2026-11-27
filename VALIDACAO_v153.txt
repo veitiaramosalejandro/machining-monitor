@@ -1,0 +1,10 @@
+MachiningMonitor v153 - validation
+
+- Full solution build succeeded with zero warnings and zero errors, including the renamed ControlDeviceSimulator project.
+- 68 actual TLS device/service integration checks passed, including independent delivery modes, blocked live data, current-context recovery, skipped-event behavior, device-only playback and connection verification while live sending is disabled.
+- 395 analysis checks passed, including playback authorization, session lifecycle, retries, cancellation and final Idle delivery.
+- Browser checks passed for eight tabs, key/probe button placement, independent control-device checkboxes, field preservation, connection-result dialog, mobile layout and read-only access.
+- Windows PowerShell context checks passed for remaining-life initialization, numeric saving and rejection above 100 percent; total tool usage and ProgramName/Work separation remain correct.
+- Actual context-form and control-tab screenshots were reviewed for clipping and overlap.
+- Documentation checks passed for 889 declarations in 151 handwritten C# files and 153 documented properties, with valid XML and blank lines before summaries.
+- PowerShell update packaging contains only changed MA source files. Tests and release notes remain included in the full source archive.

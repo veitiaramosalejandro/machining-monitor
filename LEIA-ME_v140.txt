@@ -1,0 +1,8 @@
+MachiningMonitor v140 — eventos iniciais Running e Machining nas gravações
+
+Base: v139 com RecordingManager, incluindo o filtro de AdjustedSpindleRpm e AdjustedFeedMmPerMin no Analyzer.
+
+Corrige o exportador do Serviço: os eventos MachineStateChanged e MachineActivityChanged enviados no instante do início da execução são incluídos no tempo zero da gravação, mesmo quando Simulation = 0 e a captura de áudio/vídeo começa depois.
+O timestamp original do Driver é preservado. Eventos alheios anteriores ao início continuam excluídos da linha temporal da gravação.
+
+Atualizar o Serviço. Não é necessário alterar o Driver nem o RecordingManager para esta correção. As gravações já exportadas não são reescritas automaticamente; os eventos originais podem continuar presentes em driver_messages.json/jornal do Serviço.

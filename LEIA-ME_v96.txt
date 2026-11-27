@@ -1,0 +1,92 @@
+MACHININGMONITOR v96 — ANALYZER COM CONFIGURAÇÃO DE ARRANQUE
+
+Compatível com as aplicações PowerShell v342. Não é necessário atualizá-las.
+O serviço e os contratos de análise mantêm o comportamento da v95.
+
+ARRANQUE SEM PARÂMETROS
+
+1. Instale o certificado no Windows ou mantenha o certificado já instalado.
+   A conta que executa o Analyzer tem de ter acesso à chave privada.
+2. Abra appsettings.json na pasta do AnalyzerSimulator e preencha a secção
+   Analyzer. Para reutilizar o certificado do serviço no mesmo computador:
+
+   {
+     "Analyzer": {
+       "ListenAddress": "127.0.0.1",
+       "Port": 7444,
+       "FFmpegPath": "",
+       "CertificateThumbprint": "IMPRESSAO_DIGITAL_DE_40_CARACTERES",
+       "CertificateStore": "LocalMachine",
+       "CertificatePath": ""
+     }
+   }
+
+   Use o valor real de Thumbprint do certificado, não o SHA-256 de 64 caracteres
+   usado no campo de identificação explícita do certificado no serviço.
+   O certificado do instalador original pode ser identificado no ficheiro
+   C:\MachiningMonitor\Certificate\certificate.json, propriedade Thumbprint.
+   CurrentUser refere-se à conta Windows que está a executar o Analyzer.
+
+3. Guarde o ficheiro e execute AnalyzerSimulator.exe por duplo clique.
+   Também pode executar Iniciar_AnalyzerSimulator.bat ou o script .ps1 sem
+   parâmetros. O modo com certificado Windows não pede palavra-passe.
+4. No serviço, use localhost e porta 7444 se o Analyzer escutar em 127.0.0.1.
+   O certificado deve incluir localhost e ser válido e de confiança, ou ter
+   o SHA-256 explicitamente configurado no serviço. Mantenha o acesso à chave
+   privada concedido à conta do Analyzer, como descrito em LEIA-ME_v95.txt.
+
+O pacote contém CertificateThumbprint vazio: preencha-o uma vez com o valor da
+instalação. Não existe seleção automática de um certificado, e não é criado
+um novo certificado no arranque. Se faltar a configuração, o Analyzer indica
+o campo a preencher. Nunca são distribuídos certificados privados ou senhas.
+
+ListenAddress predefinido 0.0.0.0 permite ligações IPv4 de outros computadores.
+Se precisar de acesso remoto, mantenha-o ou indique o IP de escuta apropriado,
+configure um nome incluído no certificado e restrinja a firewall ao serviço.
+A opção 127.0.0.1 do exemplo limita a ligação ao próprio computador.
+
+VISUAL STUDIO
+
+Na solução, defina AnalyzerSimulator como projeto de arranque. Edite o ficheiro
+simulator\AnalyzerSimulator\appsettings.json no projeto, preencha o certificado
+e carregue em F5. Não precisa de argumentos de depuração nem de uma variável
+com a palavra-passe quando usa o certificado Windows.
+O ficheiro é copiado para a pasta de saída na compilação e publicação.
+Edite a configuração do projeto para debug; evite configurar apenas a cópia
+em bin, que pode ser substituída pela próxima compilação.
+
+PRECEDÊNCIA E CAMINHOS
+
+O Analyzer lê appsettings.json da pasta do executável, independentemente da
+pasta atual do terminal. Os parâmetros, quando fornecidos, substituem apenas
+os campos correspondentes. --certificate seleciona PFX e limpa a seleção do
+Windows; --certificate-thumbprint faz o inverso. Não indique ambos.
+
+--config "C:\Configuracao\analyzer.json" permite escolher outro ficheiro.
+Caminhos relativos de CertificatePath e FFmpegPath são resolvidos relativamente
+à pasta do ficheiro de configuração. FFmpegPath vazio mantém a deteção das
+ferramentas incluídas. O ficheiro explícito tem de existir; JSON malformado,
+campos desconhecidos, porta inválida e opções sem valor são rejeitados.
+Alterações ao JSON são aplicadas no próximo arranque; não há recarga em execução.
+
+PFX E COMPATIBILIDADE
+
+Para usar PFX na configuração, preencha CertificatePath e deixe
+CertificateThumbprint vazio. Se o PFX tiver palavra-passe, o executável continua
+a lê-la de ANALYZER_CERTIFICATE_PASSWORD. Não a guarde no appsettings.json.
+O script com -Certificate continua a pedir a palavra-passe de forma protegida:
+
+   .\Iniciar_AnalyzerSimulator.ps1 -Certificate .\analyzer.pfx
+
+Os parâmetros da v95 continuam disponíveis, incluindo -CertificateThumbprint
+e -CertificateStore no script, ou --certificate-thumbprint e --certificate-store
+no executável. O modo de arranque sem parâmetros é recomendado para certificado
+instalado no Windows, sem segredo no ficheiro de configuração.
+
+ATUALIZAÇÃO
+
+Antes de extrair uma nova publicação, conserve o appsettings.json configurado
+e volte a aplicá-lo após a atualização: o pacote inclui um ficheiro de exemplo.
+Se renovar o certificado, atualize CertificateThumbprint e, se estiver fixado,
+o SHA-256 no serviço. Reinicie o Analyzer. As fontes de áudio e tokens da v94
+não são alterados por esta atualização.

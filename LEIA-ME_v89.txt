@@ -1,0 +1,14 @@
+MACHINING MONITOR v89 — ANALYZER SIMULATOR
+
+Base: v88. A consola mostra agora:
+Iniciar análise | URL: rtsp://IP:PORTA/audio | Utilizador: NOME
+O URL aparece na mesma linha do estado inicial, confirmando a sua receção.
+Cada ligação TCP aceite também é indicada na consola.
+Mantém os comandos, framing SocketProtocol e descodificação RTSP da v88.
+
+O gestor correspondente é PowerShell v340. Corrige o conflito Add-Type de
+tipos anónimos que impedia o envio após inicializar o componente mpv.
+Acrescenta teste de ligação e diagnóstico de envio no gestor.
+Reiniciar completamente o gestor após substituir os scripts.
+
+Consultar docs/ANALYZER_SIMULATOR.txt para configuração e protocolo.
