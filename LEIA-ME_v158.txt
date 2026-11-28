@@ -1,0 +1,31 @@
+MachiningMonitor v158 — execução ativa e confirmação da lista de máquinas
+Base: solução v157. PowerShell mantido na v374.
+
+CONTEXTO INICIAL
+Um registo antigo no histórico sem evento de fim não é prova de uma execução ativa.
+O serviço passa a exigir um evento ExecutionStarted novo, aceite durante a sessão atual do serviço, antes de apresentar o contexto inicial ao dispositivo de controlo.
+ExecutionCompleted e ExecutionAborted desativam a execução atual.
+A repetição de um início já aceite numa sessão anterior não reativa o registo antigo.
+O controlo de execução é independente da gravação de multimédia, pelo que também funciona com gravação desativada.
+Uma ligação de dispositivo que entra com uma execução realmente em curso continua a receber o contexto inicial e a lista de máquinas.
+Os contextos finais de uma execução já observada continuam a ser entregues ao respetivo dispositivo.
+A classificação também é recusada quando só existe um contexto histórico sem início válido na sessão atual.
+O histórico e as gravações são preservados. Não é necessário apagar ficheiros antigos.
+
+COMO VERIFICAR A LISTA NO CONTROLDEVICESIMULATOR
+1. Atualizar/recompilar o serviço e o ControlDeviceSimulator a partir desta versão.
+2. Reiniciar o serviço e ligar o ControlDeviceSimulator.
+3. Sem uma execução nova, o simulador deve aguardar uma execução ativa na CNC.
+4. Iniciar uma execução no Driver e consultar o registo do simulador.
+
+Exemplo:
+[Máquinas] Lista recebida: 2
+[Máquinas] Máquina 01 · MachineId: 11111111-1111-1111-1111-111111111111
+[Máquinas] Máquina 02 · MachineId: 22222222-2222-2222-2222-222222222222
+[Contexto] Contexto inicial recebido
+
+Estas linhas são produzidas apenas quando a mensagem contém a propriedade machines. Os contextos seguintes sem lista não produzem uma nova confirmação de lista recebida.
+Uma lista recebida vazia mostra contagem 0; uma lista com formato inválido é assinalada sem interromper a receção.
+Os nomes e os MachineIds apresentados são os recebidos do serviço, não uma lista local presumida.
+
+Após reiniciar o serviço, uma execução antiga não é retomada implicitamente apenas a partir do histórico. É necessário um novo início válido do Driver.

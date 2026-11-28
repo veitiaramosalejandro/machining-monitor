@@ -1,3 +1,15 @@
+# Machining Monitor v159
+
+Send machine directories in standalone machineList data frames. ControlDeviceSimulator logs one receipt line without directory contents. See LEIA-ME_v159.txt.
+
+# Machining Monitor v158
+
+Require a current-service Driver start before treating historical production contexts as active. ControlDeviceSimulator explicitly logs received machine directories. See LEIA-ME_v158.txt.
+
+# Machining Monitor v157
+
+Initial device-service execution contexts include the current authorized machine directory. See LEIA-ME_v157.txt.
+
 # Machining Monitor v155
 
 Git excludes only Visual Studio cache and generated build outputs; source, tests and documentation remain included. See LEIA-ME_v155.txt.

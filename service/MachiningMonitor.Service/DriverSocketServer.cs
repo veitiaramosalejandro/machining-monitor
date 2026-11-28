@@ -56,6 +56,19 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
         return sent;
     }
 
+    /// <summary>Resends the current authorized directory independently of execution contexts and events.</summary>
+    public int SendMachineList()
+    {
+        var sent = 0;
+        foreach (var connection in connections.Values)
+            if (connection.CurrentClient() is { DeviceRole: "Quality" } client && QueueMachineList(connection, client)) sent++;
+        return sent;
+    }
+
+    /// <summary>Queues a dedicated machineList data frame containing only authorized machine names and identities.</summary>
+    private bool QueueMachineList(Connection connection, ApiClient client) => connection.Queue(SocketMessage.Create("data", Guid.NewGuid(),
+        new { kind = "machineList", machines = client.MachineIds.Distinct().Order().Select(id => new { machineId = id, machineName = configurations.Read(id).MachineName }).ToArray() }));
+
     /// <summary>Requires a correlated response from an active, currently authorized device connection.</summary>
     public async Task<bool> ProbeAsync(Guid machine, string role, CancellationToken token)
     {
@@ -301,8 +314,11 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
                     {
                         var execution=context.ExecutionId is {} id?journal.Find(context.MachineId,id):null;
                         var alreadyObserved=lastContext is not null&&lastExecution==context.ExecutionId;
-                        var inProgress=execution is { DriverEndedAtUtc: null } && execution.State is not ("interrupted" or "ended_without_start");
+                        var inProgress=ingestion.IsExecutionActive(context) && execution is { DriverEndedAtUtc: null } && execution.State is not ("interrupted" or "ended_without_start");
                         if(alreadyObserved||inProgress){
+                            // The directory is its own data frame and precedes the initial
+                            // production context on this connection, including late arrivals.
+                            if (currentClient.DeviceRole == "Quality" && !alreadyObserved && !QueueMachineList(connection, currentClient)) return;
                             if (!connection.Queue(SocketMessage.Create("data", Guid.NewGuid(), new { kind = "context", context = AnalysisContextJson.Write(context) }))) return;
                             lastContext = context.ContextId;lastExecution=context.ExecutionId;
                         }
