@@ -20,6 +20,7 @@ public sealed class DeviceServiceLog
     /// </remarks>
     public string[] Receive(JsonElement data)
     {
+        if(data.TryGetProperty("kind",out var messageKind)&&messageKind.GetString()=="machineList")return MachineDirectory(data);
         if(data.TryGetProperty("kind",out var kind)&&kind.GetString()=="event"&&data.TryGetProperty("event",out var payload))
         {
             var item=payload.Deserialize<MachiningEvent>(MachiningContractJson.Options)!;
@@ -34,4 +35,20 @@ public sealed class DeviceServiceLog
             return contexts.Receive(AnalysisContextJson.Read(context)).Select(line=>"[Contexto] "+line).ToArray();
         return [];
     }
+
+    /// <summary>Displays the received directory explicitly without inferring delivery from a context or enabling classification.</summary>
+    private static string[] MachineDirectory(JsonElement data)
+    {
+        if (!data.TryGetProperty("machines", out var machines)) return ["[Máquinas] Lista recebida inválida."];
+        if (machines.ValueKind != JsonValueKind.Array) return ["[Máquinas] Lista recebida inválida."];
+        foreach (var machine in machines.EnumerateArray())
+        {
+            if (machine.ValueKind != JsonValueKind.Object ||
+                !machine.TryGetProperty("machineId", out var id) || id.ValueKind != JsonValueKind.String || !id.TryGetGuid(out var guid) || guid == Guid.Empty ||
+                !machine.TryGetProperty("machineName", out var name) || name.ValueKind != JsonValueKind.String)
+                return ["[Máquinas] Lista recebida inválida."];
+        }
+        return ["[Máquinas] Lista de máquinas recebida."];
+    }
+
 }

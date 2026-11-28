@@ -96,6 +96,12 @@ var store=app.Services.GetRequiredService<RecordingConfigurationStore>();var con
 var journalForHistory=app.Services.GetRequiredService<RecordingJournal>();
 var past=new MachiningContext{MachineId=machine,DriverSessionId=Guid.NewGuid(),ContextId=Guid.NewGuid(),Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow.AddHours(-1),ExecutionId="past-completed",MachineState=MachineState.Idle};
 journalForHistory.SaveContext(past);journalForHistory.Save(new ExecutionRecording{MachineId=machine,ExecutionId=past.ExecutionId,DriverSessionId=past.DriverSessionId,DriverStartedAtUtc=past.OccurredAtUtc,DriverEndedAtUtc=past.OccurredAtUtc.AddMinutes(1),State="completed"});
+// An old run with recording disabled has no capture for startup recovery to interrupt.
+var stale=AnalysisContextJson.Read(AnalysisContextJson.Write(past));stale.ContextId=Guid.NewGuid();stale.ExecutionId="old-run-without-end";stale.MachineState=MachineState.Running;stale.OccurredAtUtc=DateTimeOffset.UtcNow.AddMinutes(-5);
+journalForHistory.SaveContext(stale);journalForHistory.Save(new ExecutionRecording{MachineId=machine,ExecutionId=stale.ExecutionId,DriverSessionId=stale.DriverSessionId,DriverStartedAtUtc=stale.OccurredAtUtc,State="disabled"});
+var staleQualityGrant=admin.Clients().Single(c=>c.DeviceRole=="Quality");
+var staleClassification=new MachiningEvent{MachineId=machine,EventId=Guid.NewGuid(),DriverSessionId=Guid.NewGuid(),ExecutionId=stale.ExecutionId,Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow,Occurrence=EventOccurrence.QualityClassificationChanged,Value=JsonSerializer.SerializeToElement((int)QualityClassification.Excellent)};
+Check((await app.Services.GetRequiredService<IngestionService>().ReceiveAsync(staleClassification,staleQualityGrant,default)).Code==409,"Unfinished historical execution cannot receive a new classification before a fresh Driver start");
 var live=new ConcurrentQueue<JsonElement>();
 MachiningEvent[] DeviceEvents()=>live.Where(p=>p.TryGetProperty("kind",out var kind)&&kind.GetString()=="event"&&p.TryGetProperty("event",out _)).Select(p=>p.GetProperty("event").Deserialize<MachiningEvent>(MachiningContractJson.Options)!).ToArray();
 await using var driver=new PersistentDriverClient(new DriverClientOptions{Host="localhost",Port=socketPort,MachineId=machine,QueueDirectory=Path.Combine(root,"driver-queue"),ApiKeyProvider=_=>ValueTask.FromResult(driverKey),TrustedCaCertificatePath=ca,RevocationMode=X509RevocationMode.NoCheck});driver.Start();
@@ -120,6 +126,10 @@ var secondStart=new MachiningEvent{MachineId=secondMachine,EventId=Guid.NewGuid(
 var secondDriverGrant=admin.Clients().Single(c=>c.KeySha256==Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secondJson.GetProperty("driverKey").GetString()!))));
 var secondResult=await app.Services.GetRequiredService<IngestionService>().ReceiveAsync(secondStart,secondDriverGrant,default);Check(secondResult.Code==202,"Second machine starts independently");
 await Until(()=>app.Services.GetRequiredService<RecordingJournal>().LatestContext(secondMachine,DateTimeOffset.UtcNow) is not null,"Second machine context is committed");
+var restartedIngestion=new IngestionService(app.Services.GetRequiredService<LocalInbox>(),app.Services.GetRequiredService<RecordingJournal>());
+var replayedStart=await restartedIngestion.ReceiveAsync(secondStart,secondDriverGrant,default);
+Check(replayedStart.Receipt?.Duplicate==true&&!restartedIngestion.IsExecutionActive(secondContext),"Replaying a previously accepted start after service restart does not reactivate its execution");
+Check(app.Services.GetRequiredService<IngestionService>().IsExecutionActive(secondContext),"A genuinely accepted current Driver start remains active independently of recording enablement");
 var secondClassification=new MachiningEvent{MachineId=secondMachine,EventId=Guid.NewGuid(),DriverSessionId=Guid.NewGuid(),ExecutionId=secondContext.ExecutionId,Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow,Occurrence=EventOccurrence.QualityClassificationChanged,Value=JsonSerializer.SerializeToElement((int)QualityClassification.Excellent)};
 Check((await servicePeer.Call("event",secondClassification)).Type=="receipt","Single global connection submits classification for the second machine");
 secondClassification.MachineId=Guid.NewGuid();secondClassification.EventId=Guid.NewGuid();Check((await servicePeer.Call("event",secondClassification)).Type=="error","Global connection rejects unregistered machine identities");
@@ -133,18 +143,37 @@ Check(true,"Both devices answer service-originated probes before any execution")
 Check(!await server.ProbeAsync(Guid.NewGuid(),"Quality",probeDeadline.Token),"Disconnected device is not reported connected");
 var otherAdmin=new HttpClient{BaseAddress=http.BaseAddress};otherAdmin.DefaultRequestHeaders.Add("X-Api-Key",qualityKey);using(var denied=await otherAdmin.PostAsJsonAsync($"/api/recording/device-check/{machine}/Driver",new{}))Check(denied.StatusCode==HttpStatusCode.Forbidden,"Device key cannot probe or administer other devices");otherAdmin.Dispose();
 await Task.Delay(1500);Check(live.IsEmpty&&!device.CanClassify,"Device waits for execution start instead of receiving a completed historical context");
+Check(!servicePeer.Data.Any(p=>p.TryGetProperty("context",out var c)&&c.GetProperty("machineId").GetGuid()==machine),"Global device service does not receive an unfinished historical Running context before a fresh Driver start");
+var listsBefore=servicePeer.Data.Count(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="machineList");
+Check(server.SendMachineList()>=2,"Machine directory can be resent independently before any Driver execution starts for this machine");
+await Until(()=>servicePeer.Data.Count(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="machineList")>listsBefore,"Independent resend arrives as its own machineList data frame");
+Check(!device.CanClassify,"Receiving a standalone machine list does not establish a production context or enable classification");
 var source=Guid.NewGuid();var execution=Guid.NewGuid().ToString("N");var at=DateTimeOffset.UtcNow;
 var context=new MachiningContext{MachineId=machine,MachineName="Quality test CNC",DriverSessionId=source,ContextId=Guid.NewGuid(),ExecutionId=execution,Sequence=1,OccurredAtUtc=at,ProgramName="PART.NC",MachineState=MachineState.Running,MachineActivity=MachineActivity.Machining,Operator="Steel",QualityClassification=QualityClassification.Unclassified};
 var start=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=source,Sequence=1,OccurredAtUtc=at,ExecutionId=execution,ContextId=context.ContextId,ProgramName=context.ProgramName,Occurrence=EventOccurrence.ExecutionStarted,Value=AnalysisContextJson.Write(context)};
 using var delivery=new CancellationTokenSource(TimeSpan.FromSeconds(60));await driver.WaitForDeliveryAsync(driver.EnqueueEvent(start),delivery.Token);
 await Until(()=>device.CanClassify,"Device receives active context without starting its own CNC execution");
 await Until(()=>servicePeer.Data.Any(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="context"&&p.TryGetProperty("context",out var ctx)&&ctx.GetProperty("machineId").GetGuid()==machine),"Same global connection also receives the first machine context");
+var initialServiceContext=servicePeer.Data.First(p=>p.TryGetProperty("context",out var c)&&c.GetProperty("machineId").GetGuid()==machine);
+var initialFrames=servicePeer.Data.ToArray();var initialContextIndex=Array.FindIndex(initialFrames,p=>p.TryGetProperty("context",out var c)&&c.GetProperty("machineId").GetGuid()==machine);
+Check(initialContextIndex>0&&initialFrames[initialContextIndex-1].TryGetProperty("kind",out var precedingKind)&&precedingKind.GetString()=="machineList","Standalone machineList frame immediately precedes the initial production context");
+var initialMachineList=initialFrames[initialContextIndex-1];var machineDirectory=initialMachineList.GetProperty("machines");
+Check(!initialServiceContext.TryGetProperty("machines",out _),"Initial context no longer embeds the machine directory");
+Check(machineDirectory.GetArrayLength()==2&&machineDirectory.EnumerateArray().Any(m=>m.GetProperty("machineId").GetGuid()==machine&&m.GetProperty("machineName").GetString()=="Quality test CNC")&&machineDirectory.EnumerateArray().Any(m=>m.GetProperty("machineId").GetGuid()==secondMachine&&m.GetProperty("machineName").GetString()=="Second CNC"),"Directory contains current names and MachineIds for both configured machines");
+var directoryLog=new DeviceServiceLog();var directoryLines=directoryLog.Receive(initialMachineList);
+Check(directoryLines.SequenceEqual(new[]{"[Máquinas] Lista de máquinas recebida."}),"Simulator emits exactly one receipt line without machine names, identities or list contents");
+Check(new DeviceServiceLog().Receive(JsonSerializer.SerializeToElement(new{kind="machineList",machines=Array.Empty<object>()})).SequenceEqual(new[]{"[Máquinas] Lista de máquinas recebida."}),"Simulator distinguishes an explicitly received empty directory from no directory");
+Check(new DeviceServiceLog().Receive(JsonSerializer.SerializeToElement(new{kind="machineList",machines="invalid"})).SequenceEqual(new[]{"[Máquinas] Lista recebida inválida."}),"Malformed directories are diagnosed without crashing reception");
+Check(machineDirectory.EnumerateArray().All(m=>m.EnumerateObject().Count()==2),"Directory contains only machine identities and names");
+Check(live.Last(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="machineList").GetProperty("machines").GetArrayLength()==2,"Machine-bound device connections also receive their authorized standalone directory");
 await Until(()=>DeviceEvents().Count(e=>e.DriverSessionId==source)==3,"Service forwards start and both status events to the device");
 Check(DeviceEvents().Where(e=>e.DriverSessionId==source).Select(e=>e.Sequence).SequenceEqual(new long[]{1,2,3}),"Forwarded events preserve Driver identities and order");
 Environment.SetEnvironmentVariable("CONTROLDEVICESIMULATOR_QUEUE_HOME",Path.Combine(root,"late-device-queue"));
 using(var lateDevice=new ControlDeviceSession("tls://localhost:"+socketPort,machine,qualityKey)){
     var lateEvents=new ConcurrentQueue<JsonElement>();lateDevice.ServiceDataReceived+=lateEvents.Enqueue;
     lateDevice.Start();await Until(()=>lateDevice.CanClassify,"A device joining an already running execution receives its current context");
+    var lateFrames=lateEvents.ToArray();var lateContextIndex=Array.FindIndex(lateFrames,p=>p.TryGetProperty("context",out _));
+    Check(lateContextIndex>0&&lateFrames[lateContextIndex-1].GetProperty("kind").GetString()=="machineList"&&lateFrames[lateContextIndex-1].GetProperty("machines").GetArrayLength()==2,"Late connections receive a separate machineList before their initial context");
     Check(!lateEvents.Any(p=>p.TryGetProperty("event",out _)),"New connections receive current context without replaying historical Driver events");
 }
 var receipt=await device.ClassifyAsync(QualityClassification.Excellent,"Operator classified the cut");Check(receipt.MessageId!=Guid.Empty,"Classification accepted durably with device key");Check(device.LastDeliveredClassification==QualityClassification.Excellent,"Classification log uses the actual accepted classification, including its enum number/name");
@@ -152,6 +181,9 @@ var journal=app.Services.GetRequiredService<RecordingJournal>();
 await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow)?.QualityClassification==QualityClassification.Excellent,"Recording context updated from independent device session");
 await Until(()=>analyzed.Any(p=>p.GetProperty("data").GetProperty("qualityClassification").GetInt32()==(int)QualityClassification.Excellent),"Analyzer receives updated complete context");
 await Until(()=>live.Any(p=>p.TryGetProperty("data",out var mirrored)&&mirrored.GetProperty("qualityClassification").GetInt32()==(int)QualityClassification.Excellent),"Device receives the same analysis context envelope as Analyzer");
+await Until(()=>servicePeer.Data.Any(p=>p.TryGetProperty("context",out var c)&&c.GetProperty("machineId").GetGuid()==machine&&c.GetProperty("qualityClassification").GetInt32()==(int)QualityClassification.Excellent),"Global connection receives an ordinary production context update");
+Check(!directoryLog.Receive(servicePeer.Data.Last(p=>p.TryGetProperty("context",out var c)&&c.GetProperty("machineId").GetGuid()==machine)).Any(line=>line.StartsWith("[Máquinas]",StringComparison.Ordinal)),"Ordinary context updates do not falsely log another directory receipt");
+Check(!servicePeer.Data.Last(p=>p.TryGetProperty("context",out var c)&&c.GetProperty("machineId").GetGuid()==machine).TryGetProperty("machines",out _),"Ordinary context updates do not repeat the initial machine directory");
 var latest=journal.LatestContext(machine,DateTimeOffset.UtcNow)!;Check(latest.DriverSessionId==source&&latest.Operator=="Steel"&&latest.ProgramName=="PART.NC","Device classification preserves CNC session and machining fields");
 var ingestion=app.Services.GetRequiredService<IngestionService>();var qualityGrant=admin.Clients().Single(c=>c.DeviceRole=="Quality");var driverGrant=admin.Clients().Single(c=>c.KeySha256==Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(driverKey))));
 Check((await ingestion.ReceiveAsync(context,qualityGrant,default)).Code==403,"Device cannot submit full contexts");
@@ -161,9 +193,11 @@ Check((await ingestion.ReceiveAsync(qualityEvent,qualityGrant,default)).Receipt?
 var foreign=JsonSerializer.Deserialize<MachiningEvent>(JsonSerializer.Serialize(qualityEvent,SocketProtocol.Json),SocketProtocol.Json)!;foreign.EventId=Guid.NewGuid();foreign.MachineId=Guid.NewGuid();Check((await ingestion.ReceiveAsync(foreign,qualityGrant,default)).Code is 403 or 409,"Device cannot classify another machine");
 var end=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=source,Sequence=driver.AllocateSequence(source),OccurredAtUtc=DateTimeOffset.UtcNow,ExecutionId=execution,ContextId=context.ContextId,Occurrence=EventOccurrence.ExecutionCompleted};await driver.WaitForDeliveryAsync(driver.EnqueueEvent(end),delivery.Token);
 await Until(()=>journal.Find(machine,execution)?.DriverEndedAtUtc is not null,"CNC completion processed independently of device session");
+Check(!ingestion.IsExecutionActive(context),"Accepted Driver completion clears the current active execution");
 qualityEvent.EventId=Guid.NewGuid();qualityEvent.Sequence++;qualityEvent.OccurredAtUtc=DateTimeOffset.UtcNow;Check((await ingestion.ReceiveAsync(qualityEvent,qualityGrant,default)).Code==409,"Classification rejected after execution completion");
 // Forwarding is service-owned and independent of Analyzer enablement or context changes.
 config=store.Read(machine);config.AnalyzerRealtimeEnabled=false;store.Save(machine,config);
+secondConfig=store.Read(secondMachine);secondConfig.MachineName="Second CNC renamed";store.Save(secondMachine,secondConfig);
 var offlineSource=Guid.NewGuid();var offlineExecution=Guid.NewGuid().ToString("N");
 var offlineContext=AnalysisContextJson.Read(AnalysisContextJson.Write(context));offlineContext.DriverSessionId=offlineSource;offlineContext.ExecutionId=offlineExecution;offlineContext.ContextId=Guid.NewGuid();offlineContext.OccurredAtUtc=DateTimeOffset.UtcNow;
 var offlineStart=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=offlineSource,ExecutionId=offlineExecution,Sequence=1,OccurredAtUtc=offlineContext.OccurredAtUtc,Occurrence=EventOccurrence.ExecutionStarted,Value=AnalysisContextJson.Write(offlineContext)};
@@ -171,6 +205,9 @@ await driver.WaitForDeliveryAsync(driver.EnqueueEvent(offlineStart),delivery.Tok
 var unchanged=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=offlineSource,ExecutionId=offlineExecution,Sequence=driver.AllocateSequence(offlineSource),OccurredAtUtc=DateTimeOffset.UtcNow,Occurrence=EventOccurrence.FeedAdjusted,Value=JsonSerializer.SerializeToElement(100)};
 await driver.WaitForDeliveryAsync(driver.EnqueueEvent(unchanged),delivery.Token);
 await Until(()=>DeviceEvents().Any(e=>e.EventId==unchanged.EventId),"Service forwards events even without a context change or enabled Analyzer");
+await Until(()=>servicePeer.Data.Any(p=>p.TryGetProperty("context",out var c)&&c.GetProperty("machineId").GetGuid()==machine&&c.GetProperty("executionId").GetString()==offlineExecution),"New execution receives a new initial production context");
+var refreshedFrames=servicePeer.Data.ToArray();var refreshedContextIndex=Array.FindIndex(refreshedFrames,p=>p.TryGetProperty("context",out var c)&&c.GetProperty("machineId").GetGuid()==machine&&c.GetProperty("executionId").GetString()==offlineExecution);
+Check(refreshedContextIndex>0&&refreshedFrames[refreshedContextIndex-1].GetProperty("kind").GetString()=="machineList"&&refreshedFrames[refreshedContextIndex-1].GetProperty("machines").EnumerateArray().Any(m=>m.GetProperty("machineId").GetGuid()==secondMachine&&m.GetProperty("machineName").GetString()=="Second CNC renamed"),"Every execution refreshes the standalone directory from current configured machine names");
 Check((await ingestion.ReceiveAsync(unchanged,driverGrant,default)).Receipt?.Duplicate==true,"Driver retry uses the existing committed event");
 var otherMachine=Guid.NewGuid();var foreignDriverEvent=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=otherMachine,DriverSessionId=Guid.NewGuid(),ExecutionId="other-machine",Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow,Occurrence=EventOccurrence.AlarmRaised};
 Check((await ingestion.ReceiveAsync(foreignDriverEvent,new ApiClient{Name="other-driver",MachineIds=[otherMachine]},default)).Code==202,"Other-machine event is accepted independently");
@@ -182,10 +219,16 @@ Check(DeviceEvents().All(e=>e.MachineId==machine&&e.Occurrence!=EventOccurrence.
 Check(!analyzed.Any(p=>p.GetProperty("data").GetProperty("executionId").GetString()==offlineExecution),"Forwarding Driver events does not enable or depend on Analyzer analysis");
 config=store.Read(machine);config.ControlDeviceRealtimeEnabled=false;config.ControlDevicePlaybackEnabled=true;store.Save(machine,config);
 await Task.Delay(1500);
+// Re-enable delivery against a genuinely active execution, not the completed
+// offline execution above. A completed journal row must never establish a new context.
+var suppressedSource=Guid.NewGuid();var suppressedExecution=Guid.NewGuid().ToString("N");
+var suppressedContext=AnalysisContextJson.Read(AnalysisContextJson.Write(context));suppressedContext.DriverSessionId=suppressedSource;suppressedContext.ExecutionId=suppressedExecution;suppressedContext.ContextId=Guid.NewGuid();suppressedContext.Sequence=1;suppressedContext.OccurredAtUtc=DateTimeOffset.UtcNow;
+var suppressedStart=new MachiningEvent{MachineId=machine,EventId=Guid.NewGuid(),ContextId=suppressedContext.ContextId,DriverSessionId=suppressedSource,ExecutionId=suppressedExecution,Sequence=1,OccurredAtUtc=suppressedContext.OccurredAtUtc,Occurrence=EventOccurrence.ExecutionStarted,Value=AnalysisContextJson.Write(suppressedContext)};
+await driver.WaitForDeliveryAsync(driver.EnqueueEvent(suppressedStart),delivery.Token);
 var suppressed=JsonSerializer.Deserialize<MachiningEvent>(JsonSerializer.Serialize(unchanged,SocketProtocol.Json),SocketProtocol.Json)!;
-suppressed.EventId=Guid.NewGuid();suppressed.Sequence=driver.AllocateSequence(offlineSource);suppressed.OccurredAtUtc=DateTimeOffset.UtcNow;suppressed.Value=JsonSerializer.SerializeToElement(127);
+suppressed.DriverSessionId=suppressedSource;suppressed.ExecutionId=suppressedExecution;suppressed.ContextId=suppressedContext.ContextId;suppressed.EventId=Guid.NewGuid();suppressed.Sequence=driver.AllocateSequence(suppressedSource);suppressed.OccurredAtUtc=DateTimeOffset.UtcNow;suppressed.Value=JsonSerializer.SerializeToElement(127);
 await driver.WaitForDeliveryAsync(driver.EnqueueEvent(suppressed),delivery.Token);
-await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow,offlineExecution)?.FeedOverridePercent==127,"Service still processes Driver events while control-device live delivery is disabled");
+await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow,suppressedExecution)?.FeedOverridePercent==127,"Service still processes Driver events while control-device live delivery is disabled");
 await Task.Delay(1500);
 Check(!DeviceEvents().Any(e=>e.EventId==suppressed.EventId),"Disabled live delivery suppresses Driver events");
 Check(!live.Any(p=>p.TryGetProperty("context",out var c)&&c.TryGetProperty("feedOverridePercent",out var f)&&f.GetDouble()==127),"Disabled live delivery suppresses current contexts");

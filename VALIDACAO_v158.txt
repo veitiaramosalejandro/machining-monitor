@@ -1,0 +1,18 @@
+MachiningMonitor v158 — validação
+
+- Solução completa compilada sem avisos nem erros.
+- 99 verificações de integração aprovadas.
+- Contexto histórico Running com gravação desativada e sem evento de fim não é enviado a uma nova ligação antes de um início novo do Driver.
+- Classificação de um contexto apenas histórico é recusada.
+- Repetir um início antigo já aceite não reativa a execução após reiniciar o componente de ingestão.
+- Inícios realmente aceites continuam ativos com gravação desativada; dispositivos que entram tarde recebem contexto e lista normalmente.
+- O fim aceite pelo Driver desativa a execução atual.
+- Reativação de envio em tempo real validada com uma execução genuinamente ativa, sem reprodução dos eventos ignorados durante a desativação.
+- Registo da lista no simulador validado com a mensagem efetivamente recebida por TLS: contagem, nomes e MachineIds.
+- Lista vazia e lista inválida têm diagnóstico explícito; contextos sem lista não simulam uma nova receção.
+- Leitura de exportações reais pelo PowerShell e testes do exemplo Driver preservados.
+- Documentação C# aprovada para 900 declarações em 153 ficheiros.
+- PowerShell v374 sem alterações.
+
+Testes realizados com dados e certificados temporários locais, sem dispositivos de produção.
+O restauro usou NuGetAudit=false apenas como argumento de compilação, sem alterar as definições da solução.
