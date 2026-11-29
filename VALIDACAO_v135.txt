@@ -1,8 +1,0 @@
-Validação v135
-
-Compilação completa: zero erros e zero avisos.
-AnalysisFlow.Checks: 378 verificações passaram com HTTPS/TLS local real.
-Confirmados: espera superior a dois segundos pelos estados finais; atividade Idle isolada não encerra a sessão; perda e repetição da confirmação do contexto final; nenhum comando de terminar antes da confirmação desse contexto; duas perdas consecutivas da confirmação do comando de terminar; nenhum reenvio de dados durante essas tentativas de fecho; isolamento de execuções sobrepostas; conclusão e aborto com contexto final confirmado.
-Contratos numéricos, apresentação do Analyzer, filtros, notas, pausa/retoma e deduplicação também passaram nas verificações existentes.
-Linha em branco antes de cada sumário XML C# verificada.
-PowerShell inalterado nesta atualização; manter v365.

@@ -25,7 +25,6 @@ Cada máquina dispõe de uma chave exclusiva do Driver. Consultar a chave
 existente em **Chave do Driver**; gerar uma nova apenas para uma rotação deliberada.
 
 Configurar fontes, pasta de gravações e modo, ativar a máquina e guardar.
-Consultar [as regras das opções de falha](RECORDING.txt). A conta Windows da
 aplicação precisa de acesso a FFmpeg, fontes, pastas e certificados HTTPS.
 Manter a mesma conta e `data\keys` ao atualizar para preservar segredos protegidos.
 
@@ -36,7 +35,6 @@ início; aguardar **A gravar**. **Parar gravação** envia o fim; aguardar
 
 Os logs do serviço ficam em `logs` dentro da pasta persistente, com rotação e
 retenção limitadas. O log da captura pode ser consultado na página. Para limpar
-ficheiros antigos consultar [manutenção](MAINTENANCE.txt); nunca apagar bases
 SQLite, ficheiros WAL ou chaves para resolver um aviso.
 
 A integração do Driver deve conservar identidades e mensagens numa fila

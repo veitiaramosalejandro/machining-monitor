@@ -36,6 +36,20 @@ public sealed class DeviceServiceLog
         return [];
     }
 
+    /// <summary>Logs only the selected machine's business data while retaining global directory receipts.</summary>
+    public string[] Receive(JsonElement data, Guid selectedMachine)
+    {
+        if (data.TryGetProperty("kind", out var kind) && kind.GetString() == "machineList") return Receive(data);
+        if (selectedMachine == Guid.Empty) return [];
+        JsonElement business;
+        if (data.TryGetProperty("kind", out kind) && kind.GetString() == "event" && data.TryGetProperty("event", out business)) { }
+        else if (!(data.TryGetProperty("context", out business) ||
+                   (data.TryGetProperty("kind", out kind) && kind.GetString() == "context" && data.TryGetProperty("data", out business)))) return [];
+        if (business.ValueKind != JsonValueKind.Object || !business.TryGetProperty("machineId", out var machine) ||
+            machine.ValueKind != JsonValueKind.String || !machine.TryGetGuid(out var id) || id != selectedMachine) return [];
+        return Receive(data);
+    }
+
     /// <summary>Displays the received directory explicitly without inferring delivery from a context or enabling classification.</summary>
     private static string[] MachineDirectory(JsonElement data)
     {

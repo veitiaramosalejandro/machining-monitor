@@ -21,7 +21,7 @@ public sealed class DriverClientOptions
 
     /// <summary>
     /// Permanent machine GUID authorized by the supplied device key, reused across executions and
-    /// application restarts.
+    /// application restarts. Use Guid.Empty only with GlobalDeviceService explicitly enabled.
     /// </summary>
     public required Guid MachineId { get; init; }
 
@@ -36,6 +36,9 @@ public sealed class DriverClientOptions
     /// key in the outbox.
     /// </summary>
     public required Func<CancellationToken, ValueTask<string>> ApiKeyProvider { get; init; }
+
+    /// <summary>Opts in to a global device-service hello and multi-machine classification events; ordinary Drivers remain machine-bound.</summary>
+    public bool GlobalDeviceService { get; init; }
 
     /// <summary>Opts in to current machine-context snapshots on this connection.</summary>
     public bool ReceiveCurrentContext { get; init; }
@@ -97,7 +100,7 @@ public sealed class DriverClientOptions
     /// <summary>Rejects invalid configuration before acquiring the queue lease or starting network activity.</summary>
     internal void Validate()
     {
-        if (string.IsNullOrWhiteSpace(Host) || Host.Contains("://", StringComparison.Ordinal) || Port is < 1 or > 65535 || MachineId == Guid.Empty || string.IsNullOrWhiteSpace(QueueDirectory) || ApiKeyProvider is null)
+        if (string.IsNullOrWhiteSpace(Host) || Host.Contains("://", StringComparison.Ordinal) || Port is < 1 or > 65535 || (GlobalDeviceService ? MachineId != Guid.Empty : MachineId == Guid.Empty) || string.IsNullOrWhiteSpace(QueueDirectory) || ApiKeyProvider is null)
             throw new ArgumentException("Configure a host name, TCP port, machine GUID, queue directory, and credential provider.");
         if (RequestTimeout <= TimeSpan.Zero || RequestTimeout > TimeSpan.FromMinutes(5) || ConnectTimeout <= TimeSpan.Zero || ConnectTimeout > TimeSpan.FromMinutes(5) || KeepAliveInterval < TimeSpan.FromMilliseconds(100) || KeepAliveInterval > TimeSpan.FromSeconds(30) || MinimumRetryDelay <= TimeSpan.Zero || MaximumRetryDelay < MinimumRetryDelay || MaximumRetryDelay > TimeSpan.FromMinutes(10) || MaximumPendingMessages < 1 || MaximumPendingNotifications < 1 || !Enum.IsDefined(RevocationMode))
             throw new ArgumentException("Invalid timeout, retry, certificate revocation, or capacity settings.");

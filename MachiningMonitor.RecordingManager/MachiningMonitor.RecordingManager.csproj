@@ -10,7 +10,6 @@
     <None Remove="Legacy/**/*;Tools/**/*" />
     <Content Include="Tools/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Iniciar_GestorWeb.ps1;Iniciar_GestorWeb.bat" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../docs/RECORDING_MANAGER.txt" Link="LEIA-ME_RecordingManager.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="../contracts/MachiningMonitor.Contracts/MachiningMonitor.Contracts.csproj" />
     <ProjectReference Include="../MachiningMonitor.Core/MachiningMonitor.Core.csproj" />
   </ItemGroup>

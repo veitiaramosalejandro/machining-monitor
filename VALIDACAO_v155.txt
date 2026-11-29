@@ -1,7 +1,0 @@
-MachiningMonitor v155 - validation
-
-- Validated the project ignore rules in an isolated Git repository.
-- .vs cache files and nested bin/obj build outputs are ignored.
-- C# source, PowerShell modules, tests, documentation and release notes are not excluded by project rules.
-- Application code is unchanged from v154, which passed the full solution build with zero warnings/errors, 68 control-device integration checks, browser checks and documentation validation.
-- The complete source package includes the corrected .gitignore, renamed control-device source files and test project.

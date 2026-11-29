@@ -1,4 +1,4 @@
-﻿<!-- Builds the reusable TLS Driver client with a durable SQLite outbox and typed failures. -->
+<!-- Builds the reusable TLS Driver client with a durable SQLite outbox and typed failures. -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

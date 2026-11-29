@@ -1,7 +1,0 @@
-MachiningMonitor v148 — validação
-
-- Compilação completa sem erros nem avisos.
-- Testes de integração aprovados: encaminhamento pelo serviço, ordem e identidade dos eventos, eventos sem alteração de contexto e com Analyzer desativado.
-- Testadas tentativas duplicadas, isolamento por máquina e ausência de eco dos eventos de classificação.
-- Testados os rótulos [Evento]/[Contexto], valores enumeráveis e resumo do início de execução.
-- Mantidas as verificações de classificação, reprodução dos JSON e fecho da execução.

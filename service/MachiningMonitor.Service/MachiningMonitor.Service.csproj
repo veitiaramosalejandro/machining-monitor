@@ -9,17 +9,7 @@
     <None Remove="Tools/FFmpeg/**/*" />
     <Content Remove="Tools/FFmpeg/**/*" />
     <Content Include="Tools/FFmpeg/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../docs/MIGRATION.txt" Link="MIGRATION.txt" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../scripts/*" Link="scripts/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../docs/WINDOWS_SERVICE.txt" Link="WINDOWS_SERVICE.txt" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../docs/PUBLICATION.txt" Link="PUBLICATION.txt" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../docs/CONFIGURATION_TRANSFER.txt" Link="CONFIGURATION_TRANSFER.txt" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../docs/TCP_TLS_PROTOCOL.txt" Link="TCP_TLS_PROTOCOL.txt" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../LEIA-ME_v66.txt" Link="LEIA-ME_v66.txt" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../LEIA-ME_v67.txt" Link="LEIA-ME_v67.txt" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../LEIA-ME_v68.txt" Link="LEIA-ME_v68.txt" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../LEIA-ME_v69.txt" Link="LEIA-ME_v69.txt" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../LEIA-ME_v70.txt" Link="LEIA-ME_v70.txt" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../LEIA-ME_v76.txt" Link="LEIA-ME_v76.txt" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="../../contracts/MachiningMonitor.Contracts/MachiningMonitor.Contracts.csproj" />
     <ProjectReference Include="../../MachiningMonitor.Core/MachiningMonitor.Core.csproj" />
