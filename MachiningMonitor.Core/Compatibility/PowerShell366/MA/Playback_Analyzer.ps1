@@ -10,21 +10,58 @@ function Initialize-PlaybackAnalyzer {
 
 <#
 .SYNOPSIS
+Resolves machine identity exclusively from the recording's own files.
+#>
+function Get-PlaybackAnalysisMachine($State=$null){
+    $r=Get-ApplicationBroadcast
+    if(-not $r){return [guid]::Empty}
+    if(-not $State){$State=$r.PlaybackState}
+    $folder=if($State -and $State.Split){[string]$State.Split.Folder}else{''}
+    if($folder){
+        # Cache only the identity lookup; annotation/context edits invalidate it.
+        $contextFile=Join-Path $folder 'contexts.json';$metadataFile=Join-Path $folder 'metadata.json'
+        $stamp=$folder+'|'+($(if(Test-Path -LiteralPath $contextFile){(Get-Item -LiteralPath $contextFile).LastWriteTimeUtc.Ticks}else{0}))+'|'+($(if(Test-Path -LiteralPath $metadataFile){(Get-Item -LiteralPath $metadataFile).LastWriteTimeUtc.Ticks}else{0}))
+        if($r.AnalysisIdentityStamp -ne $stamp){
+            $identities=@()
+            foreach($entry in @(Read-RecordingContexts $folder)){
+                $value=[string]$entry.context.MachineId
+                if($value){$parsed=[guid]::Empty;if(-not [guid]::TryParse($value,[ref]$parsed)){throw 'O MachineId desta gravação é inválido.'};if($parsed -ne [guid]::Empty){$identities+=$parsed}}
+            }
+            if(Test-Path -LiteralPath $metadataFile){
+                $metadata=Get-Content -LiteralPath $metadataFile -Raw|ConvertFrom-Json
+                foreach($value in @([string]$metadata.MachineId,[string]$metadata.Context.MachineId)){
+                    if($value){$parsed=[guid]::Empty;if(-not [guid]::TryParse($value,[ref]$parsed)){throw 'O MachineId desta gravação é inválido.'};if($parsed -ne [guid]::Empty){$identities+=$parsed}}
+                }
+            }
+            $identities=@($identities|Select-Object -Unique)
+            if($identities.Count -gt 1){throw 'A gravação contém MachineIds diferentes. Não é possível encaminhar a análise com segurança.'}
+            $r.RecordingMachineId=if($identities.Count){$identities[0]}else{[guid]::Empty};$r.AnalysisIdentityStamp=$stamp
+        }
+        if($r.RecordingMachineId -and $r.RecordingMachineId -ne [guid]::Empty){return [guid]$r.RecordingMachineId}
+    }
+    if($folder){throw 'A gravação não contém um MachineId válido. Não é possível encaminhar a análise.'}
+    return [guid]::Empty
+}
+
+<#
+.SYNOPSIS
 Prepares playback analyzer for the v366 recording compatibility workflow.
 #>
-function Prepare-PlaybackAnalyzer {
+function Prepare-PlaybackAnalyzer($State=$null) {
     $r=Get-ApplicationBroadcast
-    if(-not $r -or -not $r.Config.AnalyzerEnabled -or -not $r.Config.Enabled){return}
+    if(-not $r -or $r.ManagementOnly -or -not $r.Config.AnalyzerEnabled -or -not $r.Config.Enabled){return}
     $c=$r.Config
-    if(-not $c.ServiceApiKey -or -not $c.MachineId){return}
+    $targetMachine=Get-PlaybackAnalysisMachine $State
+    if(-not $c.ServiceApiKey -or $targetMachine -eq [guid]::Empty){return}
     $endpoint='https://'+$c.AnalyzerHost+':'+$c.AnalyzerPort
-    $identity=$endpoint+'|'+$c.MachineId+'|'+$c.ServiceApiKey+'|'+$c.ServiceCertificateSha256
+    $identity=$endpoint+'|'+$targetMachine+'|'+$c.ServiceApiKey+'|'+$c.ServiceCertificateSha256
     if($r.AnalyzerIdentity -and $r.AnalyzerIdentity -ne $identity){Close-PlaybackAnalyzer}
     if(-not $r.AnalyzerClient){
         Initialize-PlaybackAnalyzer
-        $r.AnalyzerClient=New-Object MachiningMonitor.PlaybackAnalyzerClient($endpoint,$c.ServiceApiKey,$c.ServiceCertificateSha256,([guid]$c.MachineId))
+        $r.AnalyzerClient=New-Object MachiningMonitor.PlaybackAnalyzerClient($endpoint,$c.ServiceApiKey,$c.ServiceCertificateSha256,([guid]$targetMachine))
         $r.AnalyzerEndpoint=$endpoint;$r.AnalyzerIdentity=$identity
     }
+    $r.AnalyzerMachineId=$targetMachine
 }
 
 <#
@@ -115,12 +152,34 @@ Returns analyzer connection status for the v366 recording compatibility workflow
 function Get-AnalyzerConnectionStatus {
     $r=Get-ApplicationBroadcast
     if(-not $r){return 'Gestor não iniciado.'}
+    if($r.ManagementOnly){return 'A emissão e a análise iniciam-se automaticamente em cada janela de reprodução.'}
     if(-not $r.Config.AnalyzerEnabled){return 'Análise através do serviço desativada.'}
     if($r.AnalysisFault){return ('Análise pausada: '+$r.AnalysisFault)}
     if($r.AnalyzerClient -and $r.AnalyzerClient.Failure){return $r.AnalyzerClient.Failure}
-    if($r.AnalyzerClient -and $r.AnalyzerClient.HasAcknowledgement){return 'Pedidos confirmados pelo serviço e pelo Analyzer.'}
+    # A stop acknowledgment belongs to a completed session, not the next recording.
+    if($r.AnalyzerClient -and $r.AnalysisId -and $r.AnalysisId -ne [guid]::Empty -and $r.AnalyzerClient.HasStarted($r.AnalysisId) -and $r.AnalyzerClient.HasAcknowledgement){return 'Pedidos confirmados pelo serviço e pelo Analyzer.'}
     if($r.AnalyzerClient -and $r.AnalyzerClient.Ready){return 'Ligação HTTPS/TLS ao serviço e Analyzer preparada.'}
     return 'A preparar a ligação ao serviço e ao Analyzer.'
+}
+
+<#
+.SYNOPSIS
+Reports the active recording's analysis status on its playback controls.
+#>
+function Get-PlaybackAnalysisDisplayStatus($State){
+    $r=Get-ApplicationBroadcast
+    if(-not $r -or $r.PlaybackState -ne $State){return ''}
+    if(-not $r.Config.AnalyzerEnabled -or $r.AnalysisUnavailable -eq 'disabled'){return (Get-QualityText 'AI analysis disabled' 'Análise por IA desativada')}
+    # Authorization and transport errors must remain visible while the recording
+    # is open, including during a pause; the settings dialog is not accessible here.
+    if($r.AnalyzerClient -and $r.AnalyzerClient.Failure){return (Get-AnalyzerConnectionStatus)}
+    if($r.AnalysisFault){return (Get-AnalyzerConnectionStatus)}
+    if($r.AnalysisUnavailable -eq 'disconnected'){return (Get-QualityText 'No connection to AI analysis' 'Sem ligação à análise por IA')}
+    if($r.AnalyzerClient -and $r.AnalysisId -and $r.AnalysisId -ne [guid]::Empty -and $r.AnalyzerClient.HasStarted($r.AnalysisId)){
+        if($State.Paused){return (Get-QualityText 'AI analysis paused' 'Análise por IA em pausa')}
+        return (Get-QualityText 'AI analysis in progress' 'Análise de IA em curso')
+    }
+    return (Get-QualityText 'Preparing AI analysis...' 'A preparar análise por IA...')
 }
 
 <#
@@ -133,7 +192,8 @@ function Stop-AnalyzerPlayback {
     if(-not $r.AnalysisId -or $r.AnalysisId -eq [guid]::Empty){$r.AnalysisHolding=$false;$r.AnalysisArmed=$false;return}
     $r.LastStoppedId=$r.AnalysisId
     if($r.Session){$r.Session.Capture.SetProcess(0)}
-    try{if($r.AnalyzerClient){$r.AnalyzerClient.StopAnalysis([guid]$r.Config.MachineId,$r.AnalysisId)}}
+    $stopMachine=if($r.AnalysisMachineId){$r.AnalysisMachineId}elseif($r.AnalyzerMachineId){$r.AnalyzerMachineId}else{[guid]::Empty}
+    try{if($r.AnalyzerClient){$r.AnalyzerClient.StopAnalysis([guid]$stopMachine,$r.AnalysisId)}}
     finally{$r.AnalysisId=[guid]::Empty;$r.AnalysisWasPaused=$false;$r.AnalysisHolding=$false;$r.AnalysisResumeWithoutHold=$false;if($r.Session -and $r.Session.Token){$r.RevokeAudio=$true;$r.RevokeAfterStop=$r.LastStoppedId;$r.RevokeDeadline=[datetime]::UtcNow.AddSeconds(1)}}
 }
 
@@ -168,7 +228,8 @@ function Update-AnalyzerPlayback($State){
     # needed when the recording was opened while analysis was disabled: on
     # resume there must already be a client probing the Analyzer so the status
     # can change without reopening the recording.
-    Prepare-PlaybackAnalyzer
+    Prepare-PlaybackAnalyzer $State
+    if($r.AnalysisId -and $r.AnalysisId -ne [guid]::Empty -and -not $r.AnalysisMachineId){$r.AnalysisMachineId=if($r.AnalyzerMachineId){$r.AnalyzerMachineId}else{Get-PlaybackAnalysisMachine $State}}
     # The service can change from disabled (409) to enabled-but-unreachable
     # (503), or the reverse, while the recording remains open. Keep the user
     # message aligned with the latest probe instead of retaining the first
@@ -229,12 +290,13 @@ function Update-AnalyzerPlayback($State){
     if($r.AnalyzerEndpoint -and $r.AnalyzerEndpoint -ne $endpoint){Close-PlaybackAnalyzer;return}
     if($resumingExisting){$r.AnalysisContexts=@(Read-RecordingContexts $State.Split.Folder)}
     if(-not $r.AnalysisId -or $r.AnalysisId -eq [guid]::Empty){
-        if(-not $c.ServiceApiKey -or [guid]$c.MachineId -eq [guid]::Empty){throw 'Configure a chave de acesso e o GUID da máquina no serviço.'}
+        if(-not $c.ServiceApiKey -or [guid]$r.AnalyzerMachineId -eq [guid]::Empty){throw 'Verifique a chave de acesso ao serviço e o MachineId presente na gravação.'}
         $r.AnalysisFault=''
         # Audio and analysis start asynchronously; playback never waits for an ACK.
         New-PlaybackAudioToken $r.Session
         $r.Session.Capture.SetProcess($r.Player.Id)
-        $r.AnalysisId=[guid]::NewGuid();$r.AnalysisSequence=0L;$r.AnalysisPosition=$position;$r.AnalysisEvents=@{};$r.AnalysisLastSent=[datetime]::MinValue
+        $r.AnalysisAudioUrl='rtsp://'+$c.Address+':'+$c.Port+'/audio'
+        $r.AnalysisMachineId=$r.AnalyzerMachineId;$r.AnalysisId=[guid]::NewGuid();$r.AnalysisSequence=0L;$r.AnalysisPosition=$position;$r.AnalysisEvents=@{};$r.AnalysisLastSent=[datetime]::MinValue
         $r.AnalysisContexts=@(Read-RecordingContexts $State.Split.Folder)
         $r.AnalysisExecution=(Split-Path $State.Split.Folder -Leaf)
     }
@@ -247,7 +309,7 @@ function Update-AnalyzerPlayback($State){
     # The v137 service consumes the full projected context; bound the legacy event list after long delays.
     if($events.Count -gt 1000){$events=@($events | Select-Object -Last 1000)}
     $context=Get-ProjectedRecordingContextAt $r.AnalysisContexts $State.Items $position
-    $packet=[ordered]@{machineId=$c.MachineId;sessionId=$r.AnalysisId.ToString();executionId=$r.AnalysisExecution;token=$r.Session.Token;username=$r.Session.TokenUser;expiresAtUtc=$r.Session.TokenExpires.ToString('o');sequence=($r.AnalysisSequence+1);sentAtUtc=[datetime]::UtcNow.ToString('o');positionSeconds=$position;context=$context.context;events=@($events);paused=[bool]$keepPaused}
+    $packet=[ordered]@{audioUrl=$r.AnalysisAudioUrl;machineId=$r.AnalysisMachineId;sessionId=$r.AnalysisId.ToString();executionId=$r.AnalysisExecution;token=$r.Session.Token;username=$r.Session.TokenUser;expiresAtUtc=$r.Session.TokenExpires.ToString('o');sequence=($r.AnalysisSequence+1);sentAtUtc=[datetime]::UtcNow.ToString('o');positionSeconds=$position;context=$context.context;events=@($events);paused=[bool]$keepPaused}
     $admitted=$r.AnalyzerClient.SendPacket($r.AnalysisId,($packet|ConvertTo-Json -Depth 40 -Compress))
     if($admitted -eq $false){return}
     $r.AnalysisFault=''

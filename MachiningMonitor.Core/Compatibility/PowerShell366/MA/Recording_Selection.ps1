@@ -295,6 +295,12 @@ function New-RecordingSelectionForm {
             [void][Windows.Forms.MessageBox]::Show($d,(Get-SelectionText 'Recording folder no longer exists. Refresh the list.' 'A pasta da gravação já não existe. Atualize a lista.'),$d.Text)
             return
         }
+        if((Get-Command Get-ApplicationBroadcast -ErrorAction SilentlyContinue) -and (Get-ApplicationBroadcast).ManagementOnly){
+            # A child process isolates process-loopback audio and analysis globals;
+            # the browser's modal loop remains open and accepts another recording.
+            try{Start-IndependentRecording $path $d}catch{[void][Windows.Forms.MessageBox]::Show($d,$_.Exception.Message,$d.Text)}
+            return
+        }
         $d.Tag.SelectedPath=$path; $d.DialogResult='OK'
     })
     $list.Add_DoubleClick({param($sender,$eventArgs) if ($sender.SelectedItems.Count -eq 1) { $sender.FindForm().Tag.Open.PerformClick() } })

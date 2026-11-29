@@ -1,6 +1,7 @@
 ﻿#Requires -Version 5.1
 # One runtime per manager process, shared with child playback script scopes.
 . (Join-Path $PSScriptRoot 'Playback_Analyzer.ps1')
+. (Join-Path $PSScriptRoot 'Playback_Sessions.ps1')
 
 <#
 .SYNOPSIS
@@ -21,7 +22,7 @@ function Get-BroadcastText([string]$English,[string]$Portuguese){
 Creates broadcast configuration for the v366 recording compatibility workflow.
 #>
 function New-BroadcastConfiguration {
-    return [pscustomobject][ordered]@{Version=5;MachineId='';ServiceApiKey='';ServiceApiKeyProtected='';ServiceCertificateSha256='';Enabled=$false;Address='127.0.0.1';Port=8555;Channels=2;Bitrate=192;AuthEnabled=$true;Username='audio';PasswordHash='';Password='';AnalyzerEnabled=$false;AnalyzerHost='127.0.0.1';AnalyzerPort=5001}
+    return [pscustomobject][ordered]@{Version=6;ServiceApiKey='';ServiceApiKeyProtected='';ServiceCertificateSha256='';Enabled=$false;Address='127.0.0.1';Port=8555;Channels=2;Bitrate=192;AuthEnabled=$true;Username='audio';PasswordHash='';Password='';AnalyzerEnabled=$false;AnalyzerHost='127.0.0.1';AnalyzerPort=5001}
 }
 
 <#
@@ -36,7 +37,7 @@ function Read-BroadcastConfiguration([string]$Path){
         foreach($entry in @(@('AnalyserEnabled','AnalyzerEnabled'),@('AnalyserHost','AnalyzerHost'),@('AnalyserPort','AnalyzerPort'))){
             if(-not $saved.PSObject.Properties[$entry[1]] -and $saved.PSObject.Properties[$entry[0]]){$saved|Add-Member NoteProperty $entry[1] $saved.($entry[0])}
         }
-        foreach($name in @('Enabled','Address','Port','Channels','Bitrate','AuthEnabled','Username','PasswordHash','Password','AnalyzerEnabled','AnalyzerHost','AnalyzerPort','MachineId','ServiceApiKeyProtected','ServiceCertificateSha256')){
+        foreach($name in @('Enabled','Address','Port','Channels','Bitrate','AuthEnabled','Username','PasswordHash','Password','AnalyzerEnabled','AnalyzerHost','AnalyzerPort','ServiceApiKeyProtected','ServiceCertificateSha256')){
             if($null -ne $saved.PSObject.Properties[$name]){$config.$name=$saved.$name}
         }
         if($config.Enabled -isnot [bool] -or $config.AuthEnabled -isnot [bool]){throw 'Configuração de emissão inválida: as opções devem ser true/false.'}
@@ -50,11 +51,7 @@ function Read-BroadcastConfiguration([string]$Path){
         Add-Type -AssemblyName System.Security
         $config.ServiceApiKey=[Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($config.ServiceApiKeyProtected),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser))
     }
-    # Remove the legacy plaintext secret immediately, retaining the existing reader hash.
-    if(Test-Path -LiteralPath $Path){
-        $clean=$config|Select-Object * -ExcludeProperty Password,ServiceApiKey
-        [IO.File]::WriteAllText($Path,($clean|ConvertTo-Json -Depth 8),(New-Object Text.UTF8Encoding($true)))
-    }
+    # Reads are side-effect-free; migration and saves own the common write lock.
     $config.Password=''
     return $config
 }
@@ -165,7 +162,7 @@ Updates application broadcast for the v366 recording compatibility workflow.
 #>
 function Update-ApplicationBroadcast {
     $runtime=Get-ApplicationBroadcast
-    if(-not $runtime -or $runtime.Updating){return}
+    if(-not $runtime -or $runtime.ManagementOnly -or $runtime.Updating){return}
     $runtime.Updating=$true
     try{
         Prepare-PlaybackAnalyzer
@@ -204,17 +201,25 @@ function Update-ApplicationBroadcast {
 .SYNOPSIS
 Starts application broadcast for the v366 recording compatibility workflow.
 #>
-function Start-ApplicationBroadcast([string]$ConfigurationPath){
+function Start-ApplicationBroadcast([string]$ConfigurationPath,[switch]$ManagementOnly){
     if(Get-ApplicationBroadcast){return}
     Add-Type -AssemblyName System.Windows.Forms
-    if(-not $ConfigurationPath){$ConfigurationPath=Join-Path $PSScriptRoot 'playback_broadcast.json'}
-    $runtime=@{ConfigPath=$ConfigurationPath;Config=(New-BroadcastConfiguration);Engine=$null;Session=$null;Player=$null;PlaybackState=$null;Timer=$null;Button=$null;LastError=$null;Updating=$false}
+    $ConfigurationPath=Initialize-PlaybackCommonConfiguration $ConfigurationPath
+    # The browser owns no audio server; playback takes a snapshot of common settings.
+    $runtime=@{ManagementOnly=[bool]$ManagementOnly;ConfigPath=$ConfigurationPath;Config=(New-BroadcastConfiguration);Engine=$null;Session=$null;Player=$null;PlaybackState=$null;Timer=$null;Button=$null;LastError=$null;Updating=$false}
     $global:MachiningMonitorPlaybackBroadcast=$runtime
     try{
         $runtime.Config=Read-BroadcastConfiguration $ConfigurationPath
-        if($runtime.Config.Enabled){$runtime.Session=New-ApplicationTransmission $runtime.Config}
-    }catch{$runtime.LastError=$_.Exception.Message}
+        if($runtime.Config.Enabled -and -not $ManagementOnly){
+            # Shared preferences are persistent; the effective port belongs to this
+            # playback session and is advertised to the Service automatically.
+            $reservation=Reserve-PlaybackAudioPort $runtime.Config
+            try{$runtime.Config.Port=$reservation.Port;$runtime.PortLease=$reservation.Lease}finally{$reservation.Listener.Stop()}
+            $runtime.Session=New-ApplicationTransmission $runtime.Config
+        }
+    }catch{if($runtime.PortLease){$runtime.PortLease.Dispose();$runtime.PortLease=$null};$runtime.LastError=$_.Exception.Message}
     Prepare-PlaybackAnalyzer
+    if($ManagementOnly){return}
     $runtime.Timer=New-Object Windows.Forms.Timer;$runtime.Timer.Interval=100
     $runtime.Timer.Add_Tick({Update-ApplicationBroadcast});$runtime.Timer.Start()
 }
@@ -227,7 +232,7 @@ function Stop-ApplicationBroadcast {
     $runtime=Get-ApplicationBroadcast
     if(-not $runtime){return}
     try{if($runtime.Timer){$runtime.Timer.Stop();$runtime.Timer.Dispose()};Close-PlaybackAnalyzer;Stop-ApplicationTransmission}
-    finally{$global:MachiningMonitorPlaybackBroadcast=$null}
+    finally{if($runtime.PortLease){$runtime.PortLease.Dispose()};$global:MachiningMonitorPlaybackBroadcast=$null}
 }
 
 <#
@@ -235,8 +240,18 @@ function Stop-ApplicationBroadcast {
 Persists application broadcast for the v366 recording compatibility workflow.
 #>
 function Save-ApplicationBroadcast($Config){
+    $catalog=Enter-PlaybackSettingsLock (Get-ApplicationBroadcast).ConfigPath
+    try{Save-ApplicationBroadcastCore $Config}finally{$catalog.Dispose()}
+}
+
+<#
+.SYNOPSIS
+Validates and atomically saves common preferences while the write lock is held.
+#>
+function Save-ApplicationBroadcastCore($Config){
     $runtime=Get-ApplicationBroadcast
     Initialize-PlaybackBroadcast
+    if(-not $runtime.ManagementOnly -or -not $runtime.SettingsEditLease){throw 'Abra a configuração comum na lista de gravações antes de guardar.'}
     if($Config.Enabled -isnot [bool] -or $Config.AuthEnabled -isnot [bool]){throw 'Opções de emissão inválidas.'}
     $parsed=$null
     if(-not [Net.IPAddress]::TryParse($Config.Address,[ref]$parsed) -or $parsed.AddressFamily -ne 'InterNetwork' -or $Config.Address -eq '0.0.0.0'){throw 'Selecione um endereço IPv4 válido.'}
@@ -245,7 +260,7 @@ function Save-ApplicationBroadcast($Config){
     if($Config.AnalyzerEnabled -isnot [bool]){throw 'Opção de ligação ao analisador inválida.'}
     if($Config.AnalyzerEnabled){
         if([string]::IsNullOrWhiteSpace($Config.AnalyzerHost) -or $Config.AnalyzerPort -lt 1 -or $Config.AnalyzerPort -gt 65535){throw 'Defina o computador e a porta HTTPS do serviço MachiningMonitor.'}
-        if(-not $Config.ServiceApiKey -or -not $Config.MachineId -or [guid]$Config.MachineId -eq [guid]::Empty){throw 'Configure a chave de acesso e o GUID da máquina no serviço.'}
+        if(-not $Config.ServiceApiKey){throw 'Configure a chave de acesso ao serviço.'}
         if($Config.Address -eq '127.0.0.1' -and $Config.AnalyzerHost -notin @('127.0.0.1','localhost')){throw 'Para um analisador noutro PC, escolha o IP de rede da emissão em vez de 127.0.0.1.'}
     }
     $access=[pscustomobject]@{Enabled=$Config.AuthEnabled;Username=$Config.Username;PasswordHash=$Config.PasswordHash}
@@ -253,7 +268,7 @@ function Save-ApplicationBroadcast($Config){
     $previous=$runtime.Config;$wasRunning=$null -ne $runtime.Session
     $audioFields=@('Enabled','Address','Port','Channels','Bitrate','AnalyzerEnabled','AuthEnabled','Username','PasswordHash')
     $changed=($Config|Select-Object $audioFields|ConvertTo-Json -Compress) -ne ($previous|Select-Object $audioFields|ConvertTo-Json -Compress)
-    $replace=$Config.Enabled -and ($changed -or -not $wasRunning)
+    $replace=-not $runtime.ManagementOnly -and $Config.Enabled -and ($changed -or -not $wasRunning)
     $temp=$runtime.ConfigPath+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
     try{
         if($replace){
@@ -337,7 +352,7 @@ function Save-BroadcastDialogSettings($Ui,[switch]$AccessOnly){
         $next.Enabled=$Ui.Enabled.Checked;$next.Address=$Ui.Network.SelectedItem.Address;$next.Port=[int]$Ui.Port.Value
         $next.Channels=[int]$Ui.Channels.SelectedItem.Value;$next.Bitrate=[int]$Ui.Bitrate.SelectedItem
         $next.AnalyzerEnabled=$Ui.AnalyzerEnabled.Checked;$next.AnalyzerHost=$Ui.AnalyzerHost.Text.Trim();$next.AnalyzerPort=[int]$Ui.AnalyzerPort.Value
-        $next.ServiceCertificateSha256=$Ui.ServicePin.Text.Trim();$next.MachineId=$Ui.MachineId.Text.Trim();$next.ServiceApiKey=$runtime.Config.ServiceApiKey
+        $next.ServiceCertificateSha256=$Ui.ServicePin.Text.Trim();$next.ServiceApiKey=$runtime.Config.ServiceApiKey
         if($Ui.ServiceKey.Text){$next.ServiceApiKey=$Ui.ServiceKey.Text}
     }
     $next.AuthEnabled=$Ui.Auth.Checked;$next.Username=$Ui.User.Text;$next.PasswordHash=$hash
@@ -380,12 +395,12 @@ function Show-ApplicationBroadcastDialog($Owner){
     $auth=New-Object Windows.Forms.CheckBox;$auth.Text=Get-BroadcastText 'Require username and password' 'Exigir utilizador e palavra-passe';$auth.SetBounds(12,184,696,26);$auth.Checked=$config.AuthEnabled
     $user=New-Object Windows.Forms.TextBox;$user.Text=$config.Username;$user.SetBounds(132,223,198,26)
     $password=New-Object Windows.Forms.TextBox;$password.UseSystemPasswordChar=$true;$password.SetBounds(482,223,218,26)
-    foreach($row in @(@('Network / broadcast IP address','Rede / endereço IP de transmissão',12,46,696),@('RTSP port','Porta RTSP',12,120,150),@('Channels','Canais',182,120,180),@('AAC quality','Qualidade AAC',392,120,180),@('Username','Utilizador',12,226,115),@('Password','Palavra-passe',352,226,120))){
+    foreach($row in @(@('Network / broadcast IP address','Rede / endereço IP de transmissão',12,46,696),@('Starting RTSP port','Porta RTSP inicial',12,120,160),@('Channels','Canais',182,120,180),@('AAC quality','Qualidade AAC',392,120,180),@('Username','Utilizador',12,226,115),@('Password','Palavra-passe',352,226,120))){
         $label=New-Object Windows.Forms.Label;$label.Text=Get-BroadcastText $row[0] $row[1];$label.SetBounds($row[2],$row[3],$row[4],24);$dialog.Controls.Add($label)
     }
     $hint=New-Object Windows.Forms.Label;$hint.SetBounds(12,268,510,26);$hint.Text=Get-BroadcastText 'Blank: keeps the saved password.' 'Em branco: mantém a palavra-passe guardada.'
     $saveAccess=New-Object Windows.Forms.Button;$saveAccess.Text=Get-BroadcastText 'Save access' 'Guardar acesso';$saveAccess.SetBounds(588,260,200,32)
-    $urlLabel=New-Object Windows.Forms.Label;$urlLabel.Text=Get-BroadcastText 'RTSP URL to access the audio broadcast' 'URL RTSP para acesso à transmissão de áudio';$urlLabel.SetBounds(12,308,688,24)
+    $urlLabel=New-Object Windows.Forms.Label;$urlLabel.Text=Get-BroadcastText 'Base RTSP URL (each playback automatically uses a free port)' 'URL RTSP base (cada reprodução utiliza automaticamente uma porta livre)';$urlLabel.SetBounds(12,308,688,24)
     $url=New-Object Windows.Forms.TextBox;$url.ReadOnly=$true;$url.SetBounds(12,336,560,28)
     $copy=New-Object Windows.Forms.Button;$copy.Text=Get-BroadcastText 'Copy address' 'Copiar endereço';$copy.SetBounds(588,334,200,32)
     $analyzerEnabled=New-Object Windows.Forms.CheckBox;$analyzerEnabled.Text=Get-BroadcastText 'Analyze through MachiningMonitor service' 'Analisar através do serviço MachiningMonitor';$analyzerEnabled.SetBounds(12,385,776,28);$analyzerEnabled.Checked=$config.AnalyzerEnabled
@@ -394,7 +409,7 @@ function Show-ApplicationBroadcastDialog($Owner){
     $portLabel=New-Object Windows.Forms.Label;$portLabel.Text=Get-BroadcastText 'HTTPS port' 'Porta HTTPS';$portLabel.SetBounds(525,426,105,25)
     $analyzerPort=New-Object Windows.Forms.NumericUpDown;$analyzerPort.Minimum=1;$analyzerPort.Maximum=65535;$analyzerPort.Value=$config.AnalyzerPort;$analyzerPort.SetBounds(638,423,150,28)
     $credentialHint=New-Object Windows.Forms.Label;$credentialHint.SetBounds(12,466,776,44)
-    $credentialHint.Text=Get-BroadcastText 'Configure this URL and the broadcast credentials on the service. Analysis also uses temporary access.' 'Configure este URL e as credenciais da emissão no serviço. A análise utiliza também acesso temporário.'
+    $credentialHint.Text=Get-BroadcastText 'Each playback sends its actual URL and temporary access automatically. Changes apply to newly opened playback windows.' 'Cada reprodução envia automaticamente o URL efetivo e acesso temporário. As alterações aplicam-se às novas reproduções.'
     $credentialHint.Width=560
     $testConnection=New-Object Windows.Forms.Button;$testConnection.Text='Testar ligação';$testConnection.SetBounds(588,466,200,32)
     $connectionStatus=New-Object Windows.Forms.Label;$connectionStatus.SetBounds(12,516,776,64);$connectionStatus.Text=Get-AnalyzerConnectionStatus
@@ -402,14 +417,12 @@ function Show-ApplicationBroadcastDialog($Owner){
     $diagnosticPath.Visible=-not [string]::IsNullOrEmpty($diagnosticPath.Text)
     $save=New-Object Windows.Forms.Button;$save.Text=Get-BroadcastText 'Save' 'Guardar';$save.SetBounds(566,748,105,30)
     $close=New-Object Windows.Forms.Button;$close.Text=Get-BroadcastText 'Cancel' 'Cancelar';$close.SetBounds(683,748,105,30);$close.DialogResult='Cancel'
-    $machineLabel=New-Object Windows.Forms.Label;$machineLabel.Text='MachineId (GUID no serviço)';$machineLabel.SetBounds(12,622,360,24);$dialog.Controls.Add($machineLabel)
-    $machineId=New-Object Windows.Forms.TextBox;$machineId.SetBounds(12,650,370,26);$machineId.Text=$config.MachineId;$dialog.Controls.Add($machineId)
-    $keyLabel=New-Object Windows.Forms.Label;$keyLabel.Text='Chave de acesso ao serviço (em branco: manter)';$keyLabel.SetBounds(402,622,386,24);$dialog.Controls.Add($keyLabel)
-    $serviceKey=New-Object Windows.Forms.TextBox;$serviceKey.UseSystemPasswordChar=$true;$serviceKey.SetBounds(402,650,386,26);$dialog.Controls.Add($serviceKey)
+    $keyLabel=New-Object Windows.Forms.Label;$keyLabel.Text='Chave global do serviço (em branco: manter)';$keyLabel.SetBounds(12,622,776,24);$dialog.Controls.Add($keyLabel)
+    $serviceKey=New-Object Windows.Forms.TextBox;$serviceKey.UseSystemPasswordChar=$true;$serviceKey.SetBounds(12,650,776,26);$dialog.Controls.Add($serviceKey)
     $pinLabel=New-Object Windows.Forms.Label;$pinLabel.Text='SHA-256 do certificado HTTPS do serviço (opcional)';$pinLabel.SetBounds(12,686,776,24);$dialog.Controls.Add($pinLabel)
     $servicePin=New-Object Windows.Forms.TextBox;$servicePin.SetBounds(12,711,776,26);$servicePin.Text=$config.ServiceCertificateSha256;$dialog.Controls.Add($servicePin)
     $dialog.Controls.AddRange(@($enabled,$network,$refresh,$port,$channels,$bitrate,$unit,$auth,$user,$password,$hint,$saveAccess,$urlLabel,$url,$copy,$analyzerEnabled,$hostLabel,$analyzerHost,$portLabel,$analyzerPort,$credentialHint,$testConnection,$connectionStatus,$diagnosticPath,$save,$close));$dialog.CancelButton=$close;$dialog.AcceptButton=$save
-    $ui=@{ServicePin=$servicePin;MachineId=$machineId;ServiceKey=$serviceKey;Dialog=$dialog;Enabled=$enabled;Network=$network;Port=$port;Channels=$channels;Bitrate=$bitrate;Auth=$auth;User=$user;Password=$password;Url=$url;Refresh=$refresh;SaveAccess=$saveAccess;Copy=$copy;AnalyzerEnabled=$analyzerEnabled;AnalyzerHost=$analyzerHost;AnalyzerPort=$analyzerPort;ConnectionStatus=$connectionStatus;TestConnection=$testConnection}
+    $ui=@{ServicePin=$servicePin;ServiceKey=$serviceKey;Dialog=$dialog;Enabled=$enabled;Network=$network;Port=$port;Channels=$channels;Bitrate=$bitrate;Auth=$auth;User=$user;Password=$password;Url=$url;Refresh=$refresh;SaveAccess=$saveAccess;Copy=$copy;AnalyzerEnabled=$analyzerEnabled;AnalyzerHost=$analyzerHost;AnalyzerPort=$analyzerPort;ConnectionStatus=$connectionStatus;TestConnection=$testConnection}
     $testConnection.Tag=$ui
     foreach($control in @($analyzerHost,$analyzerPort)){$control.Tag=$ui}
     $analyzerHost.Add_TextChanged({param($sender,$args) $sender.Tag.ConnectionStatus.Text='Endereço alterado. Teste a ligação e guarde a configuração.';$sender.Tag.ConnectionStatus.ForeColor=[Drawing.SystemColors]::ControlText})
@@ -453,7 +466,7 @@ function Add-ApplicationBroadcastControls($Form){
     $Form.MinimumSize=New-Object Drawing.Size(([Math]::Max(1040,$Form.MinimumSize.Width)),$Form.MinimumSize.Height)
     $button=New-Object Windows.Forms.Button;Register-ButtonActionTooltip $button
     $button.Text=Get-BroadcastText 'Configure audio broadcast' 'Configurar emissão de áudio';$button.SetBounds(12,584,228,28);$button.Anchor='Bottom,Left'
-    $button.Add_Click({param($sender,$args) Show-ApplicationBroadcastDialog $sender.FindForm()})
+    $button.Add_Click({param($sender,$args) try{if((Get-ApplicationBroadcast).ManagementOnly){Show-PlaybackCommonSettings $sender.FindForm()}else{Show-ApplicationBroadcastDialog $sender.FindForm()}}catch{[void][Windows.Forms.MessageBox]::Show($sender.FindForm(),$_.Exception.Message)}})
     $Form.Controls.Add($button);$Form.Tag.BroadcastSettings=$button
     $runtime=Get-ApplicationBroadcast;if($runtime){$runtime.Button=$button;Update-ApplicationBroadcast}
 }

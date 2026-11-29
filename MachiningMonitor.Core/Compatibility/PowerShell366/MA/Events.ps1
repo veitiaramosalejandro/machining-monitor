@@ -669,6 +669,8 @@ function Get-QualityPlaybackTitle {
         if ([string]::IsNullOrWhiteSpace($text)) { '-' } else { $text }
     })
     $prefix=Get-QualityText 'Machining Monitor - Recording' 'Machining Monitor - Gravação'
+    $broadcast=Get-ApplicationBroadcast
+    if($broadcast -and $broadcast.Session){$values+=('RTSP '+$broadcast.Config.Port)}
     return $prefix+': '+([IO.Path]::GetFileName($Folder.TrimEnd('\','/')))+'  |  '+($values -join '  |  ')
 }
 # Build the playback and event-management window and wire its controls to shared state.
@@ -2667,15 +2669,10 @@ function Update-QualityLabel {
     }
     Update-PlaybackResizeNotice $s
     $broadcast=Get-ApplicationBroadcast
-    if($broadcast -and $broadcast.PlaybackState -eq $s -and -not $s.Paused){
-        if(-not $broadcast.Config.AnalyzerEnabled -or $broadcast.AnalysisUnavailable -eq 'disabled'){$status=Get-QualityText 'Playing (AI analysis disabled)' 'A reproduzir (análise por IA desativada)'}
-        elseif($broadcast.AnalysisUnavailable -eq 'disconnected'){$status=Get-QualityText 'Playing (no connection to AI analysis)' 'A reproduzir (sem ligação à análise por IA)'}
-        elseif($broadcast.AnalysisId -and $broadcast.AnalysisId -ne [guid]::Empty){$status=Get-QualityText 'Playing (AI analysis in progress)' 'A reproduzir (análise por IA em curso)'}
-    }
-    if($broadcast -and $broadcast.Config.AnalyzerEnabled -and $broadcast.PlaybackState -eq $s -and -not $broadcast.AnalysisUnavailable){
-        if($broadcast.AnalysisHolding -or $broadcast.AnalysisArmed){$status=Get-QualityText 'Preparing analysis and audio...' 'A preparar análise e áudio...'}
-        elseif($broadcast.AnalysisFault){$status=(Get-QualityText 'Analysis paused: ' 'Análise pausada: ')+$broadcast.AnalysisFault}
-    }
+    # Report the current session and any authorization failure in the player,
+    # instead of relying on the configuration dialog after playback has stopped.
+    $analysisStatus=Get-PlaybackAnalysisDisplayStatus $s
+    if($analysisStatus){$status+=' | '+$analysisStatus}
     $s.Label.Text = '{0} | {1} ({2} s)' -f $status, [TimeSpan]::FromSeconds($position).ToString('hh\:mm\:ss\.fff'), $position.ToString('0.000',[Globalization.CultureInfo]::CurrentCulture)
     $s.TotalLabel.Text=(Get-QualityText 'Total time: ' 'Tempo total: ') + [TimeSpan]::FromSeconds($s.Duration).ToString('hh\:mm\:ss\.fff')
     $s.CurrentQualityLabel.Text='{0}: {1}' -f (Get-QualityText 'Rating' 'Classificação'),(Get-QualityDisplay ([int]$value))

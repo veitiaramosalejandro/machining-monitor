@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using MachiningMonitor.Contracts;
 
 namespace AnalyzerSimulator;
@@ -7,7 +7,7 @@ namespace AnalyzerSimulator;
 /// Owns the RTSP audio reader and reconnection loop for one analysis session, independently of TLS
 /// context delivery.
 /// </summary>
-internal sealed class AudioSession(string ffmpegPath, Action<string> report) : IAsyncDisposable
+internal sealed class AudioSession(string ffmpegPath, Action<string> report, Func<Guid, string>? machineName = null) : IAsyncDisposable
 {
     private readonly SemaphoreSlim gate = new(1);
     private readonly HashSet<Guid> ended = [];
@@ -33,7 +33,7 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
             if (request.SessionId == current || ended.Contains(request.SessionId)) return new(request.SessionId, state);
             await StopCurrent();
             current = request.SessionId; currentRequest = request; state = "Início de receção de dados";
-            report(state + " | Sessão: " + request.SessionId + " | Origem: " + request.Origin + " | Máquina: " + request.MachineId);
+            report(state + " | Sessão: " + request.SessionId + " | Origem: " + request.Origin + " | Máquina: " + MachineLabel(request.MachineId));
             cancellation = new CancellationTokenSource();
             reader = ReadAudio(request, cancellation.Token);
             return new(current, state);
@@ -84,7 +84,7 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
         if (reader is not null) try { await reader; } catch (OperationCanceledException) { }
         cancellation?.Dispose(); cancellation = null; reader = null;
         if (ended.Count > 1024) ended.Clear();
-        ended.Add(previous); state = "Fim de receção de dados"; report(state + " | Origem: " + previousRequest?.Origin + " | Máquina: " + previousRequest?.MachineId);
+        ended.Add(previous); state = "Fim de receção de dados"; report(state + " | Origem: " + previousRequest?.Origin + " | Máquina: " + (previousRequest is null ? "" : MachineLabel(previousRequest.MachineId)));
     }
 
     /// <summary>
@@ -117,7 +117,7 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
                     if (!received)
                     {
                         received = true; receiving = true; state = "A receber áudio"; ready.TrySetResult();
-                        report(interrupted ? "Receção de áudio RTSP restabelecida." : "A receber áudio RTSP.");
+                        report((interrupted ? "Receção de áudio RTSP restabelecida." : "A receber áudio RTSP.") + " | URL: " + AudioEndpoint(request.Url) + " | Máquina: " + MachineLabel(request.MachineId));
                         interrupted = false;
                     }
                 }
@@ -139,6 +139,20 @@ internal sealed class AudioSession(string ffmpegPath, Action<string> report) : I
             interrupted = true; state = "A restabelecer áudio";
             try { await Task.Delay(250, token); } catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
         }
+    }
+
+    /// <summary>Identifies a machine by its current directory name and permanent GUID.</summary>
+    private string MachineLabel(Guid machine)
+    {
+        var name = machineName?.Invoke(machine);
+        return string.IsNullOrWhiteSpace(name) || name == machine.ToString("D") ? machine.ToString("D") : name + " (" + machine + ")";
+    }
+
+    /// <summary>Shows the source endpoint without credentials, query tokens or fragment data.</summary>
+    private static string AudioEndpoint(string source)
+    {
+        var endpoint = new UriBuilder(source) { UserName = "", Password = "", Query = "", Fragment = "" };
+        return endpoint.Uri.AbsoluteUri;
     }
 
     /// <summary>
@@ -196,6 +210,7 @@ public sealed class AnalysisEngine : IAsyncDisposable
     }
     private readonly string ffmpeg;
     private readonly Action<string> report;
+    private readonly AnalyzerDisplay? display;
     private readonly SemaphoreSlim gate = new(1);
     private readonly Dictionary<Guid, Entry> active = [];
     private readonly HashSet<Guid> ended = [];
@@ -206,7 +221,7 @@ public sealed class AnalysisEngine : IAsyncDisposable
     /// Creates the session engine and starts its lease watchdog using the selected FFmpeg executable and
     /// log callback.
     /// </summary>
-    public AnalysisEngine(string ffmpegPath, Action<string> reporter) { ffmpeg = ffmpegPath; report = reporter; watchdog = Watch(); }
+    public AnalysisEngine(string ffmpegPath, Action<string> reporter, AnalyzerDisplay? display=null) { ffmpeg = ffmpegPath; report = reporter; this.display=display; watchdog = Watch(); }
 
     /// <summary>
     /// Starts or renews an unchanged session identity and optionally waits for audio readiness without
@@ -229,7 +244,7 @@ public sealed class AnalysisEngine : IAsyncDisposable
             else
             {
                 if (active.Count >= 128) throw new ArgumentException("Analysis session limit reached.");
-                selected = new AudioSession(ffmpeg, report);
+                selected = new AudioSession(ffmpeg, line=>{if(display?.IsVisible(request.MachineId)!=false)report(line);}, id=>display?.Name(id)??id.ToString("D"));
                 try { await selected.StartAsync(request); active.Add(request.SessionId, new(selected, request)); }
                 catch { await selected.DisposeAsync(); throw; }
             }
@@ -260,8 +275,15 @@ public sealed class AnalysisEngine : IAsyncDisposable
             {
                 entry.Sequence = data.Sequence; entry.LastData = payload;
             }
-            report(entry.PreviousContext is null ? "Contexto inicial recebido" : "Contexto recebido | origem " + entry.Start.Origin);
-            foreach (var line in ContextDiagnostics.Changes(entry.PreviousContext, context)) report("    " + line.Replace(Environment.NewLine, Environment.NewLine + "    "));
+            display?.Observe(context);
+            // Filtering is presentation-only. Sequence validation, context updates,
+            // RTSP readers and acknowledgments still run for every machine.
+            if(display?.IsVisible(context.MachineId)!=false)
+            {
+                var header=entry.PreviousContext is null ? "Contexto inicial recebido" : "Contexto recebido | origem " + entry.Start.Origin;
+                report(display is null?header:header+" | Máquina: "+display.Name(context.MachineId)+" ("+context.MachineId+") | Origem: "+entry.Start.Origin);
+                foreach (var line in ContextDiagnostics.Changes(entry.PreviousContext, context)) report("    " + line.Replace(Environment.NewLine, Environment.NewLine + "    "));
+            }
             entry.PreviousContext = context;
             Contact(entry);
             return new(data.SessionId, entry.Audio.IsReceiving ? "dataAccepted" : "audioReconnecting");
@@ -297,7 +319,7 @@ public sealed class AnalysisEngine : IAsyncDisposable
     /// </summary>
     private async Task Stop(Guid session, bool remember = true)
     {
-        if (active.Remove(session, out var entry)) { report(remember ? "Sessão terminada" : "Receção de dados interrompida"); await entry.Audio.DisposeAsync(); }
+        if (active.Remove(session, out var entry)) { if(display?.IsVisible(entry.Start.MachineId)!=false)report(remember ? "Sessão terminada" : "Receção de dados interrompida"); await entry.Audio.DisposeAsync(); }
         if (ended.Count >= 10000) ended.Clear();
         if (remember) ended.Add(session);
     }
@@ -311,7 +333,7 @@ public sealed class AnalysisEngine : IAsyncDisposable
         entry.Lease = DateTimeOffset.UtcNow.AddSeconds(entry.Start.LeaseSeconds);
         if (!entry.ControlInterrupted) return;
         entry.ControlInterrupted = false;
-        report("Ligação de controlo restabelecida; sessão de maquinagem preservada.");
+        if(display?.IsVisible(entry.Start.MachineId)!=false)report("Ligação de controlo restabelecida; sessão de maquinagem preservada.");
     }
 
     /// <summary>
@@ -337,7 +359,7 @@ public sealed class AnalysisEngine : IAsyncDisposable
                             if (!entry.ControlInterrupted)
                             {
                                 entry.ControlInterrupted = true;
-                                report("Ligação de controlo interrompida; análise de maquinagem mantida em curso.");
+                                if(display?.IsVisible(entry.Start.MachineId)!=false)report("Ligação de controlo interrompida; análise de maquinagem mantida em curso.");
                             }
                         }
                         else await Stop(id, false); // Abandoned recording-manager sessions.
