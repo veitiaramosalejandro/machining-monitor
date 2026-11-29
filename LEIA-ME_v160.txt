@@ -1,0 +1,25 @@
+MachiningMonitor v160 — envio da lista ao ligar e quando muda
+Base: solução v159. PowerShell mantido na v374.
+
+ENVIO DE machineList
+- Envio inicial após autenticar uma nova ligação do Serviço de dispositivos, mesmo sem execução de programa em curso.
+- Novo envio quando são adicionadas ou removidas máquinas autorizadas para a ligação.
+- Novo envio quando muda o nome configurado ou o MachineId de uma máquina autorizada.
+- Não enviar devido ao início de uma execução de programa.
+- Não enviar devido a uma verificação da ligação: o ping/pong mantém-se independente.
+- Não reenviar por gravar preferências que não alterem o conteúdo da lista, como opções de áudio, gravação ou envio em tempo real.
+
+O serviço acompanha a lista durante a ligação, comparando nomes e IDs com o último conteúdo enviado. As alterações são detetadas no ciclo de acompanhamento da ligação, aproximadamente a cada segundo; a lista não é reenviada se não mudou.
+A ligação inicial coloca machineList antes dos restantes dados enviados àquela nova ligação.
+Uma religação é uma nova ligação autenticada e recebe uma nova lista inicial.
+As listas de cada ligação continuam a respeitar as suas autorizações. A ligação global do Serviço de dispositivos usa MachineId vazio no hello, conforme as versões anteriores, e acompanha alterações de IDs sem precisar de religar.
+Nenhum novo envio de lista é provocado pela simples verificação da ligação. Se existir uma alteração real da lista nesse momento, o acompanhamento envia essa alteração independentemente da verificação.
+
+FORMATO E SIMULADOR
+Mantém-se a mensagem TCP data com payload.kind=machineList e payload.machines.
+O ControlDeviceSimulator mantém apenas a linha:
+[Máquinas] Lista de máquinas recebida.
+
+Não mostra conteúdo nem contagem. Receber a lista não estabelece uma execução nem permite classificar antes de um início válido do Driver.
+Contextos, eventos, chaves e formato das mensagens permanecem inalterados.
+O PowerShell permanece na v374, sem alterações.

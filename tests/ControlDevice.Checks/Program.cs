@@ -109,12 +109,34 @@ using var device=new ControlDeviceSession("tls://localhost:"+socketPort,machine,
 var server=app.Services.GetRequiredService<DriverSocketServer>();
 await using var servicePeer = new DeviceServicePeer();
 await servicePeer.Connect(socketPort, qualityKey, cert);
+int MachineListCount()=>servicePeer.Data.Count(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="machineList");
+await Until(()=>MachineListCount()==1,"Device service receives one machineList immediately after authentication, before any execution");
+Check(!device.CanClassify,"Initial machineList does not enable classification before a Driver execution");
+var probeListCount=MachineListCount();
 Check(await server.ProbeAsync(Guid.Empty,"Quality",default),"One machine-independent TLS connection answers the global service probe");
 using(var globalProbe=await http.PostAsJsonAsync("/api/recording/device-service/check",new{})){
     globalProbe.EnsureSuccessStatusCode();Check((await globalProbe.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("connected").GetBoolean(),"Global probe endpoint does not require a selected machine");
 }
+await Task.Delay(1500);Check(MachineListCount()==probeListCount,"Global connection verification does not resend an unchanged machineList");
 var secondAdded=await http.PostAsJsonAsync("/api/recording/machines",new{machineName="Second CNC"});secondAdded.EnsureSuccessStatusCode();var secondJson=await secondAdded.Content.ReadFromJsonAsync<JsonElement>();var secondMachine=secondJson.GetProperty("machineId").GetGuid();
+await Until(()=>MachineListCount()==probeListCount+1,"Adding a machine updates machineList without an execution");
+Check(servicePeer.Data.Last(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="machineList").GetProperty("machines").GetArrayLength()==2,"Added machine is present in the updated directory");
 var globalKeyResponse=await http.GetFromJsonAsync<JsonElement>("/api/recording/device-service/key");Check(globalKeyResponse.GetProperty("qualityKey").GetString()==qualityKey,"Adding another machine preserves the single global key");
+// Exercise membership and identity changes while the global service stays connected.
+var temporaryAdded=await http.PostAsJsonAsync("/api/recording/machines",new{machineName="Temporary CNC"});temporaryAdded.EnsureSuccessStatusCode();var temporaryMachine=(await temporaryAdded.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("machineId").GetGuid();
+JsonElement LatestMachineList()=>servicePeer.Data.Last(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="machineList").GetProperty("machines");
+await Until(()=>LatestMachineList().GetArrayLength()==3,"New membership is delivered with no program start");
+var replacementId=Guid.NewGuid();
+using(var changedId=await http.PutAsJsonAsync("/api/recording/machines/"+temporaryMachine+"/identity",new{machineId=replacementId}))changedId.EnsureSuccessStatusCode();
+await Until(()=>LatestMachineList().EnumerateArray().Any(m=>m.GetProperty("machineId").GetGuid()==replacementId)&&!LatestMachineList().EnumerateArray().Any(m=>m.GetProperty("machineId").GetGuid()==temporaryMachine),"MachineId change replaces the old identity in the delivered list without reconnecting");
+var temporaryConfig=store.Read(replacementId);temporaryConfig.MachineName="Renamed temporary CNC";store.Save(replacementId,temporaryConfig);
+await Until(()=>LatestMachineList().EnumerateArray().Any(m=>m.GetProperty("machineId").GetGuid()==replacementId&&m.GetProperty("machineName").GetString()=="Renamed temporary CNC"),"Machine name change is delivered without an execution");
+using(var credentials=await http.PutAsJsonAsync("/api/recording/access/credentials",new{username="fixture-admin",password="Fixture-Only-160"}))credentials.EnsureSuccessStatusCode();
+using(var deleted=await http.PostAsJsonAsync("/api/recording/remove-machine/"+replacementId,new{confirm=true,password="Fixture-Only-160"}))deleted.EnsureSuccessStatusCode();
+await Until(()=>LatestMachineList().GetArrayLength()==2&&!LatestMachineList().EnumerateArray().Any(m=>m.GetProperty("machineId").GetGuid()==replacementId),"Deleting a machine updates the list without an execution");
+var unchangedDirectoryCount=MachineListCount();
+temporaryConfig=store.Read(secondMachine);temporaryConfig.ControlDevicePlaybackEnabled=!temporaryConfig.ControlDevicePlaybackEnabled;store.Save(secondMachine,temporaryConfig);
+await Task.Delay(1500);Check(MachineListCount()==unchangedDirectoryCount,"Saving unrelated recording preferences does not resend machineList");
 var secondConfig=store.Read(secondMachine);secondConfig.Enabled=false;secondConfig.ControlDeviceRealtimeEnabled=false;secondConfig.ControlDevicePlaybackEnabled=true;store.Save(secondMachine,secondConfig);
 var testData=JsonSerializer.SerializeToElement(new{kind="multi-machine-check",machineId=secondMachine});
 Check(server.SendControlDeviceData(secondMachine,testData)==0,"Second machine realtime switch is independent");
@@ -142,12 +164,9 @@ while(!await server.ProbeAsync(machine,"Quality",probeDeadline.Token))await Task
 Check(true,"Both devices answer service-originated probes before any execution");
 Check(!await server.ProbeAsync(Guid.NewGuid(),"Quality",probeDeadline.Token),"Disconnected device is not reported connected");
 var otherAdmin=new HttpClient{BaseAddress=http.BaseAddress};otherAdmin.DefaultRequestHeaders.Add("X-Api-Key",qualityKey);using(var denied=await otherAdmin.PostAsJsonAsync($"/api/recording/device-check/{machine}/Driver",new{}))Check(denied.StatusCode==HttpStatusCode.Forbidden,"Device key cannot probe or administer other devices");otherAdmin.Dispose();
-await Task.Delay(1500);Check(live.IsEmpty&&!device.CanClassify,"Device waits for execution start instead of receiving a completed historical context");
+await Task.Delay(1500);Check(!live.Any(p=>p.TryGetProperty("context",out _))&&!device.CanClassify,"Device waits for execution start instead of receiving a completed historical context");
 Check(!servicePeer.Data.Any(p=>p.TryGetProperty("context",out var c)&&c.GetProperty("machineId").GetGuid()==machine),"Global device service does not receive an unfinished historical Running context before a fresh Driver start");
-var listsBefore=servicePeer.Data.Count(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="machineList");
-Check(server.SendMachineList()>=2,"Machine directory can be resent independently before any Driver execution starts for this machine");
-await Until(()=>servicePeer.Data.Count(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="machineList")>listsBefore,"Independent resend arrives as its own machineList data frame");
-Check(!device.CanClassify,"Receiving a standalone machine list does not establish a production context or enable classification");
+var listsBefore=MachineListCount();
 var source=Guid.NewGuid();var execution=Guid.NewGuid().ToString("N");var at=DateTimeOffset.UtcNow;
 var context=new MachiningContext{MachineId=machine,MachineName="Quality test CNC",DriverSessionId=source,ContextId=Guid.NewGuid(),ExecutionId=execution,Sequence=1,OccurredAtUtc=at,ProgramName="PART.NC",MachineState=MachineState.Running,MachineActivity=MachineActivity.Machining,Operator="Steel",QualityClassification=QualityClassification.Unclassified};
 var start=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=source,Sequence=1,OccurredAtUtc=at,ExecutionId=execution,ContextId=context.ContextId,ProgramName=context.ProgramName,Occurrence=EventOccurrence.ExecutionStarted,Value=AnalysisContextJson.Write(context)};
@@ -155,9 +174,8 @@ using var delivery=new CancellationTokenSource(TimeSpan.FromSeconds(60));await d
 await Until(()=>device.CanClassify,"Device receives active context without starting its own CNC execution");
 await Until(()=>servicePeer.Data.Any(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="context"&&p.TryGetProperty("context",out var ctx)&&ctx.GetProperty("machineId").GetGuid()==machine),"Same global connection also receives the first machine context");
 var initialServiceContext=servicePeer.Data.First(p=>p.TryGetProperty("context",out var c)&&c.GetProperty("machineId").GetGuid()==machine);
-var initialFrames=servicePeer.Data.ToArray();var initialContextIndex=Array.FindIndex(initialFrames,p=>p.TryGetProperty("context",out var c)&&c.GetProperty("machineId").GetGuid()==machine);
-Check(initialContextIndex>0&&initialFrames[initialContextIndex-1].TryGetProperty("kind",out var precedingKind)&&precedingKind.GetString()=="machineList","Standalone machineList frame immediately precedes the initial production context");
-var initialMachineList=initialFrames[initialContextIndex-1];var machineDirectory=initialMachineList.GetProperty("machines");
+Check(MachineListCount()==listsBefore,"Starting a program does not resend machineList");
+var initialMachineList=servicePeer.Data.Last(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="machineList");var machineDirectory=initialMachineList.GetProperty("machines");
 Check(!initialServiceContext.TryGetProperty("machines",out _),"Initial context no longer embeds the machine directory");
 Check(machineDirectory.GetArrayLength()==2&&machineDirectory.EnumerateArray().Any(m=>m.GetProperty("machineId").GetGuid()==machine&&m.GetProperty("machineName").GetString()=="Quality test CNC")&&machineDirectory.EnumerateArray().Any(m=>m.GetProperty("machineId").GetGuid()==secondMachine&&m.GetProperty("machineName").GetString()=="Second CNC"),"Directory contains current names and MachineIds for both configured machines");
 var directoryLog=new DeviceServiceLog();var directoryLines=directoryLog.Receive(initialMachineList);
@@ -173,7 +191,7 @@ using(var lateDevice=new ControlDeviceSession("tls://localhost:"+socketPort,mach
     var lateEvents=new ConcurrentQueue<JsonElement>();lateDevice.ServiceDataReceived+=lateEvents.Enqueue;
     lateDevice.Start();await Until(()=>lateDevice.CanClassify,"A device joining an already running execution receives its current context");
     var lateFrames=lateEvents.ToArray();var lateContextIndex=Array.FindIndex(lateFrames,p=>p.TryGetProperty("context",out _));
-    Check(lateContextIndex>0&&lateFrames[lateContextIndex-1].GetProperty("kind").GetString()=="machineList"&&lateFrames[lateContextIndex-1].GetProperty("machines").GetArrayLength()==2,"Late connections receive a separate machineList before their initial context");
+    Check(lateFrames[0].GetProperty("kind").GetString()=="machineList"&&lateFrames[0].GetProperty("machines").GetArrayLength()==2&&lateFrames.Count(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="machineList")==1,"Late connections receive one machineList on authentication and no extra list for the active program");
     Check(!lateEvents.Any(p=>p.TryGetProperty("event",out _)),"New connections receive current context without replaying historical Driver events");
 }
 var receipt=await device.ClassifyAsync(QualityClassification.Excellent,"Operator classified the cut");Check(receipt.MessageId!=Guid.Empty,"Classification accepted durably with device key");Check(device.LastDeliveredClassification==QualityClassification.Excellent,"Classification log uses the actual accepted classification, including its enum number/name");
@@ -198,6 +216,8 @@ qualityEvent.EventId=Guid.NewGuid();qualityEvent.Sequence++;qualityEvent.Occurre
 // Forwarding is service-owned and independent of Analyzer enablement or context changes.
 config=store.Read(machine);config.AnalyzerRealtimeEnabled=false;store.Save(machine,config);
 secondConfig=store.Read(secondMachine);secondConfig.MachineName="Second CNC renamed";store.Save(secondMachine,secondConfig);
+await Until(()=>servicePeer.Data.Last(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="machineList").GetProperty("machines").EnumerateArray().Any(m=>m.GetProperty("machineId").GetGuid()==secondMachine&&m.GetProperty("machineName").GetString()=="Second CNC renamed"),"Renaming a machine sends machineList without starting another program");
+var listsBeforeNextProgram=MachineListCount();
 var offlineSource=Guid.NewGuid();var offlineExecution=Guid.NewGuid().ToString("N");
 var offlineContext=AnalysisContextJson.Read(AnalysisContextJson.Write(context));offlineContext.DriverSessionId=offlineSource;offlineContext.ExecutionId=offlineExecution;offlineContext.ContextId=Guid.NewGuid();offlineContext.OccurredAtUtc=DateTimeOffset.UtcNow;
 var offlineStart=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=offlineSource,ExecutionId=offlineExecution,Sequence=1,OccurredAtUtc=offlineContext.OccurredAtUtc,Occurrence=EventOccurrence.ExecutionStarted,Value=AnalysisContextJson.Write(offlineContext)};
@@ -206,8 +226,7 @@ var unchanged=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,Driver
 await driver.WaitForDeliveryAsync(driver.EnqueueEvent(unchanged),delivery.Token);
 await Until(()=>DeviceEvents().Any(e=>e.EventId==unchanged.EventId),"Service forwards events even without a context change or enabled Analyzer");
 await Until(()=>servicePeer.Data.Any(p=>p.TryGetProperty("context",out var c)&&c.GetProperty("machineId").GetGuid()==machine&&c.GetProperty("executionId").GetString()==offlineExecution),"New execution receives a new initial production context");
-var refreshedFrames=servicePeer.Data.ToArray();var refreshedContextIndex=Array.FindIndex(refreshedFrames,p=>p.TryGetProperty("context",out var c)&&c.GetProperty("machineId").GetGuid()==machine&&c.GetProperty("executionId").GetString()==offlineExecution);
-Check(refreshedContextIndex>0&&refreshedFrames[refreshedContextIndex-1].GetProperty("kind").GetString()=="machineList"&&refreshedFrames[refreshedContextIndex-1].GetProperty("machines").EnumerateArray().Any(m=>m.GetProperty("machineId").GetGuid()==secondMachine&&m.GetProperty("machineName").GetString()=="Second CNC renamed"),"Every execution refreshes the standalone directory from current configured machine names");
+Check(MachineListCount()==listsBeforeNextProgram,"Another program start does not resend the unchanged directory");
 Check((await ingestion.ReceiveAsync(unchanged,driverGrant,default)).Receipt?.Duplicate==true,"Driver retry uses the existing committed event");
 var otherMachine=Guid.NewGuid();var foreignDriverEvent=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=otherMachine,DriverSessionId=Guid.NewGuid(),ExecutionId="other-machine",Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow,Occurrence=EventOccurrence.AlarmRaised};
 Check((await ingestion.ReceiveAsync(foreignDriverEvent,new ApiClient{Name="other-driver",MachineIds=[otherMachine]},default)).Code==202,"Other-machine event is accepted independently");

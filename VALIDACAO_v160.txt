@@ -1,0 +1,19 @@
+MachiningMonitor v160 — validação
+
+- Compilação da solução completa sem avisos nem erros.
+- 111 verificações de integração aprovadas.
+- Uma ligação TLS real do Serviço de dispositivos recebe uma lista imediatamente após autenticar, antes de qualquer execução.
+- Ping/pong e o endpoint de verificação global não provocam outro envio da lista inalterada.
+- Adicionar e remover máquinas envia a lista atualizada sem iniciar programas.
+- Alterar o MachineId substitui o ID antigo pelo novo na lista recebida, mantendo a ligação global aberta.
+- Alterar o nome configurado envia a lista atualizada sem iniciar programas.
+- Gravar preferências não relacionadas com a lista não provoca reenvios.
+- Inícios de programas sucessivos não reenviam a lista inalterada.
+- Uma ligação que entra numa execução em curso recebe uma única lista pela autenticação, sem envio extra provocado pelo programa.
+- Mantidos o formato machineList e a única linha de confirmação no ControlDeviceSimulator.
+- Mantidas as verificações dos contextos históricos, das classificações, dos eventos e dos interruptores de envio.
+- Documentação C# aprovada para 901 declarações em 153 ficheiros.
+- PowerShell v374 sem alterações.
+
+Testes realizados com dados, contas e certificados temporários locais, sem dispositivos de produção.
+O restauro usou NuGetAudit=false apenas como argumento de compilação, sem alterar as definições da solução.

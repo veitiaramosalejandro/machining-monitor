@@ -1,3 +1,7 @@
+# Machining Monitor v160
+
+Send machineList on device-service authentication and changes to authorized machine membership, names or IDs. Program starts and connection probes do not resend it. See LEIA-ME_v160.txt.
+
 # Machining Monitor v159
 
 Send machine directories in standalone machineList data frames. ControlDeviceSimulator logs one receipt line without directory contents. See LEIA-ME_v159.txt.
