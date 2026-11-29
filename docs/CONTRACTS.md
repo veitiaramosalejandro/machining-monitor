@@ -4,7 +4,6 @@
 
 Biblioteca C# para partilhar entre o Driver e o serviço. Abrir
 `MachiningMonitor.slnx` no Visual Studio 2026. O serviço implementa estes contratos e
-endpoints. Os eventos de execucao controlam a gravacao de multimedia; ver RECORDING.txt.
 
 MachiningEvent usa SchemaVersion 7. Cada evento e atomico: uma Occurrence, um Value,
 State opcional e Notes opcional. QualityClassificationChanged conserva o identificador 10.

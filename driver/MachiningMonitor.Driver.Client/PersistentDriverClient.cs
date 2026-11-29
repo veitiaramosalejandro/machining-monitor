@@ -7,7 +7,7 @@ using MachiningMonitor.Contracts;
 
 namespace MachiningMonitor.Driver.Client;
 
-/// <summary>Reusable single-machine client with at-least-once event delivery and explicit durable notification acknowledgment.</summary>
+/// <summary>Reusable durable TLS client; ordinary Drivers are machine-bound, while explicit global device-service clients can classify authorized machines.</summary>
 public sealed class PersistentDriverClient : IAsyncDisposable
 {
     private readonly DriverClientOptions options;

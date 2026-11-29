@@ -1,7 +1,0 @@
-MachiningMonitor v147 — validação
-
-- Compilação completa: sem erros nem avisos.
-- 395 verificações de análise aprovadas.
-- Analyzer indisponível inicialmente: serviço mantém-se ativo e reenvia quando a ligação fica disponível.
-- Cancelamento durante arranque, espera entre ciclos e heartbeat em curso.
-- Dados personalizados, JSON e restantes correções da v146 preservados.

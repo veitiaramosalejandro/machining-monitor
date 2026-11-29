@@ -1,9 +1,0 @@
-﻿MachiningMonitor v127 — pausa sem terminar a sessao de analise
-
-Inclui todas as alteracoes anteriores ate a v126.
-A pausa manual do Gestor conserva a sessao de analise, o token e a captura de audio. Pedidos pausados renovam a sessao sem enviar contextos novos ao Analyzer. Alteracoes feitas durante a pausa ficam pendentes; ao retomar, o Servico compara os valores com o ultimo MachiningContext confirmado e envia apenas se houver diferencas.
-O Gestor relê o contexto inicial ao retomar e volta a calcular o contexto da posicao atual. O temporizador da aplicacao mantem a sessao pausada mesmo com um editor modal aberto.
-A preparacao inicial, cancelamento de retoma, paragem explicita, fecho e navegação da linha de tempo continuam distinguidos da pausa manual. Mantêm-se os controlos de validade do acesso e de falha de ligacao.
-
-IMPORTANTE: aplicar tambem os ficheiros PowerShell v364 de pausa/retoma e fechar/reabrir o Gestor. Atualizar o Servico para v127.
-O pacote da solucao contem toda a pasta MachiningMonitor. O PowerShell e entregue separadamente apenas com os ficheiros alterados.

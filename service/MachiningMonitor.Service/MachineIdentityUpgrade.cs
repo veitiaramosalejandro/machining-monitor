@@ -19,7 +19,7 @@ internal static class MachineIdentityUpgrade
         void RequireGuid(string? value)
         {
             if (!Guid.TryParse(value, out var id) || id == Guid.Empty)
-                throw new InvalidOperationException("Legacy or invalid MachineId found. Use the archived migration package on an offline copy before starting the application. See docs/MIGRATION.txt.");
+                throw new InvalidOperationException("Legacy or invalid MachineId found. Use the archived migration package on an offline copy before starting the application.");
         }
 
         foreach (var client in configuration.GetSection("Security:Clients").GetChildren())
