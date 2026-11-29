@@ -56,18 +56,16 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
         return sent;
     }
 
-    /// <summary>Resends the current authorized directory independently of execution contexts and events.</summary>
-    public int SendMachineList()
+    /// <summary>Queues the authorized directory only when its membership, names or identities differ from the last successful send.</summary>
+    private bool QueueMachineList(Connection connection, ApiClient client)
     {
-        var sent = 0;
-        foreach (var connection in connections.Values)
-            if (connection.CurrentClient() is { DeviceRole: "Quality" } client && QueueMachineList(connection, client)) sent++;
-        return sent;
+        var payload = JsonSerializer.SerializeToElement(new { kind = "machineList", machines = client.MachineIds.Distinct().Order().Select(id => new { machineId = id, machineName = configurations.Read(id).MachineName }).ToArray() });
+        var snapshot = payload.GetRawText();
+        if (connection.MachineListSnapshot == snapshot) return true;
+        if (!connection.Queue(SocketMessage.Create("data", Guid.NewGuid(), payload))) return false;
+        connection.MachineListSnapshot = snapshot;
+        return true;
     }
-
-    /// <summary>Queues a dedicated machineList data frame containing only authorized machine names and identities.</summary>
-    private bool QueueMachineList(Connection connection, ApiClient client) => connection.Queue(SocketMessage.Create("data", Guid.NewGuid(),
-        new { kind = "machineList", machines = client.MachineIds.Distinct().Order().Select(id => new { machineId = id, machineName = configurations.Read(id).MachineName }).ToArray() }));
 
     /// <summary>Requires a correlated response from an active, currently authorized device connection.</summary>
     public async Task<bool> ProbeAsync(Guid machine, string role, CancellationToken token)
@@ -195,6 +193,9 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
                     connection.EventCursor=inbox.TailOrdinal();
                     await SocketProtocol.WriteAsync(stream, SocketMessage.Create("welcome", frame.RequestId, new { protocolVersion = 1, machineId = hello.MachineId, heartbeatSeconds = 15 }), deadline.Token);
                 }
+                // Authenticate first; queue the initial directory before publishing the
+                // connection so other data producers cannot overtake this first frame.
+                if (connection.CurrentClient() is { DeviceRole: "Quality" } deviceClient && !QueueMachineList(connection, deviceClient)) return;
                 connections[connection.Id] = connection;
                 writer = connection.WriteAsync(stream, lifetime.Token);
                 push = PushAsync(connection, lifetime.Token);
@@ -281,6 +282,7 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
             {
                 var currentClient = connection.CurrentClient();
                 if (currentClient is null) return;
+                if (currentClient.DeviceRole == "Quality" && !QueueMachineList(connection, currentClient)) return;
                 foreach (var machine in connection.Machine == Guid.Empty ? currentClient.MachineIds : [connection.Machine])
                 {
                     var cursor = eventCursors.GetValueOrDefault(machine, connection.EventCursor);
@@ -316,9 +318,6 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
                         var alreadyObserved=lastContext is not null&&lastExecution==context.ExecutionId;
                         var inProgress=ingestion.IsExecutionActive(context) && execution is { DriverEndedAtUtc: null } && execution.State is not ("interrupted" or "ended_without_start");
                         if(alreadyObserved||inProgress){
-                            // The directory is its own data frame and precedes the initial
-                            // production context on this connection, including late arrivals.
-                            if (currentClient.DeviceRole == "Quality" && !alreadyObserved && !QueueMachineList(connection, currentClient)) return;
                             if (!connection.Queue(SocketMessage.Create("data", Guid.NewGuid(), new { kind = "context", context = AnalysisContextJson.Write(context) }))) return;
                             lastContext = context.ContextId;lastExecution=context.ExecutionId;
                         }
@@ -349,6 +348,7 @@ public sealed class DriverSocketServer(IOptions<DriverSocketOptions> settings, W
         public Guid Machine { get; } = machine;
         public bool ReceiveContexts { get; } = receiveContexts;
         public long EventCursor { get; set; }
+        public string? MachineListSnapshot { get; set; }
         private readonly byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(key));
         private readonly Channel<SocketMessage> outgoing = Channel.CreateBounded<SocketMessage>(new BoundedChannelOptions(256) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
         public object SubscriptionLock { get; } = new();
