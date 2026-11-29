@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Net;
 using System.Text;
@@ -55,7 +55,7 @@ namespace MachiningMonitor {
    var web=error as WebException;var response=web==null?null:web.Response as HttpWebResponse;
    if(response!=null){var code=(int)response.StatusCode;response.Dispose();
     if(code==401)return "Chave de acesso ao serviço inválida (HTTP 401).";
-    if(code==403)return "A chave não tem acesso a esta máquina (HTTP 403).";
+    if(code==403)return "A chave não tem acesso a esta máquina (HTTP 403). Configure a chave global de acesso ao serviço no gestor.";
     if(code==404)return "Atualize o serviço MachiningMonitor para v97 (HTTP 404).";
     if(code==409)return "A análise ao reproduzir gravações está desativada no serviço (HTTP 409).";
     if(code==503)return "Sem ligação ao Analyzer (HTTP 503).";

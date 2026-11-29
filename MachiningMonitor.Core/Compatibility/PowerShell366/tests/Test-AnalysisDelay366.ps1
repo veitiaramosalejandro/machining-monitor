@@ -30,8 +30,8 @@ function Get-QualityPosition{param($State)return 10.0}
 function Read-RecordingContexts{param($Folder)return @(@{context=@{Notes='test'}})}
 function Get-ProjectedRecordingContextAt{param($Entries,$Items,$Position)return @{context=$Entries[0].context}}
 $client=New-Object DelayClient;$auth=New-Object DelayAuth;$capture=New-Object DelayCapture
-$id=[guid]::NewGuid();$token='a'*43
-$script:broadcast=@{Config=@{Enabled=$true;AnalyzerEnabled=$true;ServiceApiKey='test';MachineId=[guid]::NewGuid().ToString();AnalyzerHost='localhost';AnalyzerPort=5001};
+$id=[guid]::NewGuid();$machine=[guid]::NewGuid();$token='a'*43
+$script:broadcast=@{AnalyzerMachineId=$machine;Config=@{Enabled=$true;AnalyzerEnabled=$true;ServiceApiKey='test';AnalyzerHost='localhost';AnalyzerPort=5001};
  AnalyzerClient=$client;AnalysisId=$id;AnalysisUnavailable='';AnalysisFault='';AnalysisArmed=$false;AnalysisHolding=$false;AnalysisResumeWithoutHold=$false;
  RevokeAudio=$false;AnalyzerEndpoint='https://localhost:5001';AnalysisSequence=1L;AnalysisPosition=10.0;AnalysisEvents=@{};AnalysisLastSent=[datetime]::MinValue;
  AnalysisContexts=@(Read-RecordingContexts 'unused');AnalysisExecution='recorded';Player=@{Id=42};Session=@{Capture=$capture;Auth=$auth;Token=$token;TokenUser='session_test';TokenExpires=[datetime]::UtcNow.AddDays(3)}}
@@ -69,3 +69,17 @@ $broadcast.Session.TokenExpires=[datetime]::UtcNow.AddDays(1)
 Renew-PlaybackAudioToken $broadcast.Session
 if($auth.Renewals -ne 1 -or $broadcast.Session.Token -cne $previousToken -or $broadcast.Session.TokenUser -ne $previousUser -or ($broadcast.Session.TokenExpires-[datetime]::UtcNow).TotalDays -lt 2.999){throw 'Renewal changed/revoked credentials or did not extend three days.'}
 'PASS: automatic renewal preserves identity; backpressure, rejected admission, resync, HTTP 503, recovery, manual pause/resume, offline startup, three-day validity.'
+
+# A new playback session advertises its effective session endpoint, then pins it.
+$broadcast.Config.Address='127.0.0.1';$broadcast.Config.Port=8556
+$broadcast.AnalyzerMachineId=$machine
+$broadcast.AnalysisUnavailable='';$broadcast.AnalysisId=[guid]::Empty;$broadcast.AnalysisLastSent=[datetime]::MinValue
+$client.Ready=$true;$client.PrepareReady=$true;$client.Failure='';$state.Paused=$false
+Update-AnalyzerPlayback $state
+$sent=$client.Packets[$client.Packets.Count-1]|ConvertFrom-Json
+if($sent.audioUrl -ne 'rtsp://127.0.0.1:8556/audio' -or [guid]$sent.machineId -ne $broadcast.AnalyzerMachineId){throw 'New session did not advertise its own audio URL and machine identity.'}
+$broadcast.Config.Port=8557;$broadcast.AnalysisLastSent=[datetime]::MinValue
+Update-AnalyzerPlayback $state
+$sent=$client.Packets[$client.Packets.Count-1]|ConvertFrom-Json
+if($sent.audioUrl -ne 'rtsp://127.0.0.1:8556/audio'){throw 'Active playback silently switched its audio endpoint.'}
+'PASS: effective session audio URL is sent automatically and remains pinned to the recording session.'

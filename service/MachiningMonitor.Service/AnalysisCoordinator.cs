@@ -13,7 +13,7 @@ namespace MachiningMonitor.Service;
 
 /// <summary>Routes Driver and playback analysis through Service-owned authenticated Analyzer channels.</summary>
 public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfigurationStore configurations,
-    RecordingJournal journal, ILogger<AnalysisCoordinator> logger, DriverSocketServer? deviceSockets = null) : BackgroundService
+    RecordingJournal journal, ILogger<AnalysisCoordinator> logger, DriverSocketServer? deviceSockets = null, WebAdministration? administration=null) : BackgroundService
 {
 
     /// <summary>Stores Service-owned analysis routing and session lifecycle state.</summary>
@@ -47,7 +47,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
 
     /// <summary>Resolves the serialized Analyzer connection owned exclusively by the Service.</summary>
     private AnalyzerConnection Channel(Guid machine, string host, int port, string pin, bool priority = false) =>
-        channels.GetOrAdd((machine, host, port, pin, priority), key => new(key.Host, key.Port, key.Pin));
+        channels.GetOrAdd((machine, host, port, pin, priority), key => new(key.Host, key.Port, key.Pin, administration is null?null:()=>administration.Clients().SelectMany(c=>c.MachineIds).Distinct().Order().Select(id=>new AnalysisMachine(id,configurations.Read(id).MachineName)).ToArray()));
 
     /// <summary>Sends an ordered analysis command through the Service-owned channel.</summary>
     private async Task<bool> Send(Session session, string type, object payload, CancellationToken token)
@@ -161,6 +161,10 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         {
             if (!http.Request.IsHttps) return Results.Problem(statusCode: 400, title: "HTTPS is required.");
             if (!ApiSecurity.CanAccess(ApiSecurity.Client(http), request.MachineId)) return Results.StatusCode(403);
+            // Only machine administrators may supply a session-owned audio endpoint.
+            // Ordinary Driver credentials retain their existing configured-source scope.
+            if (request.AudioUrl is not null && !ApiSecurity.Client(http).CanConfigureRecording)
+                return Results.Problem(statusCode: 403, title: "A service configuration key is required for a playback audio URL.");
             try { await coordinator.Playback(request, ApiSecurity.Client(http).Name, token); return Results.Ok(new { state = "analyzerAccepted", request.SessionId, request.Sequence }); }
             catch (ArgumentException e) { return Results.Problem(statusCode: 400, title: e.Message); }
             catch (InvalidOperationException e) { return Results.Problem(statusCode: 409, title: e.Message); }
@@ -207,6 +211,11 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             request.ExpiresAtUtc <= DateTimeOffset.UtcNow || request.ExpiresAtUtc > DateTimeOffset.UtcNow.AddDays(3) || request.Sequence < 1 ||
             !double.IsFinite(request.PositionSeconds) || request.PositionSeconds < 0 || request.Events is null || request.Events.Length > 1000 || request.Context.ValueKind != JsonValueKind.Object)
             throw new ArgumentException("Invalid playback session, token, expiry or timeline.");
+        if (request.AudioUrl is not null && (!Uri.TryCreate(request.AudioUrl, UriKind.Absolute, out var audioUri)
+            || audioUri.Scheme != "rtsp" || string.IsNullOrEmpty(audioUri.Host) || audioUri.Port < 1024
+            || !string.IsNullOrEmpty(audioUri.UserInfo) || !string.IsNullOrEmpty(audioUri.Fragment)
+            || !string.IsNullOrEmpty(audioUri.Query) || audioUri.AbsolutePath != "/audio"))
+            throw new ArgumentException("Invalid playback audio URL; supply an RTSP broadcast endpoint without credentials.");
         if (stopped.ContainsKey(request.SessionId)) throw new InvalidOperationException("Playback session already stopped; create a new session.");
         var config = configurations.Read(request.MachineId);
         if (!config.AnalyzerPlaybackEnabled && !config.ControlDevicePlaybackEnabled) throw new InvalidOperationException("Envio de dados ao reproduzir gravações desativado para esta máquina.");
@@ -215,8 +224,9 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             if (request.Paused) throw new InvalidOperationException("Playback session has not started.");
             if (sessions.Count >= 128) throw new InvalidOperationException("Too many analysis sessions.");
             var source = string.IsNullOrWhiteSpace(config.RecordedAudioProfile) ? null : config.AudioRtspProfiles.SingleOrDefault(p => p.Name == config.RecordedAudioProfile);
-            if (config.AnalyzerPlaybackEnabled && (source is null || string.IsNullOrWhiteSpace(source.AudioRtspUrl))) throw new ArgumentException("Configure the recorded audio source on the service.");
-            var candidate = new Session(new(request.SessionId, source?.AudioRtspUrl ?? "", request.Username, request.Token, request.MachineId, "RecordingManager", request.ExecutionId, WaitForAudio: true), config.AnalyzerHost, config.AnalyzerPort, owner, config.AnalyzerCertificateSha256) { Expires = request.ExpiresAtUtc };
+            var audioUrl = request.AudioUrl ?? source?.AudioRtspUrl;
+            if (config.AnalyzerPlaybackEnabled && string.IsNullOrWhiteSpace(audioUrl)) throw new ArgumentException("Configure the recorded audio source on the service.");
+            var candidate = new Session(new(request.SessionId, audioUrl ?? "", request.Username, request.Token, request.MachineId, "RecordingManager", request.ExecutionId, WaitForAudio: true), config.AnalyzerHost, config.AnalyzerPort, owner, config.AnalyzerCertificateSha256) { Expires = request.ExpiresAtUtc };
             session = sessions.GetOrAdd(request.SessionId, candidate);
         }
         await session.Gate.WaitAsync(token);
@@ -225,6 +235,9 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             if (stopped.ContainsKey(request.SessionId)) throw new InvalidOperationException("Playback session already stopped; create a new session.");
             if (session.Owner != owner || session.Start.MachineId != request.MachineId || session.Start.Password != request.Token || session.Start.ExecutionId != request.ExecutionId)
                 throw new InvalidOperationException("Session identity conflict.");
+            // A URL is immutable within a session; a new profile starts a new session.
+            if (request.AudioUrl is not null && !new Uri(session.Start.Url).Equals(new Uri(request.AudioUrl)))
+                throw new InvalidOperationException("Playback audio URL changed; create a new session.");
             // Client activity, rather than an AI acknowledgment, renews the playback lease.
             // A retry may still carry the previous expiry: never shorten a renewed credential.
             if (request.ExpiresAtUtc > session.Expires) session.Expires = request.ExpiresAtUtc;
@@ -262,6 +275,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
     /// <summary>Maintains active sessions and releases their resources during host shutdown.</summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var inventory=PublishDirectory(stoppingToken);
         // Start from current inbox tail: a service restart must not replay old production executions.
         // A control interruption does not prove machining ended; explicit execution lifecycle stops remain authoritative.
         while (true) { var tail = inbox.ReadAfter(cursor, 1000); if (tail.Count == 0) break; cursor = tail[^1].Ordinal; }
@@ -333,6 +347,29 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             // heartbeat/send. It is normal completion, not an analysis failure.
             // Transport deadlines while the host is running still use retry handling.
         }
+        finally { await inventory; }
+    }
+
+    /// <summary>Publishes the inventory on separate idle channels so the Analyzer menu is ready without a program execution.</summary>
+    private async Task PublishDirectory(CancellationToken token)
+    {
+        if(administration is null)return;
+        try
+        {
+            while(!token.IsCancellationRequested)
+            {
+                var destinations=administration.Clients().SelectMany(c=>c.MachineIds).Distinct().Select(id=>configurations.Read(id))
+                    .Where(c=>c.AnalyzerRealtimeEnabled||c.AnalyzerPlaybackEnabled).Select(c=>(c.AnalyzerHost,c.AnalyzerPort,c.AnalyzerCertificateSha256)).Distinct().ToArray();
+                foreach(var destination in destinations)
+                {
+                    try{await Channel(Guid.Empty,destination.AnalyzerHost,destination.AnalyzerPort,destination.AnalyzerCertificateSha256,true).Send("analysis.ping",new{},token);}
+                    catch(Exception error)when(error is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException or ObjectDisposedException)
+                    {if(token.IsCancellationRequested)return;logger.LogDebug("Analyzer inventory connection unavailable ({Type}).",error.GetType().Name);}
+                }
+                await Task.Delay(1000,token);
+            }
+        }
+        catch(OperationCanceledException)when(token.IsCancellationRequested){ }
     }
 
     /// <summary>Processes a Driver notification while preserving the active analysis session identity.</summary>

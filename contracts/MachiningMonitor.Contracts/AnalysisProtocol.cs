@@ -37,3 +37,6 @@ public sealed record AnalysisStop(Guid SessionId);
 /// Correlates an Analyzer acknowledgment with its session and reports control or audio-readiness state.
 /// </summary>
 public sealed record AnalysisAccepted(Guid SessionId, string State);
+
+/// <summary>Advertises one configured machine to Analyzer presentation clients without sharing credentials.</summary>
+public sealed record AnalysisMachine(Guid MachineId, string MachineName);
