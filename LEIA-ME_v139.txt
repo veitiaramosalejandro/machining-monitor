@@ -1,7 +1,0 @@
-MachiningMonitor v139 — filtrar valores ajustados no Analyzer
-
-Base: MachiningMonitor_v138_RecordingManager_Web_7445_Fonte.zip, de 24/11/2026 às 23:38. Inclui o RecordingManager Web na porta 7445 e todas as alterações dessa base.
-
-O Analyzer deixa de mostrar as alterações dos campos AdjustedSpindleRpm e AdjustedFeedMmPerMin. Estes valores continuam a ser recebidos e conservados no contexto de análise. Os restantes campos mantêm as regras de apresentação existentes.
-
-Atualizar apenas o Analyzer para esta alteração de comportamento. O pacote de fontes completo conserva o RecordingManager e os restantes componentes da última v138.

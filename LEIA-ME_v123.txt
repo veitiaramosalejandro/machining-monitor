@@ -1,9 +1,0 @@
-﻿MachiningMonitor v123 — contexto e verificacao independente de fontes
-
-Base: solucao completa v122.
-Strategy usa MachiningStrategy? com 34 valores e comentarios descritivos. Simulacao, JSON, gravacao e persistencia adaptados.
-Configuracao do servico: botoes separados para audio externo em tempo real, audio externo gravado e camaras; apenas a categoria selecionada e verificada, sem guardar a configuracao nem alterar o modo de gravacao.
-O audio gravado requer uma reproducao em curso e utiliza o perfil selecionado na sua ComboBox. As palavras-passe guardadas sao utilizadas nas verificacoes sem serem expostas ao browser.
-Usar com PowerShell v363, que inclui ComboBox de contexto e tooltips PT/EN por opcao.
-
-Correcao completa RTSP — requer tambem PowerShell v363 corrigido: a autenticacao da emissao do Gestor aceitava apenas tokens ao ativar a analise, ignorando o acesso configurado. O Gestor passa a aceitar as credenciais configuradas e os tokens separadamente; guardar uma alteracao de acesso atualiza a emissao em ambos os modos. O servico usa as credenciais do perfil quando foram fornecidas; o token temporario e usado quando nao existe palavra-passe no perfil. Testado com o autenticador HTTP real do Gestor, MediaMTX e a verificacao FFmpeg do servico, incluindo coexistencia, revogacao, troca de palavra-passe e caracteres especiais.

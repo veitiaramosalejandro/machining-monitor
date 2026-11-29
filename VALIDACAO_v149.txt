@@ -1,9 +1,0 @@
-MachiningMonitor v149 — validation
-
-- Full solution build: zero warnings and zero errors.
-- Documentation check: 886 handwritten type/method/constructor/delegate declarations across 150 C# files; no missing summaries.
-- All XML documentation is valid and every summary has a preceding blank line; 149 properties also carry documentation.
-- Added 225 reviewed summaries, 34 configuration/SDK property summaries and 14 explanatory remarks.
-- Code-token comparison against v148: 149 handwritten C# files unchanged; only the documentation-check executable intentionally changed logic.
-- 131 parameter, project, database and PowerShell files remain byte-for-byte unchanged.
-- English wording reviewed; generated EF designer/model snapshots and compiler outputs excluded from manual coverage.

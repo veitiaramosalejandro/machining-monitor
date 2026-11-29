@@ -19,6 +19,8 @@ var root=Path.Combine(Path.GetTempPath(),"control-device-"+Guid.NewGuid().ToStri
 Environment.SetEnvironmentVariable("MACHININGMONITOR_HOME",root);
 Environment.SetEnvironmentVariable("CONTROLDEVICESIMULATOR_QUEUE_HOME",Path.Combine(root,"quality-queue"));
 int checks=0;
+if(args.Contains("--driver-profiles-only")){DriverProfileChecks.Run(root);return;}
+if(args.Contains("--device-ui-only")){ControlDeviceUiChecks.Run(root);return;}
 if(args.Contains("--service-credentials-only")){DeviceServiceCredentialChecks.Run(root);return;}
 void Check(bool value,string message){if(!value)throw new Exception(message);checks++;Console.WriteLine("PASS "+message);}
 async Task Until(Func<bool> ready,string label){using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));try{while(!ready())await Task.Delay(50,timeout.Token);}catch(OperationCanceledException){throw new Exception("Timed out: "+label);}Check(true,label);}
@@ -167,6 +169,24 @@ var otherAdmin=new HttpClient{BaseAddress=http.BaseAddress};otherAdmin.DefaultRe
 await Task.Delay(1500);Check(!live.Any(p=>p.TryGetProperty("context",out _))&&!device.CanClassify,"Device waits for execution start instead of receiving a completed historical context");
 Check(!servicePeer.Data.Any(p=>p.TryGetProperty("context",out var c)&&c.GetProperty("machineId").GetGuid()==machine),"Global device service does not receive an unfinished historical Running context before a fresh Driver start");
 var listsBefore=MachineListCount();
+Environment.SetEnvironmentVariable("CONTROLDEVICESIMULATOR_QUEUE_HOME",Path.Combine(root,"global-simulator-queue"));
+using var globalSimulator=new ControlDeviceSession("tls://localhost:"+socketPort,qualityKey);
+var globalSimulatorFrames=new ConcurrentQueue<JsonElement>();globalSimulator.ServiceDataReceived+=globalSimulatorFrames.Enqueue;globalSimulator.Start();
+await Until(()=>globalSimulator.Machines.Length==2,"Global simulator authenticates without a machine and receives selectable names and IDs");
+Check(globalSimulator.SelectedMachineId==Guid.Empty&&!globalSimulator.CanClassify,"Global simulator requires a machine selection before classification");
+await Until(()=>globalSimulatorFrames.Any(p=>p.TryGetProperty("context",out var c)&&c.GetProperty("machineId").GetGuid()==secondMachine),"Global simulator caches production contexts before machine selection");
+globalSimulator.SelectMachine(secondMachine);Check(globalSimulator.CanClassify,"Selecting an active machine uses its received cached context");
+var globalReceipt=await globalSimulator.ClassifyAsync(QualityClassification.Good,"Global simulator selected second machine");
+Check(app.Services.GetRequiredService<LocalInbox>().Find(globalReceipt.MessageId)!.Message.MachineId==secondMachine,"Global simulator classification carries the selected machine identity");
+var globalListReceipts=globalSimulatorFrames.Count(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="machineList");
+globalSimulator.SelectMachine(machine);Check(!globalSimulator.CanClassify,"Switching to a machine without a current execution clears classification readiness");
+await Task.Delay(1200);Check(globalSimulatorFrames.Count(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="machineList")==globalListReceipts,"Machine selection does not reconnect the global transport or request another directory");
+var invalidSelectionRejected=false;try{globalSimulator.SelectMachine(Guid.NewGuid());}catch(ArgumentException){invalidSelectionRejected=true;}Check(invalidSelectionRejected,"Global simulator rejects identities absent from its received directory");
+using var anotherGlobalSimulator=new ControlDeviceSession("tls://localhost:"+socketPort,qualityKey);anotherGlobalSimulator.Start();
+await Until(()=>anotherGlobalSimulator.Machines.Length==2,"A second global simulator opens concurrently in the same queue home with an independent durable slot");
+anotherGlobalSimulator.SelectMachine(secondMachine);
+await Until(()=>anotherGlobalSimulator.CanClassify,"Second instance selects a different active machine independently");
+Check(globalSimulator.SelectedMachineId==machine&&!globalSimulator.CanClassify,"Selecting a machine in another instance does not change the first instance selection or readiness");
 var source=Guid.NewGuid();var execution=Guid.NewGuid().ToString("N");var at=DateTimeOffset.UtcNow;
 var context=new MachiningContext{MachineId=machine,MachineName="Quality test CNC",DriverSessionId=source,ContextId=Guid.NewGuid(),ExecutionId=execution,Sequence=1,OccurredAtUtc=at,ProgramName="PART.NC",MachineState=MachineState.Running,MachineActivity=MachineActivity.Machining,Operator="Steel",QualityClassification=QualityClassification.Unclassified};
 var start=new MachiningEvent{EventId=Guid.NewGuid(),MachineId=machine,DriverSessionId=source,Sequence=1,OccurredAtUtc=at,ExecutionId=execution,ContextId=context.ContextId,ProgramName=context.ProgramName,Occurrence=EventOccurrence.ExecutionStarted,Value=AnalysisContextJson.Write(context)};
@@ -194,6 +214,9 @@ using(var lateDevice=new ControlDeviceSession("tls://localhost:"+socketPort,mach
     Check(lateFrames[0].GetProperty("kind").GetString()=="machineList"&&lateFrames[0].GetProperty("machines").GetArrayLength()==2&&lateFrames.Count(p=>p.TryGetProperty("kind",out var k)&&k.GetString()=="machineList")==1,"Late connections receive one machineList on authentication and no extra list for the active program");
     Check(!lateEvents.Any(p=>p.TryGetProperty("event",out _)),"New connections receive current context without replaying historical Driver events");
 }
+await Until(()=>globalSimulator.CanClassify,"Selected first machine becomes ready only after its own Driver execution starts");
+var firstGlobalReceipt=await globalSimulator.ClassifyAsync(QualityClassification.Acceptable,"Global simulator selected first machine");
+Check(app.Services.GetRequiredService<LocalInbox>().Find(firstGlobalReceipt.MessageId)!.Message.MachineId==machine,"One global simulator connection classifies two different selected machines");
 var receipt=await device.ClassifyAsync(QualityClassification.Excellent,"Operator classified the cut");Check(receipt.MessageId!=Guid.Empty,"Classification accepted durably with device key");Check(device.LastDeliveredClassification==QualityClassification.Excellent,"Classification log uses the actual accepted classification, including its enum number/name");
 var journal=app.Services.GetRequiredService<RecordingJournal>();
 await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow)?.QualityClassification==QualityClassification.Excellent,"Recording context updated from independent device session");
@@ -271,10 +294,25 @@ var stateForLog=LifecycleEvents.StatusChanges(start,2,3)[0];
 Check(serviceLog.Receive(JsonSerializer.SerializeToElement(new{kind="event",@event=stateForLog})).Single()=="[Evento] MachineStateChanged; Value = 2 (Running)","Received events have their own label and readable enum value");
 Check(serviceLog.Receive(JsonSerializer.SerializeToElement(new{kind="event",@event=start})).Single()=="[Evento] ExecutionStarted; Value = contexto inicial","Start-event logging summarises its context without dumping identities");
 config=store.Read(machine);config.AnalyzerRealtimeEnabled=true;store.Save(machine,config);
+globalSimulator.SelectMachine(secondMachine);
+using(var removedSelected=await http.PostAsJsonAsync("/api/recording/remove-machine/"+secondMachine,new{confirm=true,password="Fixture-Only-160"}))removedSelected.EnsureSuccessStatusCode();
+await Until(()=>globalSimulator.Machines.All(m=>m.MachineId!=secondMachine)&&globalSimulator.SelectedMachineId==Guid.Empty&&!globalSimulator.CanClassify,"Removing the selected machine clears the selection, cached context and classification readiness");
 var oldKey=qualityKey;using(var rotated=await http.PostAsJsonAsync("/api/recording/quality-key/"+machine,new{confirm=true}))rotated.EnsureSuccessStatusCode();Check(!admin.Clients().Any(c=>c.KeySha256==Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(oldKey)))) ,"Rotating device key revokes old key without rotating Driver key");Check(admin.Clients().Any(c=>c.KeySha256==driverGrant.KeySha256),"Driver key survives device key rotation");
 Check(!await server.ProbeAsync(machine,"Quality",default),"Revoked device connection no longer passes probe");
 // Exercise manually chosen Driver values over the real persistent TLS client.
 Environment.SetEnvironmentVariable("DRIVERSIMULATOR_QUEUE_HOME",Path.Combine(root,"manual-driver-queue"));
+var parallelAdded=await http.PostAsJsonAsync("/api/recording/machines",new{machineName="Parallel Driver CNC"});parallelAdded.EnsureSuccessStatusCode();var parallelMachineJson=await parallelAdded.Content.ReadFromJsonAsync<JsonElement>();var parallelMachine=parallelMachineJson.GetProperty("machineId").GetGuid();var parallelKey=parallelMachineJson.GetProperty("driverKey").GetString()!;
+using(var firstDriver=new DriverSimulator.SimulationSession("tls://localhost:"+socketPort,machine,driverKey,"PARALLEL-A.NC","Driver A","WORK-A"))
+using(var anotherSameMachine=new DriverSimulator.SimulationSession("tls://localhost:"+socketPort,machine,driverKey,"IDLE.NC"))
+using(var secondDriver=new DriverSimulator.SimulationSession("tls://localhost:"+socketPort,parallelMachine,parallelKey,"PARALLEL-B.NC","Driver B","WORK-B"))
+{
+    Check(true,"Concurrent Driver instances open independent queues even when both initially load the same machine");
+    await Task.WhenAll(firstDriver.SendOccurrenceAsync(EventOccurrence.ExecutionStarted,""),secondDriver.SendOccurrenceAsync(EventOccurrence.ExecutionStarted,""));
+    await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow,firstDriver.ExecutionId)?.ProgramName=="PARALLEL-A.NC"&&journal.LatestContext(parallelMachine,DateTimeOffset.UtcNow,secondDriver.ExecutionId)?.ProgramName=="PARALLEL-B.NC","One service processes simultaneous Driver executions for different machines");
+    Check(journal.LatestContext(machine,DateTimeOffset.UtcNow,firstDriver.ExecutionId)?.Work=="WORK-A"&&journal.LatestContext(parallelMachine,DateTimeOffset.UtcNow,secondDriver.ExecutionId)?.Work=="WORK-B","Parallel Driver programs and work orders remain isolated by machine");
+    await Task.WhenAll(firstDriver.CompleteBeforeCloseAsync(),secondDriver.CompleteBeforeCloseAsync());
+    await Until(()=>journal.Find(machine,firstDriver.ExecutionId)?.DriverEndedAtUtc is not null&&journal.Find(parallelMachine,secondDriver.ExecutionId)?.DriverEndedAtUtc is not null,"Both parallel Driver executions receive independent completion records");
+}
 using(var simulator=new DriverSimulator.SimulationSession("tls://localhost:"+socketPort,machine,driverKey,"MANUAL.NC","Manual values","ORDER-4096")) {
     await simulator.SendOccurrenceAsync(EventOccurrence.ExecutionStarted,"");
     await Until(()=>journal.LatestContext(machine,DateTimeOffset.UtcNow,simulator.ExecutionId) is {SpindleOverridePercent:100,FeedOverridePercent:100},"Random Driver context starts with both overrides at 100 percent");

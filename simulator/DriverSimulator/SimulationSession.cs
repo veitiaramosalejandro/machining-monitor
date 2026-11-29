@@ -103,10 +103,16 @@ public sealed class SimulationSession : IDisposable
             var queueRoot = Environment.GetEnvironmentVariable("DRIVERSIMULATOR_QUEUE_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MachiningMonitor", "DriverSimulator", "queues");
             var endpoint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{uri.Host.ToLowerInvariant()}:{uri.Port}:{machine:D}")));
             var caPath = Environment.GetEnvironmentVariable("MACHININGMONITOR_TLS_CA");
+            // Reuse the legacy queue when free; other instances get independent
+            // persistent slots rather than failing on the first queue lease.
+            for(var slot=0; ; slot++)
+            {
+            try
+            {
             sockets = new PersistentDriverClient(new DriverClientOptions
             {
                 Host = uri.Host, Port = uri.Port > 0 ? uri.Port : 7443, MachineId = machine,
-                QueueDirectory = Path.Combine(queueRoot, endpoint), ApiKeyProvider = _ => ValueTask.FromResult(key),
+                QueueDirectory = slot==0?Path.Combine(queueRoot,endpoint):Path.Combine(queueRoot,endpoint,"instance-"+slot), ApiKeyProvider = _ => ValueTask.FromResult(key),
                 TrustedCaCertificatePath = caPath, ReceiveCurrentContext = true,
                 NotificationHandler = async (notification, token) =>
                 {
@@ -134,6 +140,10 @@ public sealed class SimulationSession : IDisposable
                 // The explicit private-CA laboratory mode retains the v66 simulator policy; the library defaults to online revocation.
                 RevocationMode = string.IsNullOrWhiteSpace(caPath) ? System.Security.Cryptography.X509Certificates.X509RevocationMode.Online : System.Security.Cryptography.X509Certificates.X509RevocationMode.NoCheck
             });
+            break;
+            }
+            catch(DriverQueueIdentityException) when(slot<255) { }
+            }
             sockets.Subscribe(ExecutionId);
             sockets.StatusChanged += state => ownerContext?.Post(_ => ConnectionStatusChanged?.Invoke(state.State.ToString() + (state.Error is null ? "" : ": " + state.Error.Message)), null);
             sockets.Start();

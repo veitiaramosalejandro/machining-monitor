@@ -285,11 +285,11 @@ $('#sourcesDialog').onclose=()=>sourceCheckController?.abort();
 async function checkSources(source,button){
  if(!config||!canConfigure||sourceCheckController)return;readFields();
  const controller=new AbortController();sourceCheckController=controller;for(const id of ['checkLiveAudio','checkRecordedAudio','checkCameras'])$('#'+id).disabled=true;
- $('#closeSources').textContent=t('Cancelar');$('#sourcesResults').replaceChildren();$('#sourcesStatus').textContent=t('A verificar as fontes selecionadas…');$('#sourcesDialog').showModal();
+ $('#closeSources').textContent=t('Cancelar');$('#sourcesResults').replaceChildren();$('#sourcesStatus').style.color='';$('#sourcesStatus').textContent=t('A verificar as fontes selecionadas…');$('#sourcesDialog').showModal();
  try{const result=await api('/api/recording/check-sources/'+encodeURIComponent($('#machine').value)+'?source='+encodeURIComponent(source),'POST',config,controller.signal);if(controller.signal.aborted)return;
- $('#sourcesStatus').textContent=t(result.sources.length?'Verificação concluída. A configuração não foi guardada.':'Não existem fontes selecionadas para esta verificação.');
+ $('#sourcesStatus').textContent=t(result.sources.length?'Verificação concluída. A configuração não foi guardada.':'Não existem fontes selecionadas para esta verificação.');$('#sourcesStatus').style.color=result.sources.length&&result.sources.every(source=>source.available)?'#146644':'#b45309';
  for(const source of result.sources){const item=el('p');item.className=source.available?'source-available':'source-unavailable';item.append(document.createTextNode(t(source.kind==='camera'?'Câmara':'Áudio')+' · '+t(source.name)+': '+t(source.available?'Disponível.':'Indisponível.')+' '+(source.available?'':t(source.information))));$('#sourcesResults').append(item)}
- }catch(error){$('#sourcesStatus').textContent=t(controller.signal.aborted?'Verificação cancelada.':error.message)}
+ }catch(error){$('#sourcesStatus').textContent=t(controller.signal.aborted?'Verificação cancelada.':error.message);$('#sourcesStatus').style.color='#b45309'}
  finally{if(sourceCheckController===controller){sourceCheckController=null;$('#closeSources').textContent=t('Fechar');for(const id of ['checkLiveAudio','checkRecordedAudio','checkCameras'])$('#'+id).disabled=!canConfigure||!$('#machine').value}}
 };
 
@@ -441,8 +441,8 @@ checkDeviceService.onclick=async()=>{
  if(!canConfigure||connectionCheckController)return;
  const controller=new AbortController();connectionCheckController=controller;checkDeviceService.disabled=true;
  $('#connectionCheckTitle').textContent=t('Ligação ao Serviço de dispositivos');$('#connectionCheckMachine').textContent=t('Serviço comum a todas as máquinas');$('#connectionCheckResult').textContent=t('A verificar a ligação…');$('#connectionCheckResult').style.color='';$('#closeConnectionCheck').textContent=t('Cancelar');$('#connectionCheckDialog').showModal();
- try{const result=await api('/api/recording/device-service/check','POST',{},controller.signal);if(controller.signal.aborted)return;$('#deviceServiceStatus').textContent=t(result.connected?'Ligado':'Sem ligação');$('#connectionCheckResult').textContent=t(result.connected?'Ligação confirmada.':'O Serviço de dispositivos não respondeu. Verifique a ligação e a chave de acesso.')}
- catch(error){$('#connectionCheckResult').textContent=t(controller.signal.aborted?'Verificação cancelada.':error.message);$('#deviceServiceStatus').textContent=t('Sem verificação')}
+ try{const result=await api('/api/recording/device-service/check','POST',{},controller.signal);if(controller.signal.aborted)return;$('#deviceServiceStatus').textContent=t(result.connected?'Ligado':'Sem ligação');$('#connectionCheckResult').textContent=t(result.connected?'Ligação confirmada.':'O Serviço de dispositivos não respondeu. Verifique a ligação e a chave de acesso.');const color=result.connected?'#146644':'#b45309';$('#connectionCheckResult').style.color=color;$('#deviceServiceStatus').style.color=color}
+ catch(error){$('#connectionCheckResult').textContent=t(controller.signal.aborted?'Verificação cancelada.':error.message);$('#deviceServiceStatus').textContent=t('Sem verificação');$('#connectionCheckResult').style.color='#b45309';$('#deviceServiceStatus').style.color='#b45309'}
  finally{if(connectionCheckController===controller)connectionCheckController=null;checkDeviceService.disabled=!canConfigure;$('#closeConnectionCheck').textContent=t('Fechar')}
 };
 </script></body></html>

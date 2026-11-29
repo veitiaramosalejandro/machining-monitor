@@ -1,8 +1,0 @@
-﻿Validacao v133
-
-AnalysisFlow.Checks: 367 verificacoes passaram com HTTPS/TLS local real, incluindo indentacao e rececao dos estados Idle no Analyzer antes do stop.
-ContextFlow.Checks: passou. Verificados grupos inicio/estado/atividade e conclusao/estado/atividade na fila real; numeros dos enumeraveis; source sequence ordenada e sem colisoes; timestamps simultaneos; identidade e ausencia de duplicados em reenvios; rollback completo quando a fila nao tem capacidade para os tres eventos.
-PowerShell: Test-RecordingEnumRead365.ps1 passou com o leitor real e segmentos de classificacao para Good, "4" e 4; todos os nomes de qualidade e mapeamentos numericos de estado/atividade. Test-PauseSession127.ps1 passou, incluindo editores modais.
-Sumarios C#: linha em branco anterior verificada.
-
-Compilacao completa: zero erros e zero avisos.

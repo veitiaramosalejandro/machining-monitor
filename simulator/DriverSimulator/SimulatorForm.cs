@@ -97,6 +97,9 @@ public sealed class SimulatorForm : Form
     {
         Interval = 1500
     };
+    private readonly ComboBox profiles=new(){Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList};
+    private readonly Button newProfile=new(){Text="Novo Driver",AutoSize=true};
+    private string? selectedProfile;
     private SimulationSession? session;
     private bool busy, polling, loading = true;
     private bool closing, closeReady;
@@ -108,8 +111,8 @@ public sealed class SimulatorForm : Form
     {
         // The form controls simulation events only; real recording is performed remotely by the service.
         Text = "DriverSimulator — TCP/TLS";
-        ClientSize = new Size(700, 612);
-        MinimumSize = new Size(640, 612);
+        ClientSize = new Size(760, 780);
+        MinimumSize = new Size(700, 720);
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 10);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -128,6 +131,8 @@ public sealed class SimulatorForm : Form
         root.Controls.Add(new Label { Text = "Ligação TCP/TLS ao serviço. A execução é controlada pelas eventos.", AutoSize = true, Margin = new Padding(3, 0, 3, 12) }, 0, 1);
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145));
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var profileRow=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true};profiles.Width=350;profileRow.Controls.Add(profiles);profileRow.Controls.Add(newProfile);
+        AddField("Driver / máquina",profileRow);
         AddField("Endereço do serviço", address);
         AddField("MachineId (GUID)", machine);
         AddField("Nome da máquina", machineName);
@@ -193,7 +198,12 @@ public sealed class SimulatorForm : Form
             Write("Não foi possível carregar as definições guardadas.");
         }
 
+        RefreshProfiles();
         loading = false;
+        profiles.FormattingEnabled=true;
+        profiles.Format+=(_,e)=>{if(e.ListItem is SimulatorSettings item)e.Value=profiles.Items.Cast<SimulatorSettings>().Count(p=>p.ToString()==item.ToString())>1?item+" ("+item.ServiceUrl+", "+item.Machine+")":item.ToString();};
+        profiles.SelectedIndexChanged+=(_,_)=>SelectProfile();
+        newProfile.Click+=(_,_)=>NewProfile();
         foreach (var input in new[]
         {
             address,
@@ -209,12 +219,14 @@ public sealed class SimulatorForm : Form
             {
                 if (!loading)
                 {
+                    if(input==address||input==machine||input==machineName||input==key)sendOccurrence.Enabled=false;
                     saveTimer.Stop();
                     saveTimer.Start();
                 }
             };
         saveTimer.Tick += (_, _) =>
         {
+            if(busy||closing)return;
             saveTimer.Stop();
             SaveSettings();
             ConnectFromFields();
@@ -256,7 +268,7 @@ public sealed class SimulatorForm : Form
     // Display the four parameters used to create the next session.
 
     /// <summary>Adds a consistently aligned label and input row to the simulator connection form.</summary>
-    private void AddField(string title, TextBox input)
+    private void AddField(string title, Control input)
     {
         var row = fields.RowCount++;
         fields.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -284,6 +296,7 @@ public sealed class SimulatorForm : Form
                 Program = program.Text,
                 Work = work.Text
             }.Save(key.Text.Trim());
+            RefreshProfiles();
         }
         catch (Exception error)when (error is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
         {
@@ -291,10 +304,52 @@ public sealed class SimulatorForm : Form
         }
     }
 
+    /// <summary>Reloads the independently saved machine profiles without applying another window's selection.</summary>
+    private void RefreshProfiles()
+    {
+        var previousLoading=loading;loading=true;
+        try
+        {
+            var identity=new SimulatorSettings{ServiceUrl=address.Text.Trim(),Machine=machine.Text.Trim()}.ProfileId;
+            var saved=SimulatorSettings.LoadProfiles();profiles.Items.Clear();foreach(var item in saved)profiles.Items.Add(item);
+            profiles.SelectedItem=saved.FirstOrDefault(p=>p.ProfileId==identity);selectedProfile=(profiles.SelectedItem as SimulatorSettings)?.ProfileId;
+        }
+        finally{loading=previousLoading;}
+    }
+
+    /// <summary>Applies one machine's saved connection and key only when no execution is active.</summary>
+    private void SelectProfile()
+    {
+        if(loading||profiles.SelectedItem is not SimulatorSettings chosen)return;
+        // Changing windows is allowed, but changing the identity of this active
+        // execution would disconnect its Driver before its end event is accepted.
+        if(busy||closing||(session?.StartAttempted==true&&!session.ExecutionFinished)){loading=true;profiles.SelectedItem=profiles.Items.Cast<SimulatorSettings>().FirstOrDefault(p=>p.ProfileId==selectedProfile);loading=false;status.Text="Termine a execução antes de mudar de máquina.";return;}
+        var changedProfile=chosen.ProfileId!=selectedProfile;
+        saveTimer.Stop();SaveSettings();
+        // Keep each window's visible history associated with its current Driver.
+        if(changedProfile)log.Clear();
+        loading=true;
+        try{address.Text=chosen.ServiceUrl;machine.Text=chosen.Machine;machineName.Text=chosen.MachineName;program.Text=chosen.Program;work.Text=chosen.Work;key.Text=chosen.ReadKey();selectedProfile=chosen.ProfileId;}
+        catch(Exception error)when(error is System.Security.Cryptography.CryptographicException or FormatException){key.Text="";Write("Não foi possível ler a chave deste Driver. Introduza-a novamente.");}
+        finally{loading=false;}
+        RefreshProfiles();ConnectFromFields();
+    }
+
+    /// <summary>Starts a new editable machine profile while retaining every saved Driver key.</summary>
+    private void NewProfile()
+    {
+        if(busy||closing||(session?.StartAttempted==true&&!session.ExecutionFinished))return;
+        saveTimer.Stop();SaveSettings();session?.Dispose();session=null;connectionFingerprint=null;log.Clear();
+        loading=true;try{profiles.SelectedIndex=-1;selectedProfile=null;machine.Clear();machineName.Clear();key.Clear();work.Clear();}finally{loading=false;}
+        status.Text="Configure a máquina e a respetiva chave do Driver.";machine.Focus();UpdateControls();
+    }
+
     /// <summary>Enables event controls while a configured socket client is available.</summary>
     private void UpdateControls()
     {
         fields.Enabled = !busy && !closing;
+        profiles.Enabled=!busy&&!closing&&!(session?.StartAttempted==true&&!session.ExecutionFinished);newProfile.Enabled=profiles.Enabled;
+        address.Enabled=machine.Enabled=machineName.Enabled=key.Enabled=profiles.Enabled;
         sendOccurrence.Enabled = !busy && !closing && session is not null;
         occurrence.Enabled = sendOccurrence.Enabled;
         notes.Enabled = sendOccurrence.Enabled;
@@ -307,7 +362,7 @@ public sealed class SimulatorForm : Form
     /// </summary>
     private void ConnectFromFields()
     {
-        var fingerprint = string.Join("|", address.Text.Trim(), machine.Text.Trim(), key.Text.Trim());
+        var fingerprint = string.Join("|", address.Text.Trim(), machine.Text.Trim(), machineName.Text.Trim(), key.Text.Trim());
         if (fingerprint == connectionFingerprint && session is not null) return;
         session?.Dispose(); session = null; connectionFingerprint = null;
         try
@@ -332,7 +387,7 @@ public sealed class SimulatorForm : Form
             eventValue.Configure(((OccurrenceChoice)occurrence.SelectedItem!).Value,connected.CurrentContext);
             status.Text = "A estabelecer ligação TCP/TLS ao serviço…";
         }
-        catch (Exception error) when (error is ArgumentException or FormatException or IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is ArgumentException or FormatException or IOException or UnauthorizedAccessException or MachiningMonitor.Driver.Client.DriverClientException)
         {
             status.Text = error.Message;
             status.ForeColor = Color.FromArgb(180, 83, 9);

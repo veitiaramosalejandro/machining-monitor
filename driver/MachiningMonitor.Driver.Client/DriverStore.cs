@@ -126,7 +126,9 @@ internal sealed class DriverStore : IDisposable
         var id = data.GetProperty(kind == "context" ? "contextId" : "eventId").GetGuid();
         var session = data.GetProperty("driverSessionId").GetGuid();
         var sequence = data.GetProperty("sequence").GetInt64();
-        if (id == Guid.Empty || session == Guid.Empty || sequence <= 0 || data.GetProperty("machineId").GetGuid() != options.MachineId || data.GetProperty("schemaVersion").GetInt32() is not (6 or 7))
+        // Global transport is an explicit device-service opt-in, not an unrestricted
+        // Driver queue: only classifications with a real machine identity are accepted.
+        if (id == Guid.Empty || session == Guid.Empty || sequence <= 0 || (options.GlobalDeviceService ? data.GetProperty("machineId").GetGuid() == Guid.Empty || contract is not MachiningEvent { Occurrence: EventOccurrence.QualityClassificationChanged } : data.GetProperty("machineId").GetGuid() != options.MachineId) || data.GetProperty("schemaVersion").GetInt32() is not (6 or 7))
             throw new ArgumentException("Use non-empty contract identities, the configured machine, schema v6 or v7, and a positive source sequence.", nameof(contract));
         if (JsonSerializer.SerializeToUtf8Bytes(new SocketMessage(kind, Guid.NewGuid(), data), SocketProtocol.Json).Length > SocketProtocol.MaximumFrameBytes)
             throw new ArgumentException("The serialized contract exceeds the TCP frame limit.", nameof(contract));
