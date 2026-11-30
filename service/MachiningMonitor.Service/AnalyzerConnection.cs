@@ -15,12 +15,14 @@ namespace MachiningMonitor.Service;
 /// Serializes requests on one service-owned TLS channel and reannounces analysis sessions after
 /// reconnection.
 /// </summary>
-internal sealed class AnalyzerConnection(string host, int port, string pin) : IDisposable
+internal sealed class AnalyzerConnection(string host, int port, string pin, Func<AnalysisMachine[]>? directory=null) : IDisposable
 {
     private readonly SemaphoreSlim gate = new(1);
     private readonly HashSet<Guid> announced = [];
     private TcpClient? socket;
     private SslStream? stream;
+    private bool directorySupported;
+    private string? directorySnapshot;
 
     /// <summary>
     /// Connects and validates the Analyzer, announces an unannounced session and requires a correlated
@@ -55,6 +57,19 @@ internal sealed class AnalyzerConnection(string host, int port, string pin) : ID
                 });
                 await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host }, deadline.Token);
             }
+            // Negotiate the optional inventory command before using it; older
+            // Analyzer implementations continue receiving their existing protocol.
+            if(directory is not null&&directorySnapshot is null)
+            {
+                var ready=await Exchange("analysis.ping",new{},deadline.Token);
+                directorySupported=ready.TryGetProperty("capabilities",out var capabilities)&&capabilities.ValueKind==JsonValueKind.Array&&capabilities.EnumerateArray().Any(c=>c.GetString()=="machineList");
+                directorySnapshot="";
+            }
+            if(directorySupported&&directory is not null)
+            {
+                var machines=directory();var snapshot=JsonSerializer.Serialize(machines,SocketProtocol.Json);
+                if(snapshot!=directorySnapshot){await Exchange("analysis.machineList",new{machines},deadline.Token);directorySnapshot=snapshot;}
+            }
             var started = false;
             if (start is not null && !announced.Contains(start.SessionId))
             {
@@ -75,7 +90,7 @@ internal sealed class AnalyzerConnection(string host, int port, string pin) : ID
     /// Sends one framed command and validates its acknowledgment, rejecting unavailable audio when
     /// playback requires readiness.
     /// </summary>
-    private async Task Exchange(string type, object payload, CancellationToken token, bool requireAudio = false)
+    private async Task<JsonElement> Exchange(string type, object payload, CancellationToken token, bool requireAudio = false)
     {
         var id = Guid.NewGuid();
         await SocketProtocol.WriteAsync(stream!, SocketMessage.Create(type, id, payload), token);
@@ -83,13 +98,14 @@ internal sealed class AnalyzerConnection(string host, int port, string pin) : ID
         if (reply.Type != AnalysisProtocol.Accepted || reply.RequestId != id) throw new IOException("Analyzer did not acknowledge the command.");
         if (requireAudio && (type is "analysis.data" or "analysis.heartbeat") && reply.Payload.Deserialize<AnalysisAccepted>(SocketProtocol.Json)?.State == "audioReconnecting")
             throw new IOException("Audio is interrupted; playback must resynchronize.");
+        return reply.Payload.Clone();
     }
 
     /// <summary>
     /// Closes transport resources and forgets announcements so reconnecting reestablishes each analysis
     /// session.
     /// </summary>
-    private void Reset() { stream?.Dispose(); socket?.Dispose(); stream = null; socket = null; announced.Clear(); }
+    private void Reset() { stream?.Dispose(); socket?.Dispose(); stream = null; socket = null; announced.Clear();directorySnapshot=null;directorySupported=false; }
 
     /// <summary>
     /// Closes the Analyzer channel without fabricating an execution-end command.

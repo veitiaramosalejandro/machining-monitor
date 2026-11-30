@@ -32,10 +32,15 @@ internal static class Program
                 settings.CertificateStore, Environment.GetEnvironmentVariable("ANALYZER_CERTIFICATE_PASSWORD"));
             using var lifetime = new CancellationTokenSource();
             Console.CancelKeyPress += (_, e) => { e.Cancel = true; lifetime.Cancel(); };
-            await using var engine = new AnalysisEngine(ffmpeg, text => Console.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {text}"));
+            var configIndex=Array.IndexOf(args,"--config");
+            var cacheDirectory=Path.GetDirectoryName(configIndex>=0?Path.GetFullPath(args[configIndex+1]):AnalyzerSettings.SettingsPath)!;
+            var display=new AnalyzerDisplay(Path.Combine(cacheDirectory,"machines-"+port+".json"));
+            display.DirectoryChanged+=display.ShowMenu;display.ShowMenu();
+            await using var engine = new AnalysisEngine(ffmpeg, text => Console.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {text}"),display);
             var listener = new TcpListener(address, port);
             var clients = new List<Task>();
             listener.Start(); Console.WriteLine($"À escuta em {address}:{port}. Ctrl+C para terminar.");
+            _=display.ReadConsole(lifetime.Token);
             try
             {
                 while (!lifetime.IsCancellationRequested)
@@ -44,7 +49,7 @@ internal static class Program
                     socket.NoDelay = true;
                     Console.WriteLine("Ligação TCP recebida de " + socket.Client.RemoteEndPoint);
                     clients.RemoveAll(t => t.IsCompleted);
-                    clients.Add(Handle(socket, engine, certificate, lifetime.Token));
+                    clients.Add(Handle(socket, engine, certificate, lifetime.Token,display));
                 }
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -69,7 +74,7 @@ internal static class Program
     /// Authenticates one TLS peer and dispatches correlated start, data, heartbeat and stop frames to
     /// the shared analysis engine.
     /// </summary>
-    private static async Task Handle(TcpClient socket, AnalysisEngine engine, X509Certificate2 certificate, CancellationToken token)
+    private static async Task Handle(TcpClient socket, AnalysisEngine engine, X509Certificate2 certificate, CancellationToken token,AnalyzerDisplay display)
     {
         using (socket)
         {
@@ -82,7 +87,17 @@ internal static class Program
                 while (!token.IsCancellationRequested)
                 {
                     var message = await SocketProtocol.ReadAsync(stream, token);
+                    if(message.Type=="analysis.ping")
+                    {
+                        await SocketProtocol.WriteAsync(stream,SocketMessage.Create(AnalysisProtocol.Accepted,message.RequestId,new{sessionId=Guid.Empty,state="ready",capabilities=new[]{"machineList"}}),token);continue;
+                    }
                     AnalysisAccepted result;
+                    if(message.Type=="analysis.machineList")
+                    {
+                        display.UpdateMachines(message.Payload.GetProperty("machines").Deserialize<AnalysisMachine[]>(SocketProtocol.Json)??throw new JsonException());
+                        result=new(Guid.Empty,"machineListAccepted");
+                    }
+                    else
                     if (message.Type == AnalysisProtocol.Start)
                     {
                         var start = message.Payload.Deserialize<AnalysisStart>(SocketProtocol.Json) ?? throw new InvalidDataException("Missing start payload.");
@@ -97,7 +112,6 @@ internal static class Program
                         result = await engine.DataAsync(message.Payload.Deserialize<AnalysisData>(SocketProtocol.Json) ?? throw new InvalidDataException("Missing data."));
                     else if (message.Type == "analysis.heartbeat")
                         result = await engine.HeartbeatAsync(message.Payload.Deserialize<AnalysisStop>(SocketProtocol.Json)!.SessionId);
-                    else if (message.Type == "analysis.ping") result = new(Guid.Empty, "ready");
                     else throw new InvalidDataException("Unknown analyzer command.");
                     await SocketProtocol.WriteAsync(stream, SocketMessage.Create(AnalysisProtocol.Accepted, message.RequestId, result), token);
                 }

@@ -1,4 +1,4 @@
-using MachiningMonitor.Core;
+﻿using MachiningMonitor.Core;
 ﻿using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
@@ -531,6 +531,44 @@ try {
     var playbackOnly = store.Read(machine);playbackOnly.AnalyzerRealtimeEnabled = false;playbackOnly.AnalyzerPlaybackEnabled = true;store.Save(machine, playbackOnly);
     using var playbackPrepared = await http.PostAsJsonAsync($"/api/analysis/playback/{machine}/prepare", new { });
     Check(playbackPrepared.IsSuccessStatusCode, "recorded analysis can prepare independently of real-time");
+    // Two independent manager profiles must retain distinct machine/audio routing.
+    var profileMachine = Guid.NewGuid();
+    store.Save(profileMachine, new MachineRecordingConfiguration { MachineName = "Profile B", AnalyzerPlaybackEnabled = true,
+        AnalyzerHost = "localhost", AnalyzerPort = port, AnalyzerCertificateSha256 = pin });
+    var previousScope = security.Clients[0].MachineIds;
+    security.Clients[0].MachineIds = [machine, profileMachine];
+    security.Clients[0].CanConfigureRecording = true;
+    var profileA = packet with { SessionId = Guid.NewGuid(), Sequence = 1, Paused = false, AudioUrl = "rtsp://127.0.0.1:8555/audio" };
+    var profileB = packet with { MachineId = profileMachine, SessionId = Guid.NewGuid(), Sequence = 1, Paused = false, AudioUrl = "rtsp://127.0.0.1:8556/audio" };
+    var profileResponses = await Task.WhenAll(http.PostAsJsonAsync("/api/analysis/playback", profileA), http.PostAsJsonAsync("/api/analysis/playback", profileB));
+    foreach (var profileResponse in profileResponses) { Check(profileResponse.IsSuccessStatusCode, "independent manager profile accepted by shared service"); profileResponse.Dispose(); }
+    foreach (var profile in new[] { profileA, profileB })
+    {
+        var routed = received.Where(m => m.Type == AnalysisProtocol.Start).Select(m => m.Payload.Deserialize<AnalysisStart>(SocketProtocol.Json)!).Single(m => m.SessionId == profile.SessionId);
+        Check(routed.MachineId == profile.MachineId && routed.Url == profile.AudioUrl, "Analyzer receives each machine with its own session audio URL");
+        var routedContext = received.Where(m => m.Type == "analysis.data").Select(m => m.Payload.Deserialize<AnalysisData>(SocketProtocol.Json)!).Single(m => m.SessionId == profile.SessionId);
+        Check(AnalysisContextJson.Read(routedContext.Data).MachineId == profile.MachineId, "concurrent profile context keeps recording MachineId");
+    }
+    using (var changedUrl = await http.PostAsJsonAsync("/api/analysis/playback", profileA with { Sequence = 2, AudioUrl = profileB.AudioUrl }))
+        Check(changedUrl.StatusCode == HttpStatusCode.Conflict, "active session cannot switch another profile's audio URL");
+    foreach (var invalidUrl in new[] { "http://127.0.0.1:8556/audio", "rtsp://user:secret@localhost:8556/audio", "rtsp://localhost:8556/other" })
+    {
+        using var invalidSource = await http.PostAsJsonAsync("/api/analysis/playback", profileB with { SessionId = Guid.NewGuid(), AudioUrl = invalidUrl });
+        Check(invalidSource.StatusCode == HttpStatusCode.BadRequest, "session audio URL validates scheme, credentials and broadcast path");
+    }
+    security.Clients[0].CanConfigureRecording = false;
+    using (var deniedUrl = await http.PostAsJsonAsync("/api/analysis/playback", profileB with { SessionId = Guid.NewGuid() }))
+        Check(deniedUrl.StatusCode == HttpStatusCode.Forbidden, "Driver key cannot supply arbitrary session audio endpoints");
+    security.Clients[0].CanConfigureRecording = true;
+    using (var deniedMachine = await http.PostAsJsonAsync("/api/analysis/playback", profileB with { MachineId = Guid.NewGuid(), SessionId = Guid.NewGuid() }))
+        Check(deniedMachine.StatusCode == HttpStatusCode.Forbidden, "global playback URL support preserves machine permission scope");
+    foreach (var profile in new[] { profileA, profileB })
+    {
+        using var closed = await http.PostAsJsonAsync($"/api/analysis/playback/{profile.MachineId}/{profile.SessionId}/stop", new { });
+        Check(closed.IsSuccessStatusCode, "each concurrent profile stops independently");
+    }
+    security.Clients[0].CanConfigureRecording = false;
+    security.Clients[0].MachineIds = previousScope;
     await CheckStartupAndShutdown();
     Console.WriteLine($"PASS: {count} analysis checks.");
 } finally { await app.StopAsync(); await app.DisposeAsync(); lifetime.Cancel();listener.Stop();await listen;await Task.WhenAll(tasks);Directory.Delete(root,true); }
