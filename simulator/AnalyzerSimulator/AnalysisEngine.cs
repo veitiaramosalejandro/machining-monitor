@@ -238,7 +238,8 @@ public sealed class AnalysisEngine : IAsyncDisposable
             if (ended.Contains(request.SessionId)) throw new ArgumentException("Session already ended; create a new session.");
             if (active.TryGetValue(request.SessionId, out var old))
             {
-                if (old.Start != request) throw new ArgumentException("Session identity conflict.");
+                // Readiness is a per-command wait preference, not a source/session identity.
+                if (old.Start with { WaitForAudio = request.WaitForAudio } != request) throw new ArgumentException("Session identity conflict.");
                 Contact(old); selected = old.Audio;
             }
             else

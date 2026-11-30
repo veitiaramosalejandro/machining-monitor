@@ -82,7 +82,8 @@ public static class PlaybackContextMapper
         node["machineId"] = JsonValue.Create(request.MachineId);
         node["executionId"] = request.ExecutionId;
         if (!ValidGuid(node["contextId"])) node["contextId"] = JsonValue.Create(new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(request.SessionId + ":" + request.Sequence))[..16]));
-        if (!ValidGuid(node["driverSessionId"])) node["driverSessionId"] = JsonValue.Create(request.SessionId);
+        // Replays are isolated sources even when the recording retains its original Driver identity.
+        node["driverSessionId"] = JsonValue.Create(request.SessionId);
         if (node["sequence"] is null) node["sequence"] = request.Sequence;
         if (node["occurredAtUtc"] is null) node["occurredAtUtc"] = JsonValue.Create((request.SentAtUtc ?? sessionStartedAtUtc).ToUniversalTime());
         return AnalysisContextJson.Read(JsonSerializer.SerializeToElement(node));

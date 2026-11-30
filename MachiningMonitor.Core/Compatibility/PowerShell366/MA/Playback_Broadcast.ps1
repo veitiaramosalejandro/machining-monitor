@@ -22,7 +22,7 @@ function Get-BroadcastText([string]$English,[string]$Portuguese){
 Creates broadcast configuration for the v366 recording compatibility workflow.
 #>
 function New-BroadcastConfiguration {
-    return [pscustomobject][ordered]@{Version=6;ServiceApiKey='';ServiceApiKeyProtected='';ServiceCertificateSha256='';Enabled=$false;Address='127.0.0.1';Port=8555;Channels=2;Bitrate=192;AuthEnabled=$true;Username='audio';PasswordHash='';Password='';AnalyzerEnabled=$false;AnalyzerHost='127.0.0.1';AnalyzerPort=5001}
+    return [pscustomobject][ordered]@{Version=6;RecordingMachineAliases=@();ServiceApiKey='';ServiceApiKeyProtected='';ServiceCertificateSha256='';Enabled=$false;Address='127.0.0.1';Port=8555;Channels=2;Bitrate=192;AuthEnabled=$true;Username='audio';PasswordHash='';Password='';AnalyzerEnabled=$false;AnalyzerHost='127.0.0.1';AnalyzerPort=5001}
 }
 
 <#
@@ -37,7 +37,7 @@ function Read-BroadcastConfiguration([string]$Path){
         foreach($entry in @(@('AnalyserEnabled','AnalyzerEnabled'),@('AnalyserHost','AnalyzerHost'),@('AnalyserPort','AnalyzerPort'))){
             if(-not $saved.PSObject.Properties[$entry[1]] -and $saved.PSObject.Properties[$entry[0]]){$saved|Add-Member NoteProperty $entry[1] $saved.($entry[0])}
         }
-        foreach($name in @('Enabled','Address','Port','Channels','Bitrate','AuthEnabled','Username','PasswordHash','Password','AnalyzerEnabled','AnalyzerHost','AnalyzerPort','ServiceApiKeyProtected','ServiceCertificateSha256')){
+        foreach($name in @('RecordingMachineAliases','Enabled','Address','Port','Channels','Bitrate','AuthEnabled','Username','PasswordHash','Password','AnalyzerEnabled','AnalyzerHost','AnalyzerPort','ServiceApiKeyProtected','ServiceCertificateSha256')){
             if($null -ne $saved.PSObject.Properties[$name]){$config.$name=$saved.$name}
         }
         if($config.Enabled -isnot [bool] -or $config.AuthEnabled -isnot [bool]){throw 'Configuração de emissão inválida: as opções devem ser true/false.'}
@@ -148,7 +148,8 @@ function Stop-PlaybackBroadcast($State){
     $runtime=Get-ApplicationBroadcast
     if(-not $runtime){return}
     if($runtime.PlaybackState -eq $State){
-        Stop-AnalyzerPlayback
+        # Cleanup can follow EOF before the next timer tick; flush its final timeline too.
+        if($State.Ended){Stop-AnalyzerPlayback $State}else{Stop-AnalyzerPlayback}
         if($runtime.Session){$runtime.Session.Capture.SetProcess(0)}
         $runtime.Player=$null;$runtime.PlaybackState=$null
     }
@@ -346,6 +347,7 @@ function Save-BroadcastDialogSettings($Ui,[switch]$AccessOnly){
     if($Ui.Password.Text.Length){$hash=& $runtime.Engine {param($p) Assert-AudioPassword $p;Get-AudioCredentialHash $p} $Ui.Password.Text}
     if($Ui.Password.Text.Length){$plainPassword=$Ui.Password.Text}
     $next=New-BroadcastConfiguration
+    $next.RecordingMachineAliases=@($runtime.Config.RecordingMachineAliases)
     if($AccessOnly){
         foreach($property in $runtime.Config.PSObject.Properties){$next.($property.Name)=$property.Value}
     }else{

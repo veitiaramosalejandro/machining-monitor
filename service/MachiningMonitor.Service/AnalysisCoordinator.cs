@@ -30,6 +30,11 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         public bool FinalContextAcknowledged { get; set; }
         public long Sequence { get; set; }
         public MachiningContext? LastPlaybackContext { get; set; }
+        public MachiningContext? SubmittedPlaybackContext { get; set; }
+        public long SubmittedPlaybackSequence { get; set; }
+        public double PlaybackPosition { get; set; }
+        public MachiningContext? FinalPlaybackContext { get; set; }
+        public PlaybackDeviceDelivery PlaybackDevices { get; } = new();
         public DateTimeOffset Lease { get; set; } = DateTimeOffset.UtcNow.AddSeconds(20);
         public DateTimeOffset Expires { get; set; } = DateTimeOffset.MaxValue;
         public Guid DriverSessionId { get; set; }
@@ -50,18 +55,18 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         channels.GetOrAdd((machine, host, port, pin, priority), key => new(key.Host, key.Port, key.Pin, administration is null?null:()=>administration.Clients().SelectMany(c=>c.MachineIds).Distinct().Order().Select(id=>new AnalysisMachine(id,configurations.Read(id).MachineName)).ToArray()));
 
     /// <summary>Sends an ordered analysis command through the Service-owned channel.</summary>
-    private async Task<bool> Send(Session session, string type, object payload, CancellationToken token)
+    private async Task<bool> Send(Session session, string type, object payload, CancellationToken token, bool finishing = false)
     {
         var playback = session.Start.Origin == "RecordingManager";
         var config = configurations.Read(session.Start.MachineId);
         // Device delivery uses its existing authenticated socket and must not wait
         // for an Analyzer connection, audio availability or protocol acknowledgment.
-        if (type == "analysis.data") deviceSockets?.SendControlDeviceData(session.Start.MachineId, JsonSerializer.SerializeToElement(payload, SocketProtocol.Json), playback);
+        if (type == "analysis.data" && !playback) deviceSockets?.SendControlDeviceData(session.Start.MachineId, JsonSerializer.SerializeToElement(payload, SocketProtocol.Json), playback);
         if (!(playback ? config.AnalyzerPlaybackEnabled : config.AnalyzerRealtimeEnabled)) return false;
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, type == AnalysisProtocol.Stop ? CancellationToken.None : session.Pending.Token);
-        var channel = Channel(session.Start.MachineId, session.Host, session.Port, session.Certificate, type == AnalysisProtocol.Stop);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, type == AnalysisProtocol.Stop || finishing ? CancellationToken.None : session.Pending.Token);
+        var channel = Channel(session.Start.MachineId, session.Host, session.Port, session.Certificate, type == AnalysisProtocol.Stop || finishing);
         try {
-            var accepted = await channel.Send(type, payload, deadline.Token, type == AnalysisProtocol.Stop ? null : session.Start);
+            var accepted = await channel.Send(type, payload, deadline.Token, type == AnalysisProtocol.Stop ? null : finishing ? session.Start with { WaitForAudio = false } : session.Start, requireAudio: !finishing);
             return accepted;
         }
         catch (Exception e) when (type == AnalysisProtocol.Stop && !deadline.IsCancellationRequested && e is IOException or SocketException)
@@ -149,7 +154,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             try
             {
                 await coordinator.Prepare(machine, token);
-                return Results.Ok(new { state = "ready" });
+                return Results.Ok(new { state = "ready", playbackDeviceEvents = true, playbackEventProtocol = 1 });
             }
             catch (InvalidOperationException) { return Results.Problem(statusCode: 409, title: "Análise ao reproduzir gravações desativada para esta máquina."); }
             catch (Exception e) when (e is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException)
@@ -188,13 +193,14 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             {
                 if (coordinator.sessions.TryGetValue(session, out var item))
                 {
-                    try { await coordinator.Send(item, AnalysisProtocol.Stop, new AnalysisStop(session), CancellationToken.None); }
+                    try { await coordinator.CompletePlayback(item, CancellationToken.None); await coordinator.Send(item, AnalysisProtocol.Stop, new AnalysisStop(session), CancellationToken.None); }
                     catch (Exception e) when (e is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException)
                     {
                         // The Analyzer may already be gone. The local stop and
                         // token revocation must still complete without a 500.
                     }
-                    coordinator.sessions.TryRemove(session, out _);
+                    if (item.FinalContextAcknowledged || item.SubmittedPlaybackContext is null) coordinator.sessions.TryRemove(session, out _);
+                    else item.Lease = DateTimeOffset.UtcNow;
                 }
                 return Results.Ok(new { state = "stopped" });
             }
@@ -250,14 +256,18 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             var changed = session.LastPlaybackContext is null || !PlaybackContextMapper.SameValues(session.LastPlaybackContext, context);
             if (session.LastPlaybackContext is not null && request.Sequence == session.Sequence && changed)
                 throw new InvalidOperationException("Conflicting playback packet sequence.");
+            if (!request.Paused)
+            {
+                session.SubmittedPlaybackContext = context; session.SubmittedPlaybackSequence = request.Sequence; session.PlaybackPosition = request.PositionSeconds;
+            }
+            session.PlaybackDevices.Deliver(deviceSockets, context, request.Sequence, request.Paused ? [] : request.Events);
             if (!changed)
             {
                 // Keep the audio/readiness checks without resending the unchanged snapshot.
                 var restored = await Send(session, "analysis.heartbeat", new AnalysisStop(request.SessionId), token);
                 if (restored)
                     await Send(session, "analysis.data", new AnalysisData(request.SessionId, request.Sequence, "context", AnalysisContextJson.Write(session.LastPlaybackContext!), request.PositionSeconds), token);
-                else
-                    deviceSockets?.SendControlDeviceData(request.MachineId, JsonSerializer.SerializeToElement(new AnalysisData(request.SessionId, request.Sequence, "context", AnalysisContextJson.Write(session.LastPlaybackContext!), request.PositionSeconds), SocketProtocol.Json), playback: true);
+
             }
             else
             {
@@ -270,6 +280,23 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             session.Lease = DateTimeOffset.UtcNow.AddSeconds(20);
         }
         finally { session.Gate.Release(); }
+    }
+
+    /// <summary>Confirms the final Idle snapshot before ending playback, with device events independent of Analyzer availability.</summary>
+    private async Task CompletePlayback(Session session, CancellationToken token)
+    {
+        if (session.SubmittedPlaybackContext is null || session.FinalContextAcknowledged) return;
+        if (session.FinalPlaybackContext is null)
+        {
+            var final = AnalysisContextJson.Read(AnalysisContextJson.Write(session.SubmittedPlaybackContext));
+            final.ContextId = Guid.NewGuid(); final.Sequence = Math.Max(session.Sequence, session.SubmittedPlaybackSequence) + 1; final.OccurredAtUtc = DateTimeOffset.UtcNow;
+            final.MachineState = MachineState.Idle; final.MachineActivity = MachineActivity.Idle;
+            session.FinalPlaybackContext = final;
+        }
+        var context = session.FinalPlaybackContext;
+        session.PlaybackDevices.Deliver(deviceSockets, context, context.Sequence, [], true);
+        await Send(session, "analysis.data", new AnalysisData(session.Start.SessionId, context.Sequence, "context", AnalysisContextJson.Write(context), session.PlaybackPosition), token, finishing: true);
+        session.FinalContextAcknowledged = true;
     }
 
     /// <summary>Maintains active sessions and releases their resources during host shutdown.</summary>
@@ -321,6 +348,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
                                     if (session.Expires <= DateTimeOffset.UtcNow || session.Lease <= DateTimeOffset.UtcNow)
                                     {
                                         stopped.TryAdd(id, (session.Start.MachineId, session.Owner, DateTimeOffset.UtcNow)); session.Pending.Cancel();
+                                        if (session.Start.Origin == "RecordingManager") await CompletePlayback(session, stoppingToken);
                                         await Send(session, AnalysisProtocol.Stop, new AnalysisStop(id), stoppingToken); sessions.TryRemove(id, out _);
                                     }
                                 }

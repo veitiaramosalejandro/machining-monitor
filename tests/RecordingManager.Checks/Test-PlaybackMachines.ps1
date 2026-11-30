@@ -33,7 +33,7 @@ Write-Output 'PASS: per-recording playback MachineId, safe machine switching, co
 
 # Missing recording identity must never silently use another machine.
 $missing=Join-Path $testRoot 'missing';[void][IO.Directory]::CreateDirectory($missing)
-@{contexts=@(@{context=@{MachineName='Unknown'}})}|ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $missing 'contexts.json')
+@{contexts=@(@{context=@{Notes='No identity'}})}|ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $missing 'contexts.json')
 $rejected=$false
 try{[void](Get-PlaybackAnalysisMachine @{Split=@{Folder=$missing}})}catch{if($_.Exception.Message -match 'MachineId'){$rejected=$true}else{throw}}
 if(-not $rejected){throw 'Recording without a MachineId was silently routed.'}
@@ -56,3 +56,19 @@ $runtime.AnalyzerClient.StartedSession=$runtime.AnalysisId
 if((Get-PlaybackAnalysisDisplayStatus $stateB) -notmatch 'em curso'){throw 'Admitted recording analysis is not shown as active.'}
 if((Get-AnalyzerConnectionStatus) -notmatch 'Pedidos confirmados'){throw 'Active session acknowledgment is not reported.'}
 Write-Output 'PASS: active-session acknowledgments, visible 403 during playback/pause and truthful session admission status.'
+
+# Exact names and confirmed aliases must preserve unique, authorized machine scopes.
+$directory=[pscustomobject]@{machines=@($first.ToString(),$second.ToString());machineNames=[pscustomobject]@{}}
+$directory.machineNames|Add-Member NoteProperty $first.ToString() 'DMG MORI - DMU 50P'
+$directory.machineNames|Add-Member NoteProperty $second.ToString() 'CNC TESTE X1'
+$aliases=@([pscustomobject]@{Name='DMG MORI - DMU 50';MachineId=$first.ToString()})
+if((Select-RecordingMachineIdentity @('DMG MORI - DMU 50') $directory $aliases) -ne $first){throw 'Confirmed old-name alias was not resolved.'}
+if((Select-RecordingMachineIdentity @('CNC TESTE X1') $directory $aliases) -ne $second){throw 'Exact current name was not resolved.'}
+foreach($names in @(@('Unknown'),@('DMG MORI - DMU 50','CNC TESTE X1'))){
+    $denied=$false;try{[void](Select-RecordingMachineIdentity $names $directory $aliases)}catch{$denied=$true}
+    if(-not $denied){throw 'Unknown or conflicting names were silently routed.'}
+}
+$directory.machines=@($second.ToString())
+$denied=$false;try{[void](Select-RecordingMachineIdentity @('DMG MORI - DMU 50') $directory $aliases)}catch{$denied=$true}
+if(-not $denied){throw 'Alias bypassed current service machine authorization.'}
+Write-Output 'PASS: legacy names, confirmed aliases, unknown/conflicting names and current service permissions.'
