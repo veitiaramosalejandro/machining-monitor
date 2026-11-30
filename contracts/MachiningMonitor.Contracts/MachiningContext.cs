@@ -125,7 +125,7 @@ public sealed class MachiningContext
     /// <summary>The current accumulated tool usage time, in minutes; null when unknown. Unlike ToolUsageTimeAtProgramStartMinutes, this value can change during execution.</summary>
     public double? ToolUsageTimeMinutes { get; set; } = 0;
 
-    /// <summary>The remaining tool use/life percentage, from 0 to 100; null when unknown.</summary>0
+    /// <summary>The remaining tool use/life percentage, from 0 to 100; null when unknown.</summary>
     public double? ToolRemainingUsePercent { get; set; } = 100;
 
     // Spindle speed

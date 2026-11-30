@@ -180,7 +180,33 @@ async Task CheckStartupAndShutdown()
     await app.StopAsync();
     Check(app.Services.GetRequiredService<AnalysisCoordinator>().ExecuteTask!.IsCompletedSuccessfully,"in-flight heartbeat handles host cancellation normally");
 }
+void CheckGlobalAnalyzerConfiguration()
+{
+    var isolated = new RecordingConfigurationStore(Microsoft.Extensions.Options.Options.Create(new IngestionOptions { DataDirectory=Path.Combine(root,"global-settings-checks") }),app.Services.GetRequiredService<IDataProtectionProvider>());
+    var a=Guid.NewGuid();var b=Guid.NewGuid();
+    isolated.Save(a,new MachineRecordingConfiguration{MachineName="A",AnalyzerRealtimeEnabled=true,AnalyzerPlaybackEnabled=false,AnalyzerHost="LOCALHOST",AnalyzerPort=8550,AudioRtspUrl="rtsp://localhost/audio",AudioRtspPassword="source-secret"});
+    isolated.Save(b,new MachineRecordingConfiguration{MachineName="B",AnalyzerRealtimeEnabled=false,AnalyzerPlaybackEnabled=true,AnalyzerHost="localhost",AnalyzerPort=8550});
+    var machineFiles=Directory.GetFiles(Path.Combine(root,"global-settings-checks","recording-config"),"*.json").ToDictionary(f=>f,File.ReadAllText);
+    var global=isolated.ReadAnalyzerService();
+    Check(!global.RequiresSelection&&global.Host=="localhost"&&global.Port==8550,"equal legacy Analyzer destinations migrate once into global settings");
+    Check(machineFiles.All(f=>File.ReadAllText(f.Key)==f.Value),"global migration leaves machine files and credentials untouched");
+    global.Host="analysis.example";global.Port=8551;global=isolated.SaveAnalyzerService(global);
+    Check(isolated.Read(a).AnalyzerHost=="analysis.example"&&isolated.Read(b).AnalyzerPort==8551,"all machines expose the same global analysis destination");
+    Check(isolated.Read(a).AnalyzerRealtimeEnabled&&!isolated.Read(a).AnalyzerPlaybackEnabled&&!isolated.Read(b).AnalyzerRealtimeEnabled&&isolated.Read(b).AnalyzerPlaybackEnabled,"global settings preserve independent machine delivery switches");
+    var edited=isolated.Read(a);edited.AnalyzerHost="per-machine.example";isolated.Save(a,edited);
+    Check(isolated.ReadAnalyzerService().Host=="analysis.example","machine save cannot overwrite the global analysis destination");
+    Check(isolated.Read(a,true).AudioRtspPassword=="source-secret","global destination save preserves per-machine source credentials");
+    try{isolated.SaveAnalyzerService(new AnalyzerServiceConfiguration{Revision=0});throw new Exception("Stale global revision accepted");}catch(ConfigurationConflictException){Check(true,"global settings enforce revision concurrency");}
+    var conflicting=new RecordingConfigurationStore(Microsoft.Extensions.Options.Options.Create(new IngestionOptions{DataDirectory=Path.Combine(root,"global-conflict-checks")}),app.Services.GetRequiredService<IDataProtectionProvider>());
+    conflicting.Save(a,new MachineRecordingConfiguration{MachineName="A",AnalyzerEnabled=true,AnalyzerHost="one.example"});
+    conflicting.Save(b,new MachineRecordingConfiguration{MachineName="B",AnalyzerEnabled=true,AnalyzerHost="two.example"});
+    var pending=conflicting.ReadAnalyzerService();Check(pending.RequiresSelection&&pending.MigrationCandidates.Length==2,"different legacy analysis destinations require an explicit global choice");
+    try{conflicting.ApplyAnalyzerService(conflicting.Read(a));throw new Exception("Ambiguous global destination was used");}catch(InvalidOperationException){Check(true,"unresolved migration cannot silently route analysis to one machine destination");}
+    pending.Host="chosen.example";pending=conflicting.SaveAnalyzerService(pending);
+    Check(!pending.RequiresSelection&&conflicting.ApplyAnalyzerService(conflicting.Read(a)).AnalyzerHost=="chosen.example"&&conflicting.Read(b).AnalyzerHost=="chosen.example","explicit global choice resolves all machines consistently");
+}
 try {
+    CheckGlobalAnalyzerConfiguration();
     if(args.Contains("--startup-shutdown-only")) {await CheckStartupAndShutdown();Console.WriteLine($"PASS: {count} startup/shutdown checks.");return;}
     using var unauthorized = await http.PostAsJsonAsync("/api/analysis/playback", packet); Check(unauthorized.StatusCode == HttpStatusCode.Unauthorized, "API key required");
     http.DefaultRequestHeaders.Add("X-Api-Key", key);
@@ -206,6 +232,7 @@ try {
     packet = packet with { ExpiresAtUtc = DateTimeOffset.UtcNow.AddDays(3) };
     using var preparation = await http.PostAsJsonAsync($"/api/analysis/playback/{machine}/prepare", new { });
     Check(preparation.IsSuccessStatusCode && !received.Any(m => m.Type == AnalysisProtocol.Start), "list preparation opens TLS without starting analysis");
+    Check((await preparation.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("playbackDeviceEvents").GetBoolean(), "running service advertises playback event forwarding explicitly");
     var warmConnections = connectionCount;
     var latency = Stopwatch.StartNew();
     using var response = await http.PostAsJsonAsync("/api/analysis/playback", packet); Check(response.IsSuccessStatusCode, "recorded start and data forwarded through TLS");
@@ -302,6 +329,9 @@ try {
     using var stop = await http.PostAsJsonAsync($"/api/analysis/playback/{machine}/{session}/stop", new { }); Check(stop.IsSuccessStatusCode, "recorded stop acknowledged");
     Check(latency.ElapsedMilliseconds < 1000, "stop cancels an in-flight delayed data request instead of waiting behind it");
     using var aborted = await blocked;
+    var endedFrames = received.Where(m=>m.Type=="analysis.data"&&m.Payload.GetProperty("sessionId").GetGuid()==session).Select(m=>m.Payload.Deserialize<AnalysisData>(SocketProtocol.Json)!).ToArray();
+    var endedContext = AnalysisContextJson.Read(endedFrames.Last().Data);
+    Check(endedContext.MachineState==MachineState.Idle&&endedContext.MachineActivity==MachineActivity.Idle,"Playback sends final Idle context before Analyzer stop");
     using var late = await http.PostAsJsonAsync("/api/analysis/playback", packet with { Sequence = 1000 });
     Check(late.StatusCode == HttpStatusCode.Conflict, "late data cannot resurrect a stopped session");
     using var stopAgain = await http.PostAsJsonAsync($"/api/analysis/playback/{machine}/{session}/stop", new { }); Check(stopAgain.IsSuccessStatusCode, "stop is idempotent");
@@ -569,6 +599,31 @@ try {
     }
     security.Clients[0].CanConfigureRecording = false;
     security.Clients[0].MachineIds = previousScope;
+    // Older recordings used CAM labels rather than the canonical strategy enum.
+    foreach (var label in new[] { "Raster Area Clearance", "Raster flat", "Offset flat", "Vortex" })
+    {
+        var legacyStrategy = packet with { SessionId = Guid.NewGuid(), Sequence = 1,
+            Context = JsonSerializer.SerializeToElement(new { Strategy = label, Notes = "Original note", Tool = new { RemainingUsePercent = (double?)null, UsageTimeAtProgramStartMinutes = (double?)null }, Parameters = new { StkZ = (double?)null } }) };
+        using var legacyResponse = await http.PostAsJsonAsync("/api/analysis/playback", legacyStrategy);
+        Check(legacyResponse.IsSuccessStatusCode, "legacy CAM strategy accepted through playback endpoint: " + label);
+        var legacyData = received.Where(m => m.Type == "analysis.data" && m.Payload.GetProperty("sessionId").GetGuid() == legacyStrategy.SessionId).First().Payload.Deserialize<AnalysisData>(SocketProtocol.Json)!;
+        var legacyContext = AnalysisContextJson.Read(legacyData.Data);
+        Check(legacyContext.Strategy == MachiningStrategy.Other && legacyContext.Notes == "Original note\nRecorded strategy: " + label, "legacy strategy designation and existing notes preserved");
+        Check(legacyContext.StockZMm is null && legacyContext.ToolRemainingUsePercent is null && legacyContext.ToolUsageTimeAtProgramStartMinutes is null, "legacy unknown numeric values remain null");
+        using var closeLegacy = await http.PostAsJsonAsync($"/api/analysis/playback/{machine}/{legacyStrategy.SessionId}/stop", new { });
+        Check(closeLegacy.IsSuccessStatusCode, "legacy strategy playback ends normally");
+    }
+    using (var invalidStrategy = await http.PostAsJsonAsync("/api/analysis/playback", packet with { SessionId = Guid.NewGuid(), Context = JsonSerializer.SerializeToElement(new { Strategy = 9876 }) }))
+        Check(invalidStrategy.StatusCode == HttpStatusCode.BadRequest, "unknown numeric strategy is still rejected");
+    using(var deniedGlobal=await http.GetAsync("/api/recording/analyzer-service"))Check(deniedGlobal.StatusCode==HttpStatusCode.Forbidden,"global analysis configuration requires service administration");
+    security.Clients[0].CanConfigureRecording=true;
+    var endpointSettings=await http.GetFromJsonAsync<AnalyzerServiceConfiguration>("/api/recording/analyzer-service");
+    Check(endpointSettings is {RequiresSelection:false}&&endpointSettings.Port==port,"global analysis endpoint exposes the migrated runtime destination");
+    using(var globalProbe=await http.PostAsJsonAsync("/api/recording/analyzer-service/check",new AnalysisCoordinator.AnalyzerProbeRequest("localhost",port,pin)))Check(globalProbe.IsSuccessStatusCode,"global analysis check validates TLS without a machine selection");
+    using(var legacyPageProbe=await http.PostAsJsonAsync("/api/recording/analyzer-service/check",new{host="localhost",port,certificateSha256=pin,revision=42}))Check(legacyPageProbe.IsSuccessStatusCode,"global analysis check accepts the revision sent by already open configuration pages");
+    using(var savedGlobal=await http.PutAsJsonAsync("/api/recording/analyzer-service",endpointSettings))Check(savedGlobal.IsSuccessStatusCode,"global analysis destination saves independently of machine settings");
+    using(var staleGlobal=await http.PutAsJsonAsync("/api/recording/analyzer-service",endpointSettings))Check(staleGlobal.StatusCode==HttpStatusCode.Conflict,"global API rejects stale destination edits");
+    security.Clients[0].CanConfigureRecording=false;
     await CheckStartupAndShutdown();
     Console.WriteLine($"PASS: {count} analysis checks.");
 } finally { await app.StopAsync(); await app.DisposeAsync(); lifetime.Cancel();listener.Stop();await listen;await Task.WhenAll(tasks);Directory.Delete(root,true); }

@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Sockets;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
@@ -32,9 +32,8 @@ internal static class Program
                 settings.CertificateStore, Environment.GetEnvironmentVariable("ANALYZER_CERTIFICATE_PASSWORD"));
             using var lifetime = new CancellationTokenSource();
             Console.CancelKeyPress += (_, e) => { e.Cancel = true; lifetime.Cancel(); };
-            var configIndex=Array.IndexOf(args,"--config");
-            var cacheDirectory=Path.GetDirectoryName(configIndex>=0?Path.GetFullPath(args[configIndex+1]):AnalyzerSettings.SettingsPath)!;
-            var display=new AnalyzerDisplay(Path.Combine(cacheDirectory,"machines-"+port+".json"));
+            // Wait for the service inventory; never restore machines from an earlier run.
+            var display=new AnalyzerDisplay();
             display.DirectoryChanged+=display.ShowMenu;display.ShowMenu();
             await using var engine = new AnalysisEngine(ffmpeg, text => Console.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {text}"),display);
             var listener = new TcpListener(address, port);

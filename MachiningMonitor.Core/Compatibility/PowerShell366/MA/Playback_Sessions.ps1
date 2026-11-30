@@ -95,9 +95,24 @@ function Show-PlaybackCommonSettings($Owner){
 
 <#
 .SYNOPSIS
+Owns one recording across all manager processes until its playback window closes.
+#>
+function Enter-RecordingPlayback([string]$RecordingPath){
+    $path=[IO.Path]::GetFullPath($RecordingPath).TrimEnd([char]92,[char]47).ToUpperInvariant()
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try{$hash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($path))).Replace('-','')}finally{$sha.Dispose()}
+    $root=Join-Path $env:LOCALAPPDATA 'MachiningMonitor/RecordingPlaybackLocks';[void][IO.Directory]::CreateDirectory($root)
+    try{return [IO.File]::Open((Join-Path $root ($hash+'.lock')),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)}
+    catch [IO.IOException]{throw 'Esta gravação já está aberta noutra janela de reprodução.'}
+}
+
+<#
+.SYNOPSIS
 Launches a playback session with shared preferences and no profile selection.
 #>
 function Start-IndependentRecording([string]$RecordingPath,$Owner){
+    # The child acquires the same lease before binding audio, closing the launch race.
+    $probe=Enter-RecordingPlayback $RecordingPath;$probe.Dispose()
     $runtime=Get-ApplicationBroadcast
     $entry=Join-Path $PSScriptRoot 'Gerir_Gravacoes.ps1'
     # Only literal paths travel on the command line. Credentials stay protected on disk.
