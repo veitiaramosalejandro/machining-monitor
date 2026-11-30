@@ -1,4 +1,4 @@
-using AnalyzerSimulator;
+﻿using AnalyzerSimulator;
 using MachiningMonitor.Contracts;
 using System.Collections.Concurrent;
 
@@ -38,7 +38,14 @@ foreach(var line in lines.Where(s=>s.Contains("MachineState")||s.Contains("Machi
 Console.WriteLine("PASS: initial Running/Machining, final Idle differences in the same session, and adjusted fields still hidden.");
 
 var displayRoot=Path.Combine(Path.GetTempPath(),"analyzer-display-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(displayRoot);
-var display=new AnalyzerDisplay(Path.Combine(displayRoot,"machines.json"));var firstMachine=Guid.NewGuid();var secondMachine=Guid.NewGuid();
+// An obsolete cache must never populate a fresh startup menu.
+File.WriteAllText(Path.Combine(displayRoot,"machines.json"),"[{\"machineId\":\""+Guid.NewGuid()+"\",\"machineName\":\"Quality test CNC\"}]");
+var display=new AnalyzerDisplay();
+if(display.Machines.Length!=0)throw new Exception("Startup displayed stale machines.");
+var menuOutput=new StringWriter();var previousOutput=Console.Out;
+try{Console.SetOut(menuOutput);display.ShowMenu();}finally{Console.SetOut(previousOutput);}
+if(!menuOutput.ToString().Contains("A aguardar a lista do serviço")||menuOutput.ToString().Contains("Quality test CNC"))throw new Exception("Startup menu did not wait for the service.");
+var firstMachine=Guid.NewGuid();var secondMachine=Guid.NewGuid();
 display.UpdateMachines([new(firstMachine,"CNC Alpha"),new(secondMachine,"CNC Beta")]);display.Select(firstMachine);
 var filteredLines=new ConcurrentQueue<string>();
 await using(var filteredEngine=new AnalysisEngine("missing-audio-test-reader.exe",filteredLines.Enqueue,display))
@@ -57,7 +64,8 @@ await using(var filteredEngine=new AnalysisEngine("missing-audio-test-reader.exe
     display.Select(secondMachine);var before=filteredLines.Count;
     firstContext.MachineState=MachineState.Paused;await filteredEngine.DataAsync(new(firstSession,2,"context",AnalysisContextJson.Write(firstContext)));
     if(filteredLines.Skip(before).Any(l=>l.Contains("CNC Alpha")||l.Contains("MachineState")))throw new Exception("Selected playback machine still displays another Driver machine's context.");
-    var restored=new AnalyzerDisplay(Path.Combine(displayRoot,"machines.json"));if(restored.Machines.Length!=2)throw new Exception("Startup machine choices were not retained.");
+    var restored=new AnalyzerDisplay();if(restored.Machines.Length!=0)throw new Exception("New Analyzer inherited an earlier directory.");
+    restored.UpdateMachines([new(secondMachine,"CNC Beta")]);if(restored.Machines.Length!=1||restored.Machines[0].MachineId!=secondMachine)throw new Exception("Fresh service inventory was not displayed.");
 }
 Console.WriteLine("PASS: Analyzer all/single-machine selection preserves processing and ordered state for concurrent live and playback sessions.");
 
@@ -87,6 +95,7 @@ try {
     using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
         while (!namedLines.Any(l => l.StartsWith("A receber áudio RTSP."))) await Task.Delay(20, timeout.Token);
     if (!namedLines.Any(l => l.StartsWith("A receber áudio RTSP.") && l.Contains("URL: rtsp://127.0.0.1:8555/audio") && l.Contains("CNC Alpha (") && l.Contains(firstMachine.ToString()))) throw new Exception("Audio receipt omitted the machine name, GUID or effective RTSP URL.");
+    await namedAudio.StartAsync(new(namedSession, "rtsp://127.0.0.1:8555/audio", "", "", MachineId: firstMachine, Origin: "RecordingManager", WaitForAudio: false));
     await namedAudio.StopAsync(namedSession);
     if (!namedLines.Any(l => l.StartsWith("Fim de receção de dados") && l.Contains("CNC Alpha (") && l.Contains(firstMachine.ToString()))) throw new Exception("Session end omitted the machine name or GUID.");
     Console.WriteLine("PASS: machine names and GUIDs identify session start/end; audio receipt and recovery show the effective RTSP endpoint without credentials or tokens.");

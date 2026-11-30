@@ -67,6 +67,7 @@ public static class PlaybackContextMapper
         Material<WorkpieceMaterial>(node, "partMaterial", "partMaterialDesignation");
         Material<ToolType>(node, "toolType", "toolTypeDesignation");
         Material<ToolMaterial>(node, "toolMaterial", "toolMaterialDesignation");
+        LegacyStrategy(node);
         // The Manager uses labels in its own files; the analysis contract always uses numeric enums.
         foreach (var property in typeof(MachiningContext).GetProperties())
         {
@@ -110,6 +111,19 @@ public static class PlaybackContextMapper
             if (!found) return default;
         }
         return root;
+    }
+
+    /// <summary>Preserves free-text strategies from older recordings without guessing their canonical meaning.</summary>
+    private static void LegacyStrategy(JsonObject node)
+    {
+        if (node["strategy"] is not JsonValue value || !value.TryGetValue<string>(out var label) || string.IsNullOrWhiteSpace(label)) return;
+        if (Enum.TryParse<MachiningStrategy>(label, true, out var strategy) && Enum.IsDefined(strategy)) return;
+        // Numeric invalid enum values remain validation errors; only historical designations are adapted.
+        if (decimal.TryParse(label, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) return;
+        node["strategy"] = (int)MachiningStrategy.Other;
+        var designation = "Recorded strategy: " + label;
+        var notes = node["notes"]?.GetValue<string>();
+        node["notes"] = string.IsNullOrEmpty(notes) ? designation : notes + "\n" + designation;
     }
 
     /// <summary>Preserves legacy designations while normalizing the associated material or tool enum.</summary>

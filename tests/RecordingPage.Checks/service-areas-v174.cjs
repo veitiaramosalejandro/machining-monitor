@@ -1,0 +1,70 @@
+const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
+const {chromium}=require(path.join(path.dirname(path.dirname(process.execPath)),'node_modules/playwright'));
+(async()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../../service/MachiningMonitor.Service/Recording/RecordingPage.cs'),'utf8').split('""""')[1];
+ const browser=await chromium.launch({headless:true,executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'});
+ const page=await browser.newPage({viewport:{width:1280,height:1000}});const errors=[],requests=[];let globalSettings={host:"analysis.local",port:7444,certificateSha256:"",revision:0,requiresSelection:true,migrationCandidates:[{host:"one.local",port:7445,certificateSha256:""},{host:"two.local",port:7446,certificateSha256:""}]};
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/*',async route=>{const url=route.request().url();requests.push(url);if(url==='http://preview.local/')return route.fulfill({contentType:'text/html',body:html});if(url.endsWith('/analyzer-service/check'))assert.deepEqual(Object.keys(route.request().postDataJSON()).sort(),['certificateSha256','host','port']);let body={};if(url.endsWith('/analyzer-service')){if(route.request().method()==='PUT')globalSettings={...route.request().postDataJSON(),revision:globalSettings.revision+1,requiresSelection:false,migrationCandidates:[]};body=globalSettings}if(url.endsWith('/device-service/key'))body={available:true,canRotate:true,qualityKey:'A'.repeat(64)};if(url.endsWith('/device-service/check')||url.endsWith('/analyzer-service/check'))body={connected:true,message:"Ligação confirmada."};return route.fulfill({contentType:'application/json',body:JSON.stringify(body)})});
+ await page.goto('http://preview.local/');await page.waitForLoadState('networkidle');
+ assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>activeConfigurationArea),'machines');
+ await page.evaluate(()=>{
+  canConfigure=true;selectedMachine='preview';connected=true;
+  config={machineName:'Máquina de teste',enabled:false,controlDeviceRealtimeEnabled:true,controlDevicePlaybackEnabled:false,analyzerRealtimeEnabled:true,analyzerPlaybackEnabled:true,analyzerHost:'localhost',analyzerPort:7444,audioSourceType:'RTSP',audioRtspUrl:'rtsp://localhost/audio',audioRtspProfiles:[],cameras:[],preferences:{},mode:'AUDIO',stopOnlyWhenAllDevicesUnavailable:true};
+  loadFields();selectSettingsTab('machine');for(const id of ['workspace','configuration','webAccess','machineIdentity'])document.querySelector('#'+id).classList.remove('hidden');document.querySelector('#login').classList.add('hidden');selectConfigurationArea('service');
+ });
+ assert.deepEqual(await page.locator('[data-area-tab]').allTextContents(),['Máquinas','Serviço']);
+ assert.deepEqual(await page.locator('#analyzerService').locator('..').locator(':scope > section').evaluateAll(es=>es.map(e=>e.id)),['webAccess','analyzerService','deviceService']);
+ await page.evaluate(()=>{analyzerServiceConfig={host:'analysis.local',port:7444,certificateSha256:'',revision:1};for(const e of document.querySelectorAll('[data-analyzer-global]'))e.disabled=false;document.querySelector('[data-analyzer-global=host]').value='analysis.local';document.querySelector('[data-analyzer-global=port]').value=7444;document.querySelector('#saveAnalyzerService').disabled=false});
+ await page.locator('#checkAnalyzer').click();await page.getByText('Ligação confirmada.',{exact:true}).waitFor();await page.locator('#closeConnectionCheck').click();
+ assert.ok(requests.some(u=>u.endsWith('/analyzer-service/check')));
+ assert.deepEqual(await page.evaluate(()=>Object.keys((({revision,...destination})=>destination)(analyzerServiceDraft())).sort()),['certificateSha256','host','port']);
+ await page.evaluate(()=>loadAnalyzerService());assert.equal(await page.locator('#analyzerMigrationChoice').isVisible(),true);
+ await page.locator('#analyzerMigrationChoice').selectOption('1');assert.equal(await page.locator('[data-analyzer-global=host]').inputValue(),'two.local');
+ await page.locator('#saveAnalyzerService').click();await page.waitForFunction(()=>document.querySelector('#analyzerServiceFeedback').textContent.includes('guardada'));
+ assert.equal(globalSettings.host,'two.local');assert.equal(globalSettings.port,7446);assert.equal(await page.locator('#analyzerMigrationChoice').isVisible(),false);
+ assert.equal(await page.locator('[data-field=analyzerRealtimeEnabled]').count(),1);assert.equal(await page.locator('[data-field=analyzerHost]').count(),0);
+
+
+ assert.equal(await page.locator('#webAccess').isVisible(),true);assert.equal(await page.locator('#deviceService').isVisible(),true);assert.equal(await page.locator('#machine').isVisible(),false);
+ await page.locator('#controlDeviceKey').click();await page.waitForFunction(()=>document.querySelector('#savedDriverKey').value.length===64);assert.equal(await page.locator('#keyDialog h2').textContent(),'Chave do Serviço de dispositivos');assert.equal(await page.locator('#keyMachineName').textContent(),'Serviço comum a todas as máquinas');assert.equal(await page.locator('#savedDriverKey').inputValue(),'A'.repeat(64));await page.locator('#closeKey').click();
+ await page.locator('#checkDeviceService').click();await page.getByText('Ligação confirmada.',{exact:true}).waitFor();await page.locator('#closeConnectionCheck').click();assert.equal(await page.locator('#deviceServiceStatus').textContent(),'Ligado');
+ assert.equal(await page.locator('#connectionCheckResult').evaluate(e=>e.style.color),'rgb(20, 102, 68)');
+ await page.route('**/api/recording/device-service/check',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({connected:false})}));
+ await page.locator('#checkDeviceService').click();await page.waitForFunction(()=>document.querySelector('#deviceServiceStatus').textContent==='Sem ligação');assert.equal(await page.locator('#connectionCheckResult').evaluate(e=>e.style.color),'rgb(180, 83, 9)');await page.locator('#closeConnectionCheck').click();
+ await page.unroute('**/api/recording/device-service/check');
+ await page.route('**/api/recording/device-service/check',route=>route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({title:'Erro de teste'})}));
+ await page.locator('#checkDeviceService').click();await page.waitForFunction(()=>document.querySelector('#deviceServiceStatus').textContent==='Sem verificação');assert.equal(await page.locator('#connectionCheckResult').evaluate(e=>e.style.color),'rgb(180, 83, 9)');await page.locator('#closeConnectionCheck').click();await page.unroute('**/api/recording/device-service/check');
+
+ await page.locator('#area-machines').click();
+ assert.deepEqual(await page.locator('[data-settings-tab]').allTextContents(),['Máquina','Dispositivo de controlo','Análise por IA','Áudio','Câmaras','Gravação','Gravações recentes']);
+ await page.locator('#tab-control').click();assert.equal(await page.getByText('Envio de dados para o dispositivo de controlo desta máquina',{exact:true}).isVisible(),true);
+ assert.equal(await page.locator('#controlDeviceKey').isVisible(),false);assert.equal(await page.locator('#webAccess').isVisible(),false);
+ await page.locator('[data-field=controlDevicePlaybackEnabled]').check();await page.locator('#area-service').click();await page.locator('#area-machines').click();assert.equal(await page.locator('[data-field=controlDevicePlaybackEnabled]').isChecked(),true);
+ await page.locator('#tab-machine').click();await page.locator('[data-field=machineName]').fill('');await page.locator('#area-service').click();await page.evaluate(()=>document.querySelector('#configuration').reportValidity());assert.equal(await page.locator('#area-machines').getAttribute('aria-selected'),'true');await page.locator('[data-field=machineName]').fill('Máquina de teste');
+ // Verify the positive source-check summary, not only the individual source rows.
+ await page.evaluate(()=>{const option=new Option('Máquina de teste','preview');document.querySelector('#machine').replaceChildren(option);document.querySelector('#checkLiveAudio').disabled=false;selectConfigurationArea('machines');selectSettingsTab('audio')});
+ await page.route('**/api/recording/check-sources/**',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({sources:[{kind:'audio',name:'Fonte de teste',available:true,information:''}]})}));
+ await page.locator('#checkLiveAudio').click();await page.locator('#sourcesResults .source-available').waitFor();assert.equal(await page.locator('#sourcesStatus').evaluate(e=>e.style.color),'rgb(20, 102, 68)');await page.locator('#closeSources').click();
+ await page.unroute('**/api/recording/check-sources/**');
+ await page.route('**/api/recording/check-sources/**',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({sources:[{kind:'audio',name:'Fonte de teste',available:false,information:'Fonte indisponível'}]})}));
+ await page.locator('#checkLiveAudio').click();await page.locator('#sourcesResults .source-unavailable').waitFor();assert.equal(await page.locator('#sourcesStatus').evaluate(e=>e.style.color),'rgb(180, 83, 9)');await page.locator('#closeSources').click();
+ await page.unroute('**/api/recording/check-sources/**');
+ // Global actions also work before the first machine is configured.
+ await page.evaluate(()=>{selectedMachine='';document.querySelector('#machine').replaceChildren();selectConfigurationArea('service')});await page.locator('#controlDeviceKey').click();await page.waitForFunction(()=>document.querySelector('#savedDriverKey').value.length===64);assert.equal(await page.locator('#savedDriverKey').inputValue(),'A'.repeat(64));await page.locator('#closeKey').click();await page.locator('#checkDeviceService').click();await page.getByText('Ligação confirmada.',{exact:true}).waitFor();await page.locator('#closeConnectionCheck').click();assert.equal(await page.locator('#checkDeviceService').isDisabled(),false);
+ assert.equal(await page.locator('#save').isVisible(),false);
+ await page.evaluate(()=>{document.querySelector('#currentUserName').textContent='Administrador';document.querySelector('#adminUser').value='Administrador';document.querySelector('#pageIdleMinutes').value=15;pageLanguage='en';translatePage()});
+ assert.equal(await page.locator('#area-service').textContent(),'Service');assert.equal(await page.locator('#deviceService h2').textContent(),'Device service');
+ await page.evaluate(()=>{pageLanguage='pt';translatePage()});assert.equal(await page.locator('#area-service').textContent(),'Serviço');assert.equal(await page.locator('#deviceService h2').textContent(),'Serviço de dispositivos');
+ await page.screenshot({path:path.join(__dirname,'../../../service-v156-desktop.png'),fullPage:true});
+ await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:path.join(__dirname,'../../../service-v156-mobile.png'),fullPage:true});
+ await page.evaluate(()=>{canConfigure=false;selectSettingsTab('analysis');selectConfigurationArea('service')});assert.equal(await page.locator('#area-service').isVisible(),false);assert.equal(await page.locator('#webAccess').isVisible(),false);assert.equal(await page.locator('#tab-recent').getAttribute('aria-selected'),'true');
+ assert.ok(requests.some(u=>u.endsWith('/device-service/key')));assert.ok(!requests.some(u=>u.includes('/quality-key/')));assert.deepEqual(errors,[]);
+ const empty=await browser.newPage();const emptyErrors=[];empty.on('pageerror',e=>emptyErrors.push(e.message));
+ await empty.route('**/*',async route=>{const url=route.request().url();if(url==='http://empty.local/')return route.fulfill({contentType:'text/html',body:html});const body=url.endsWith('/machines')?{machines:[],machineNames:{},canConfigure:true}:url.endsWith('/executions')?[]:url.endsWith('/idle')?{pageIdleMinutes:15}:url.endsWith('/device-service/key')?{available:true,canRotate:true,qualityKey:'A'.repeat(64)}:{};return route.fulfill({contentType:'application/json',body:JSON.stringify(body)})});
+ await empty.goto('http://empty.local/');await empty.waitForLoadState('networkidle');await empty.evaluate(()=>connect());assert.equal(await empty.locator('#area-service').getAttribute('aria-selected'),'true');assert.equal(await empty.locator('#deviceService').isVisible(),true);assert.equal(await empty.locator('#webAccess').isVisible(),true);await empty.locator('#controlDeviceKey').click();await empty.waitForFunction(()=>document.querySelector('#savedDriverKey').value.length===64);assert.deepEqual(emptyErrors,[]);
+ const sample=await page.evaluate(()=>config),configured=await browser.newPage();const configuredErrors=[];configured.on('pageerror',e=>configuredErrors.push(e.message));
+ await configured.route('**/*',async route=>{const url=route.request().url();if(url==='http://configured.local/')return route.fulfill({contentType:'text/html',body:html});const body=url.endsWith('/machines')?{machines:['preview'],machineNames:{preview:'Máquina 01'},canConfigure:true}:url.endsWith('/configuration/preview')?sample:url.endsWith('/executions')?[]:url.endsWith('/idle')?{pageIdleMinutes:15}:{};return route.fulfill({contentType:'application/json',body:JSON.stringify(body)})});
+ await configured.goto('http://configured.local/');await configured.waitForLoadState('networkidle');await configured.evaluate(()=>connect());assert.equal(await configured.locator('#area-machines').getAttribute('aria-selected'),'true');assert.equal(await configured.locator('#tab-machine').getAttribute('aria-selected'),'true');assert.equal(await configured.locator('#machine').isVisible(),true);assert.equal(await configured.locator('#deviceService').isVisible(),false);assert.deepEqual(configuredErrors,[]);
+ await browser.close();console.log('PASS: Machines/Service order, default machine view, service view without machines, global key and check, per-machine delivery, preserved edits, validation, PT/EN translation, mobile layout and read-only permissions.');
+})().catch(e=>{console.error(e);process.exit(1)});

@@ -247,7 +247,7 @@ function Stop-AnalyzerPlayback($FinalState=$null) {
             $position=[double]$FinalState.Duration
             $context=Get-ProjectedRecordingContextAt $r.AnalysisContexts $FinalState.Items $position
             $events=@($FinalState.Items|Where-Object{[double]$_.timestamp_seconds -ge $r.AnalysisPosition -and [double]$_.timestamp_seconds -le $position -and -not $r.AnalysisEvents.ContainsKey([string]$_.id)}|Sort-Object timestamp_seconds)
-            $packet=[ordered]@{audioUrl=$r.AnalysisAudioUrl;machineId=$stopMachine;sessionId=$r.AnalysisId.ToString();executionId=$r.AnalysisExecution;token=$r.Session.Token;username=$r.Session.TokenUser;expiresAtUtc=$r.Session.TokenExpires.ToString('o');sequence=($r.AnalysisSequence+1);sentAtUtc=[datetime]::UtcNow.ToString('o');positionSeconds=$position;context=$context.context;events=@(ConvertTo-PlaybackOccurrences @($events|Select-Object -Last 1000));paused=$false}
+            $packet=[ordered]@{audioUrl=$r.AnalysisAudioUrl;machineId=$stopMachine;sessionId=$r.AnalysisId.ToString();executionId=$r.AnalysisExecution;token=$r.Session.Token;username=$r.Session.TokenUser;expiresAtUtc=$r.Session.TokenExpires.ToString('o');sequence=($r.AnalysisSequence+1);sentAtUtc=[datetime]::UtcNow.ToString('o');positionSeconds=$position;context=(ConvertTo-PlaybackAnalysisContext $context.context);events=@(ConvertTo-PlaybackOccurrences @($events|Select-Object -Last 1000));paused=$false}
             $r.AnalyzerClient.CompleteAnalysis([guid]$stopMachine,$r.AnalysisId,($packet|ConvertTo-Json -Depth 40 -Compress))
         }else{$r.AnalyzerClient.StopAnalysis([guid]$stopMachine,$r.AnalysisId)}
     }}
@@ -369,7 +369,7 @@ function Update-AnalyzerPlayback($State){
     if($events.Count -gt 1000){$events=@($events | Select-Object -Last 1000)}
     $context=Get-ProjectedRecordingContextAt $r.AnalysisContexts $State.Items $position
     $wireEvents=@(ConvertTo-PlaybackOccurrences $events)
-    $packet=[ordered]@{audioUrl=$r.AnalysisAudioUrl;machineId=$r.AnalysisMachineId;sessionId=$r.AnalysisId.ToString();executionId=$r.AnalysisExecution;token=$r.Session.Token;username=$r.Session.TokenUser;expiresAtUtc=$r.Session.TokenExpires.ToString('o');sequence=($r.AnalysisSequence+1);sentAtUtc=[datetime]::UtcNow.ToString('o');positionSeconds=$position;context=$context.context;events=$wireEvents;paused=[bool]$keepPaused}
+    $packet=[ordered]@{audioUrl=$r.AnalysisAudioUrl;machineId=$r.AnalysisMachineId;sessionId=$r.AnalysisId.ToString();executionId=$r.AnalysisExecution;token=$r.Session.Token;username=$r.Session.TokenUser;expiresAtUtc=$r.Session.TokenExpires.ToString('o');sequence=($r.AnalysisSequence+1);sentAtUtc=[datetime]::UtcNow.ToString('o');positionSeconds=$position;context=(ConvertTo-PlaybackAnalysisContext $context.context);events=$wireEvents;paused=[bool]$keepPaused}
     $admitted=$r.AnalyzerClient.SendPacket($r.AnalysisId,($packet|ConvertTo-Json -Depth 40 -Compress))
     if($admitted -eq $false){return}
     $r.AnalysisFault=''

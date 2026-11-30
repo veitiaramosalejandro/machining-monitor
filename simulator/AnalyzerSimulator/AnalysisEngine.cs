@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using MachiningMonitor.Contracts;
 
 namespace AnalyzerSimulator;
@@ -276,7 +276,6 @@ public sealed class AnalysisEngine : IAsyncDisposable
             {
                 entry.Sequence = data.Sequence; entry.LastData = payload;
             }
-            display?.Observe(context);
             // Filtering is presentation-only. Sequence validation, context updates,
             // RTSP readers and acknowledgments still run for every machine.
             if(display?.IsVisible(context.MachineId)!=false)

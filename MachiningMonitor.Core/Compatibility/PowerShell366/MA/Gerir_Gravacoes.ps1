@@ -19,9 +19,11 @@ param([string]$RecordingPath,[string]$BroadcastConfigurationPath)
 . (Join-Path $PSScriptRoot 'Transition_Notice.ps1')
 . (Join-Path $PSScriptRoot 'Playback_Broadcast.ps1')
 $notice=$null
+$recordingLease=$null
 # Run the guarded application workflow. Catch reports failures; finally releases the resources allocated by this workflow.
 try {
     if($RecordingPath){
+        $recordingLease=Enter-RecordingPlayback $RecordingPath
         # Each child owns its audio port, loopback capture and analysis lifecycle.
         Start-ApplicationBroadcast -ConfigurationPath $BroadcastConfigurationPath
         if((Get-ApplicationBroadcast).Config.AnalyzerEnabled){
@@ -44,4 +46,4 @@ try {
     [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Machining Monitor',[Windows.Forms.MessageBoxButtons]::OK,[Windows.Forms.MessageBoxIcon]::Error)
     exit 1
 }
-finally { Stop-ApplicationBroadcast; if ($null -ne $notice) { $notice.Dispose() } }
+finally { Stop-ApplicationBroadcast; if($recordingLease){$recordingLease.Dispose()}; if ($null -ne $notice) { $notice.Dispose() } }

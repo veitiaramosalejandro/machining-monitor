@@ -1,16 +1,13 @@
-using System.Text.Json;
-using MachiningMonitor.Contracts;
+﻿using MachiningMonitor.Contracts;
 
 namespace AnalyzerSimulator;
 
-/// <summary>Owns the received machine directory and a presentation-only console filter.</summary>
+/// <summary>Starts with an empty directory and lists only machines advertised by the connected service.</summary>
 public sealed class AnalyzerDisplay
 {
     private readonly object gate=new();
-    private readonly string? path;
     private AnalysisMachine[] machines=[];
     private Guid? selected;
-    private bool authoritative;
 
     /// <summary>Notifies the console when machine choices change.</summary>
     public event Action? DirectoryChanged;
@@ -21,34 +18,17 @@ public sealed class AnalyzerDisplay
     /// <summary>Returns a detached snapshot of the current startup choices.</summary>
     public AnalysisMachine[] Machines { get { lock(gate)return machines.ToArray(); } }
 
-    /// <summary>Restores the last known directory so machines can be selected before new contexts arrive.</summary>
-    public AnalyzerDisplay(string? cachePath=null)
-    {
-        path=cachePath;
-        if(path is not null&&File.Exists(path))try{machines=JsonSerializer.Deserialize<AnalysisMachine[]>(File.ReadAllText(path),SocketProtocol.Json)??[];}catch(Exception error)when(error is IOException or JsonException or UnauthorizedAccessException){ }
-    }
-
     /// <summary>Replaces the advertised inventory without stopping or changing any analysis session.</summary>
-    public void UpdateMachines(AnalysisMachine[] directory,bool authoritative=true)
+    public void UpdateMachines(AnalysisMachine[] directory)
     {
         if(directory.Any(m=>m.MachineId==Guid.Empty||m.MachineName is null)||directory.Select(m=>m.MachineId).Distinct().Count()!=directory.Length)throw new ArgumentException("Invalid Analyzer machine directory.");
         lock(gate)
         {
-            this.authoritative|=authoritative;
             var next=directory.OrderBy(m=>m.MachineName).ThenBy(m=>m.MachineId).ToArray();
             if(machines.SequenceEqual(next))return;
             machines=next;if(selected is {} id&&!machines.Any(m=>m.MachineId==id))selected=null;
-            if(path is not null)try{Directory.CreateDirectory(Path.GetDirectoryName(path)!);var temporary=path+"."+Guid.NewGuid().ToString("N")+".tmp";File.WriteAllText(temporary,JsonSerializer.Serialize(machines,SocketProtocol.Json));File.Move(temporary,path,true);}catch(Exception error)when(error is IOException or UnauthorizedAccessException){ }
         }
         DirectoryChanged?.Invoke();
-    }
-
-    /// <summary>Learns names from actual contexts when connected to an older service without inventory support.</summary>
-    public void Observe(MachiningContext context)
-    {
-        lock(gate)if(authoritative)return;
-        var directory=Machines;
-        if(!directory.Any(m=>m.MachineId==context.MachineId))UpdateMachines([..directory,new(context.MachineId,context.MachineName??context.MachineId.ToString("D"))],false);
     }
 
     /// <summary>Selects all machines or one advertised identity; this changes only displayed output.</summary>
