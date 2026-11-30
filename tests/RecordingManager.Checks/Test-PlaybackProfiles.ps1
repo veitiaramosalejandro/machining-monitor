@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop';Add-Type -AssemblyName System.Security
 $testRoot=Join-Path ([IO.Path]::GetTempPath()) ('playback-common-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($testRoot)
 $ma=Join-Path $SolutionRoot 'MachiningMonitor.Core/Compatibility/PowerShell366/MA'
-foreach($file in @('Playback_Sessions.ps1','Playback_Broadcast.ps1','Playback_Analyzer.ps1')){Copy-Item -LiteralPath (Join-Path $ma $file) -Destination $testRoot}
+foreach($file in @('Playback_Sessions.ps1','Playback_Broadcast.ps1','Playback_Analyzer.ps1','Playback_EventProjection.ps1','Context_EnumOptions.json')){Copy-Item -LiteralPath (Join-Path $ma $file) -Destination $testRoot}
 . (Join-Path $testRoot 'Playback_Broadcast.ps1')
 function Get-PlaybackPortRoot{return (Join-Path $testRoot 'ports')}
 $legacy=New-BroadcastConfiguration;$legacy.Version=5;$legacy.Enabled=$true;$legacy.Bitrate=128

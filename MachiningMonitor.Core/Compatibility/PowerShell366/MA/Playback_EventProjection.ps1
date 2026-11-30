@@ -40,3 +40,23 @@ function ConvertTo-PlaybackOccurrences($Items){
         if($canonical -notin @('FeedAdjusted','ContextChanged') -and $null -ne $item.parameter_changes.FeedRate -and @($item.parameter_changes.FeedRate).Count -gt 0){New-PlaybackOccurrence $item 'FeedAdjusted' $item.parameters.FeedRate.AdjustmentPercent}
     }
 }
+
+<#
+.SYNOPSIS
+Normalizes historical strategy designations before transmission, including to older services.
+#>
+function ConvertTo-PlaybackAnalysisContext($Context){
+    $copy=$Context|ConvertTo-Json -Depth 40|ConvertFrom-Json
+    if($copy.Strategy -is [string] -and -not [string]::IsNullOrWhiteSpace($copy.Strategy)){
+        $number=0.0
+        $known=@((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Context_EnumOptions.json') -Raw -Encoding UTF8|ConvertFrom-Json).Strategy|ForEach-Object{$_.Value})
+        if($copy.Strategy -notin $known -and -not [double]::TryParse($copy.Strategy,[ref]$number)){
+            $label=[string]$copy.Strategy
+            $copy|Add-Member NoteProperty Strategy 'Other' -Force
+            $note='Recorded strategy: '+$label
+            if($copy.Notes){$note=[string]$copy.Notes+[Environment]::NewLine+$note}
+            $copy|Add-Member NoteProperty Notes $note -Force
+        }
+    }
+    return $copy
+}

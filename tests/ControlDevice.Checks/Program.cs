@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Security;
@@ -95,6 +95,8 @@ var added=await http.PostAsJsonAsync("/api/recording/machines",new{machineName="
 var qualityResponse=await http.GetFromJsonAsync<JsonElement>("/api/recording/quality-key/"+machine);var qualityKey=qualityResponse.GetProperty("qualityKey").GetString()!;Check(qualityKey!=driverKey,"Independent recoverable machine keys");
 var admin=app.Services.GetRequiredService<WebAdministration>();Check(!admin.Clients().Single(c=>c.DeviceRole=="Quality").CanConfigureRecording,"Classification grant cannot configure service");
 var store=app.Services.GetRequiredService<RecordingConfigurationStore>();var config=store.Read(machine);config.Enabled=false;config.AnalyzerRealtimeEnabled=true;config.AnalyzerHost="localhost";config.AnalyzerPort=analyzerPort;config.AnalyzerCertificateSha256=Convert.ToHexString(SHA256.HashData(cert.RawData));config.AudioSourceType="RTSP";config.AudioRtspUrl="rtsp://localhost/test";store.Save(machine,config);
+// Configure the shared destination independently from per-machine delivery modes.
+var globalAnalyzer=store.ReadAnalyzerService();globalAnalyzer.Host="localhost";globalAnalyzer.Port=analyzerPort;globalAnalyzer.CertificateSha256=Convert.ToHexString(SHA256.HashData(cert.RawData));store.SaveAnalyzerService(globalAnalyzer);
 var journalForHistory=app.Services.GetRequiredService<RecordingJournal>();
 var past=new MachiningContext{MachineId=machine,DriverSessionId=Guid.NewGuid(),ContextId=Guid.NewGuid(),Sequence=1,OccurredAtUtc=DateTimeOffset.UtcNow.AddHours(-1),ExecutionId="past-completed",MachineState=MachineState.Idle};
 journalForHistory.SaveContext(past);journalForHistory.Save(new ExecutionRecording{MachineId=machine,ExecutionId=past.ExecutionId,DriverSessionId=past.DriverSessionId,DriverStartedAtUtc=past.OccurredAtUtc,DriverEndedAtUtc=past.OccurredAtUtc.AddMinutes(1),State="completed"});
@@ -280,13 +282,48 @@ Check(!live.Any(p=>p.TryGetProperty("context",out var c)&&c.TryGetProperty("feed
 Check(await server.ProbeAsync(machine,"Quality",default),"Disabling live data does not disable connection verification");
 var playbackId=Guid.NewGuid();
 var packet=new PlaybackAnalysisRequest(machine,playbackId,"control-playback",new string('x',43),"test",DateTimeOffset.UtcNow.AddMinutes(10),1,0,
-    JsonSerializer.SerializeToElement(new {ProgramName="CONTROL-PLAYBACK.NC",Tool=new {Tool="T01"}}),[]);
+    JsonSerializer.SerializeToElement(new {ProgramName="CONTROL-PLAYBACK.NC",DriverSessionId=Guid.NewGuid(),MachineState=2,MachineActivity=3,Tool=new {Tool="T01"}}),[JsonSerializer.SerializeToElement(new{occurrence="ActualSpindleSpeedChanged",value=1350})]);
 using(var prepared=await http.PostAsJsonAsync($"/api/analysis/playback/{machine}/prepare",new{}))Check(prepared.IsSuccessStatusCode,"Device-only playback prepares without Analyzer or RTSP audio");
 using(var played=await http.PostAsJsonAsync("/api/analysis/playback",packet))Check(played.IsSuccessStatusCode,"Device-only playback is accepted independently of real-time delivery");
-await Until(()=>live.Any(p=>p.TryGetProperty("data",out var d)&&d.GetProperty("programName").GetString()=="CONTROL-PLAYBACK.NC"),"Control device receives the projected playback context with Analyzer disabled");
+await Until(()=>live.Any(p=>p.TryGetProperty("context",out var d)&&d.GetProperty("programName").GetString()=="CONTROL-PLAYBACK.NC"),"Control device receives the projected playback context with Analyzer disabled");
 Check(!analyzed.Any(p=>p.GetProperty("data").GetProperty("programName").GetString()=="CONTROL-PLAYBACK.NC"),"Device-only playback does not contact Analyzer");
+await Until(()=>DeviceEvents().Count(e=>e.DriverSessionId==playbackId)>=4,"Playback forwards lifecycle, state, activity and recorded events using live device frames");
+var replayEvents=DeviceEvents().Where(e=>e.DriverSessionId==playbackId).ToArray();
+Check(replayEvents.Any(e=>e.Occurrence==EventOccurrence.ExecutionStarted)&&replayEvents.Any(e=>e.Occurrence==EventOccurrence.MachineStateChanged&&e.Value?.GetInt32()==2)&&replayEvents.Any(e=>e.Occurrence==EventOccurrence.MachineActivityChanged&&e.Value?.GetInt32()==3)&&replayEvents.Any(e=>e.Occurrence==EventOccurrence.ActualSpindleSpeedChanged&&e.Value?.GetInt32()==1350),"Playback start and recorded occurrences retain their typed values");
+using(var retry=await http.PostAsJsonAsync("/api/analysis/playback",packet))Check(retry.IsSuccessStatusCode,"Playback retry is accepted");
+Check(DeviceEvents().Count(e=>e.DriverSessionId==playbackId)==replayEvents.Length,"HTTP retries do not duplicate device playback events");
+
 using(var stop=await http.PostAsJsonAsync($"/api/analysis/playback/{machine}/{playbackId}/stop",new{}))Check(stop.IsSuccessStatusCode,"Device-only playback session stops without an Analyzer connection");
+await Until(()=>DeviceEvents().Any(e=>e.DriverSessionId==playbackId&&e.Occurrence==EventOccurrence.ExecutionCompleted),"Playback stop delivers final lifecycle event");
+Check(DeviceEvents().Any(e=>e.DriverSessionId==playbackId&&e.Occurrence==EventOccurrence.MachineStateChanged&&e.Value?.GetInt32()==1)&&DeviceEvents().Any(e=>e.DriverSessionId==playbackId&&e.Occurrence==EventOccurrence.MachineActivityChanged&&e.Value?.GetInt32()==1),"Playback stop delivers Idle state and activity events");
+Check(live.Any(p=>p.TryGetProperty("context",out var c)&&c.GetProperty("driverSessionId").GetGuid()==playbackId&&c.GetProperty("machineState").GetInt32()==1&&c.GetProperty("machineActivity").GetInt32()==1),"Playback stop delivers final Idle context to devices");
+
+var abortedPlayback=Guid.NewGuid();
+using(var beganAbort=await http.PostAsJsonAsync("/api/analysis/playback",packet with {SessionId=abortedPlayback}))Check(beganAbort.IsSuccessStatusCode,"Independent aborted playback begins");
+using(var recordedAbort=await http.PostAsJsonAsync("/api/analysis/playback",packet with {SessionId=abortedPlayback,Sequence=2,PositionSeconds=1,Context=JsonSerializer.SerializeToElement(new{ProgramName="CONTROL-PLAYBACK.NC",MachineState=1,MachineActivity=1}),Events=[JsonSerializer.SerializeToElement(new{occurrence="ExecutionAborted"})]}))Check(recordedAbort.IsSuccessStatusCode,"Recorded abort is accepted");
+using(var endAbort=await http.PostAsJsonAsync($"/api/analysis/playback/{machine}/{abortedPlayback}/stop",new{}))Check(endAbort.IsSuccessStatusCode,"Aborted playback closes");
+await Until(()=>DeviceEvents().Any(e=>e.DriverSessionId==abortedPlayback&&e.Occurrence==EventOccurrence.ExecutionAborted),"Recorded abort reaches control device");
+Check(!DeviceEvents().Any(e=>e.DriverSessionId==abortedPlayback&&e.Occurrence==EventOccurrence.ExecutionCompleted),"Playback stop does not replace a recorded abort with normal completion");
+var legacyIndex=Array.IndexOf(args,"--legacy-events");
+if(legacyIndex>=0)
+{
+    var legacyEvents=JsonSerializer.Deserialize<JsonElement[]>(File.ReadAllText(args[legacyIndex+1]))!;
+    var legacyPlayback=Guid.NewGuid();
+    using(var legacyReply=await http.PostAsJsonAsync("/api/analysis/playback",packet with{SessionId=legacyPlayback,Events=legacyEvents}))Check(legacyReply.IsSuccessStatusCode,"PowerShell-normalized real legacy events are accepted");
+    await Until(()=>DeviceEvents().Any(e=>e.DriverSessionId==legacyPlayback&&e.Occurrence==EventOccurrence.ToolMeasurement)&&DeviceEvents().Any(e=>e.DriverSessionId==legacyPlayback&&e.Occurrence==EventOccurrence.ToolChange),"Real legacy tool changes and measurements reach device socket");
+    using(var legacyStop=await http.PostAsJsonAsync($"/api/analysis/playback/{machine}/{legacyPlayback}/stop",new{}))Check(legacyStop.IsSuccessStatusCode,"Legacy replay closes normally");
+    await Until(()=>DeviceEvents().Any(e=>e.DriverSessionId==legacyPlayback&&e.Occurrence==EventOccurrence.ExecutionCompleted)&&live.Any(p=>p.TryGetProperty("context",out var c)&&c.TryGetProperty("driverSessionId",out var id)&&id.GetGuid()==legacyPlayback&&c.GetProperty("machineState").GetInt32()==1&&c.GetProperty("machineActivity").GetInt32()==1),"Real legacy replay delivers its final Idle context and completion before capture");
+}
+var framesIndex=Array.IndexOf(args,"--playback-frames");
+if(framesIndex>=0)File.WriteAllText(args[framesIndex+1],JsonSerializer.Serialize(live.Where(p=>(p.TryGetProperty("context",out var c)&&c.TryGetProperty("executionId",out var ce)&&ce.GetString()=="control-playback")||(p.TryGetProperty("event",out var e)&&e.TryGetProperty("executionId",out var ee)&&ee.GetString()=="control-playback")).ToArray()));
 config=store.Read(machine);config.ControlDevicePlaybackEnabled=false;store.Save(machine,config);
+config=store.Read(machine);config.AnalyzerPlaybackEnabled=true;store.Save(machine,config);
+var analyzerOnlyId=Guid.NewGuid();var analyzerOnly=packet with{SessionId=analyzerOnlyId,AudioUrl="rtsp://127.0.0.1:8555/audio"};
+using(var playedAnalyzerOnly=await http.PostAsJsonAsync("/api/analysis/playback",analyzerOnly))Check(playedAnalyzerOnly.IsSuccessStatusCode,"Analyzer-only playback is accepted while device playback is disabled");
+await Until(()=>analyzed.Any(p=>p.GetProperty("sessionId").GetGuid()==analyzerOnlyId),"Analyzer still receives playback when device delivery is disabled");
+using(var stopAnalyzerOnly=await http.PostAsJsonAsync($"/api/analysis/playback/{machine}/{analyzerOnlyId}/stop",new{}))Check(stopAnalyzerOnly.IsSuccessStatusCode,"Analyzer-only playback closes");
+Check(!DeviceEvents().Any(e=>e.DriverSessionId==analyzerOnlyId)&&!live.Any(p=>p.TryGetProperty("context",out var c)&&c.TryGetProperty("driverSessionId",out var id)&&id.GetGuid()==analyzerOnlyId),"Disabled device playback suppresses contexts, recorded events and lifecycle events independently of Analyzer");
+config=store.Read(machine);config.AnalyzerPlaybackEnabled=false;store.Save(machine,config);
 using(var refused=await http.PostAsJsonAsync("/api/analysis/playback",packet with {SessionId=Guid.NewGuid()}))Check(refused.StatusCode==HttpStatusCode.Conflict,"Disabling both playback destinations rejects new playback delivery");
 config=store.Read(machine);config.ControlDeviceRealtimeEnabled=true;store.Save(machine,config);
 await Until(()=>live.Any(p=>p.TryGetProperty("context",out var c)&&c.TryGetProperty("feedOverridePercent",out var f)&&f.GetDouble()==127),"Re-enabling live delivery sends the current context");

@@ -55,7 +55,14 @@ namespace MachiningMonitor {
   /// <summary>Describes why an alignment result was confirmed or requires review.</summary>
   static string Explain(Exception error){
    var web=error as WebException;var response=web==null?null:web.Response as HttpWebResponse;
-   if(response!=null){var code=(int)response.StatusCode;response.Dispose();
+   if(response!=null){var code=(int)response.StatusCode;string detail=null;
+    try{
+     if(code==400)using(var reader=new StreamReader(response.GetResponseStream())){
+      var body=reader.ReadToEnd();
+      detail=PlaybackFailureTitle(body);
+     }
+    }catch{}finally{response.Dispose();}
+    if(code==400&&detail!=null)return "Pedido de análise recusado pelo serviço (HTTP 400): "+detail;
     if(code==401)return "Chave de acesso ao serviço inválida (HTTP 401).";
     if(code==403)return "A chave não tem acesso a esta máquina (HTTP 403). Configure a chave global de acesso ao serviço no gestor.";
     if(code==404)return "Atualize o serviço MachiningMonitor para v97 (HTTP 404).";
@@ -64,6 +71,14 @@ namespace MachiningMonitor {
     return "Pedido de análise recusado pelo serviço (HTTP "+code+").";
    }
    return "Falha na ligação HTTPS/TLS ao serviço ou ao Analyzer.";
+  }
+
+  /// <summary>Extracts a bounded known validation title without displaying arbitrary server response data.</summary>
+  static string PlaybackFailureTitle(string body){
+   var match=System.Text.RegularExpressions.Regex.Match(body,"\\\"title\\\"\\s*:\\s*\\\"(?<title>[^\\\"\\\\\\r\\n]{1,300})\\\"");
+   if(!match.Success)return null;
+   var title=match.Groups["title"].Value;
+   return title.StartsWith("Invalid playback",StringComparison.Ordinal)||title.StartsWith("Invalid MachiningContext",StringComparison.Ordinal)||title=="Configure the recorded audio source on the service."?title:null;
   }
 
   /// <summary>Maintains the legacy v366 ordered HTTPS queue between PowerShell playback and the Service.</summary>

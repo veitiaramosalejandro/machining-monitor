@@ -290,7 +290,7 @@ public sealed class AudioProfile
 /// Persists revisioned machine settings and protects source credentials while separating public
 /// snapshots from internal capture configuration.
 /// </summary>
-public sealed class RecordingConfigurationStore
+public sealed partial class RecordingConfigurationStore
 {
     internal static readonly JsonSerializerOptions Json = new()
     {
@@ -334,6 +334,11 @@ public sealed class RecordingConfigurationStore
                 config.HasAudioRtspPassword = false;
             }
             Transform(config, value => reveal ? protector.Unprotect(value) : null);
+            if (File.Exists(AnalyzerServicePath))
+            {
+                var global = ReadAnalyzerService();
+                if (!global.RequiresSelection) ApplyAnalyzerDestination(config, global);
+            }
             return config;
         }
     }
@@ -350,6 +355,12 @@ public sealed class RecordingConfigurationStore
             config = JsonSerializer.Deserialize<MachineRecordingConfiguration>(JsonSerializer.Serialize(config, Json), Json)!;
             if (config.Revision != old.Revision)
                 throw new ConfigurationConflictException();
+            // Machine updates cannot change the service-wide destination.
+            if (File.Exists(AnalyzerServicePath))
+            {
+                config.AnalyzerHost = old.AnalyzerHost; config.AnalyzerPort = old.AnalyzerPort;
+                config.AnalyzerCertificateSha256 = old.AnalyzerCertificateSha256;
+            }
             config.Validate();
             MergePasswords(config, old);
             config.Revision++;

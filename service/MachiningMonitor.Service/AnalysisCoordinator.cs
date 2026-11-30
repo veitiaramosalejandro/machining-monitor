@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -83,6 +83,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         var config = configurations.Read(machine);
         if (!config.AnalyzerPlaybackEnabled && !config.ControlDevicePlaybackEnabled) throw new InvalidOperationException("Playback data delivery disabled.");
         if (!config.AnalyzerPlaybackEnabled) return;
+        configurations.ApplyAnalyzerService(config);
         using var probe = CancellationTokenSource.CreateLinkedTokenSource(token);
         playbackProbes.AddOrUpdate(machine, probe, (_, old) => { old.Cancel(); return probe; });
         try
@@ -122,11 +123,35 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
     }
 
     /// <summary>Carries a draft Analyzer destination used only by the Service connection check.</summary>
-    public sealed record AnalyzerProbeRequest(string Host, int Port, string CertificateSha256);
+    // Revision is accepted for already open v174/v175 pages, but a probe never saves settings.
+    public sealed record AnalyzerProbeRequest(string Host, int Port, string CertificateSha256, long Revision = 0);
 
     /// <summary>Registers the Service analysis preparation, playback, and explicit-stop HTTP endpoints.</summary>
     public static void Map(WebApplication app)
     {
+        app.MapGet("/api/recording/analyzer-service", (HttpContext http, RecordingConfigurationStore store) =>
+            ApiSecurity.Client(http).CanConfigureRecording ? Results.Ok(store.ReadAnalyzerService()) : Results.StatusCode(403));
+        app.MapPut("/api/recording/analyzer-service", (HttpContext http, AnalyzerServiceConfiguration settings, RecordingConfigurationStore store) =>
+        {
+            if (!ApiSecurity.Client(http).CanConfigureRecording) return Results.StatusCode(403);
+            try { return Results.Ok(store.SaveAnalyzerService(settings)); }
+            catch (ConfigurationConflictException) { return Results.Problem(statusCode:409,title:"A configuração global foi alterada. Recarregue antes de guardar."); }
+            catch (ArgumentException error) { return Results.Problem(statusCode:400,title:error.Message); }
+        });
+        app.MapPost("/api/recording/analyzer-service/check", async (HttpContext http, AnalyzerProbeRequest draft, CancellationToken token) =>
+        {
+            if (!ApiSecurity.Client(http).CanConfigureRecording) return Results.StatusCode(403);
+            try
+            {
+                var settings = new AnalyzerServiceConfiguration { Host=draft.Host, Port=draft.Port, CertificateSha256=draft.CertificateSha256??"" }; settings.Validate();
+                using var probe = new AnalyzerConnection(settings.Host,settings.Port,settings.CertificateSha256);
+                await probe.Send("analysis.ping",new{},token);
+                return Results.Ok(new { message="Ligação ao módulo de análise verificada (TLS e resposta do protocolo)." });
+            }
+            catch (ArgumentException error) { return Results.Problem(statusCode:400,title:error.Message); }
+            catch (Exception error) when (error is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException)
+            { return Results.Problem(statusCode:503,title:"Não foi possível confirmar a ligação TLS ao módulo de análise."); }
+        });
         app.MapPost("/api/recording/analyzer-check/{machine:guid}", async (Guid machine, AnalyzerProbeRequest request, HttpContext http, CancellationToken token) =>
         {
             if (!http.Request.IsHttps) return Results.Problem(statusCode: 400, title: "HTTPS is required.");
@@ -229,6 +254,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         {
             if (request.Paused) throw new InvalidOperationException("Playback session has not started.");
             if (sessions.Count >= 128) throw new InvalidOperationException("Too many analysis sessions.");
+            if (config.AnalyzerPlaybackEnabled) configurations.ApplyAnalyzerService(config);
             var source = string.IsNullOrWhiteSpace(config.RecordedAudioProfile) ? null : config.AudioRtspProfiles.SingleOrDefault(p => p.Name == config.RecordedAudioProfile);
             var audioUrl = request.AudioUrl ?? source?.AudioRtspUrl;
             if (config.AnalyzerPlaybackEnabled && string.IsNullOrWhiteSpace(audioUrl)) throw new ArgumentException("Configure the recorded audio source on the service.");
@@ -386,13 +412,13 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
         {
             while(!token.IsCancellationRequested)
             {
-                var destinations=administration.Clients().SelectMany(c=>c.MachineIds).Distinct().Select(id=>configurations.Read(id))
-                    .Where(c=>c.AnalyzerRealtimeEnabled||c.AnalyzerPlaybackEnabled).Select(c=>(c.AnalyzerHost,c.AnalyzerPort,c.AnalyzerCertificateSha256)).Distinct().ToArray();
-                foreach(var destination in destinations)
+                var enabled = administration.Clients().SelectMany(c=>c.MachineIds).Distinct().Select(id=>configurations.Read(id)).Any(c=>c.AnalyzerRealtimeEnabled||c.AnalyzerPlaybackEnabled);
+                var destination = configurations.ReadAnalyzerService();
+                if (enabled && !destination.RequiresSelection)
                 {
-                    try{await Channel(Guid.Empty,destination.AnalyzerHost,destination.AnalyzerPort,destination.AnalyzerCertificateSha256,true).Send("analysis.ping",new{},token);}
+                    try { await Channel(Guid.Empty,destination.Host,destination.Port,destination.CertificateSha256,true).Send("analysis.ping",new{},token); }
                     catch(Exception error)when(error is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException or ObjectDisposedException)
-                    {if(token.IsCancellationRequested)return;logger.LogDebug("Analyzer inventory connection unavailable ({Type}).",error.GetType().Name);}
+                    { if(token.IsCancellationRequested)return;logger.LogDebug("Analyzer inventory connection unavailable ({Type}).",error.GetType().Name); }
                 }
                 await Task.Delay(1000,token);
             }
@@ -425,6 +451,7 @@ public sealed class AnalysisCoordinator(LocalInbox inbox, RecordingConfiguration
             if (DateTimeOffset.UtcNow - message.OccurredAtUtc > TimeSpan.FromSeconds(60)) return;
             var config = configurations.Read(message.MachineId, true);
             if (!config.AnalyzerRealtimeEnabled) return;
+            configurations.ApplyAnalyzerService(config);
             if (config.AudioSourceType != "RTSP" || string.IsNullOrWhiteSpace(config.AudioRtspUrl)) throw new InvalidOperationException("Real-time analysis requires an RTSP audio source.");
             var session = new Session(new(item.EventId, config.AudioRtspUrl, config.AudioRtspUsername, config.AudioRtspPassword ?? "", message.MachineId, "Driver", item.ExecutionId), config.AnalyzerHost, config.AnalyzerPort, "Driver", config.AnalyzerCertificateSha256) { Lease = DateTimeOffset.MaxValue, DriverSessionId = message.DriverSessionId };
             sessions.TryAdd(item.EventId, session);
