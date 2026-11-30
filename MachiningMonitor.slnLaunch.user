@@ -9,6 +9,14 @@
       {
         "Path": "simulator\\AnalyzerSimulator\\AnalyzerSimulator.csproj",
         "Action": "Start"
+      },
+      {
+        "Path": "simulator\\DriverSimulator\\DriverSimulator.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "simulator\\ControlDeviceSimulator\\ControlDeviceSimulator.csproj",
+        "Action": "Start"
       }
     ]
   }

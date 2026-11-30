@@ -33,7 +33,7 @@ internal sealed class AnalyzerConnection(string host, int port, string pin, Func
     /// completion. A failed exchange resets transport state so the coordinator can retry with the same
     /// session identity.
     /// </remarks>
-    public async Task<bool> Send(string type, object payload, CancellationToken token, AnalysisStart? start = null)
+    public async Task<bool> Send(string type, object payload, CancellationToken token, AnalysisStart? start = null, bool requireAudio = true)
     {
         await gate.WaitAsync(token);
         try
@@ -78,7 +78,7 @@ internal sealed class AnalyzerConnection(string host, int port, string pin, Func
                 started = true;
             }
             if (type != AnalysisProtocol.Start || start is null)
-                await Exchange(type, payload, deadline.Token, start?.WaitForAudio == true);
+                await Exchange(type, payload, deadline.Token, start?.WaitForAudio == true && requireAudio);
             if (type == AnalysisProtocol.Stop && payload is AnalysisStop stop) announced.Remove(stop.SessionId);
             return started;
         }
