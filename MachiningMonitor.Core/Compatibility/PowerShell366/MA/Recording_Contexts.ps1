@@ -1,4 +1,5 @@
-﻿. (Join-Path $PSScriptRoot 'Tooltip_Layout.ps1')
+﻿. (Join-Path $PSScriptRoot 'Playback_EventProjection.ps1')
+. (Join-Path $PSScriptRoot 'Tooltip_Layout.ps1')
 . (Join-Path $PSScriptRoot 'Reference_Selection.ps1')
 . (Join-Path $PSScriptRoot 'Button_Tooltips.ps1')
 #Requires -Version 5.1
@@ -150,7 +151,7 @@ function Get-ProjectedRecordingContextAt {
     $activeId=[string]$initial[0].id
     $items=@($Events)
     if($null -ne $PreviewEvent){$items=@($items | Where-Object {$_.id -ne $PreviewEvent.id})+@($PreviewEvent)}
-    foreach($item in @($items | Where-Object {$_.timestamp_seconds -le $Seconds} | Sort-Object timestamp_seconds,created_at_utc,id)){
+    foreach($item in @((ConvertTo-PlaybackOccurrences $items) | Where-Object {$_.timestamp_seconds -le $Seconds} | Sort-Object timestamp_seconds,created_at_utc,id)){
         $value=$item.value
         $activeId=[string]$item.id
         switch([string]$item.occurrence){

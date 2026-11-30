@@ -16,13 +16,15 @@ namespace MachiningMonitor {
   /// <summary>Stores an immutable legacy analysis request and its queue metadata.</summary>
   sealed class Packet { public string Path,Body; public Guid Session;public bool Stop;public long Revision;public DateTime Created=DateTime.UtcNow; }
   readonly string endpoint,key,pin,preparePath,group="ma-analysis-"+Guid.NewGuid().ToString("N");readonly object gate=new object();
-  readonly LinkedList<Packet> pending=new LinkedList<Packet>();readonly HashSet<Guid> stopped=new HashSet<Guid>(),stopAcks=new HashSet<Guid>(),started=new HashSet<Guid>();
+  readonly LinkedList<Packet> pending=new LinkedList<Packet>();readonly HashSet<Guid> stopped=new HashSet<Guid>(),stopAcks=new HashSet<Guid>(),completing=new HashSet<Guid>(),started=new HashSet<Guid>();
   readonly AutoResetEvent wake=new AutoResetEvent(false);readonly Thread worker;
-  bool stopping;long revision,acknowledged;volatile string failure;volatile bool ready,resync,prepareReady;
+  bool stopping;long revision,acknowledged;volatile string failure;volatile bool ready,resync,prepareReady,playbackEventsConfirmed;
   HttpWebRequest active;Guid activeSession;long roundTrip;
   public string Failure {get{return failure;}}
   public bool Ready {get{return ready;}}
   public bool PrepareReady {get{return prepareReady;}}
+  /// <summary>Reports advertised event support without rejecting compatible older Service responses.</summary>
+  public bool PlaybackEventsConfirmed {get{return playbackEventsConfirmed;}}
   public bool NeedsResync {get{return resync;}}
   public long LastRoundTripMilliseconds {get{return Interlocked.Read(ref roundTrip);}}
   public int PendingCount {get{lock(gate)return pending.Count+(activeSession!=Guid.Empty?1:0);}}
@@ -73,11 +75,20 @@ namespace MachiningMonitor {
 
   /// <summary>Sends an admitted legacy analysis packet while preserving its request identity.</summary>
   public bool SendPacket(Guid session,string body){
-   lock(gate){if(stopping)throw new ObjectDisposedException("PlaybackAnalyzerClient");if(stopped.Contains(session))return false;
+   lock(gate){if(stopping)throw new ObjectDisposedException("PlaybackAnalyzerClient");if(stopped.Contains(session)||completing.Contains(session))return false;
     // One outstanding packet bounds memory without dropping events or stopping audio.
     if(pending.Count>0||activeSession!=Guid.Empty)return false;
     pending.AddLast(new Packet{Path="/api/analysis/playback",Body=body,Session=session,Revision=++revision});}
    wake.Set();return true;
+  }
+
+  /// <summary>Drains admitted data, sends the end-position snapshot and only then stops playback.</summary>
+  public void CompleteAnalysis(Guid machine,Guid session,string finalBody){
+   lock(gate){if(stopped.Contains(session)||!completing.Add(session))return;
+    pending.AddLast(new Packet{Path="/api/analysis/playback",Body=finalBody,Session=session,Revision=++revision});
+    pending.AddLast(new Packet{Path="/api/analysis/playback/"+machine+"/"+session+"/stop",Body="{}",Session=session,Stop=true,Revision=++revision});
+   }
+   wake.Set();
   }
 
   /// <summary>Queues an explicit stop and removes pending commands for the legacy analysis session.</summary>
@@ -104,7 +115,12 @@ namespace MachiningMonitor {
     using(var response=(HttpWebResponse)request.GetResponse())using(var input=response.GetResponseStream()){
      if(response.StatusCode!=HttpStatusCode.OK)throw new IOException("O serviço não confirmou o comando.");
      // Drain the response so HTTP/TLS connections can be reused by subsequent requests.
-     var buffer=new byte[4096];while(input.Read(buffer,0,buffer.Length)>0){}
+     if(path==preparePath){
+      using(var reader=new StreamReader(input)){
+       var bodyText=System.Text.RegularExpressions.Regex.Replace(reader.ReadToEnd(),@"\s+","");
+       playbackEventsConfirmed=bodyText.Contains("\"playbackDeviceEvents\":true");
+      }
+     }else{var buffer=new byte[4096];while(input.Read(buffer,0,buffer.Length)>0){}}
     }
     Interlocked.Exchange(ref roundTrip,watch.ElapsedMilliseconds);
    }finally{lock(gate){if(active==request){active=null;activeSession=Guid.Empty;}}}
@@ -127,7 +143,7 @@ namespace MachiningMonitor {
     // Delayed packets remain valid and ordered; their timeline is explicit.
     try{
      Request(packet.Path,packet.Body,packet.Session);ready=true;failure=null;
-     lock(gate){acknowledged=Math.Max(acknowledged,packet.Revision);if(packet.Stop)stopAcks.Add(packet.Session);else started.Add(packet.Session);}
+     lock(gate){acknowledged=Math.Max(acknowledged,packet.Revision);if(packet.Stop){stopAcks.Add(packet.Session);stopped.Add(packet.Session);started.Remove(packet.Session);}else started.Add(packet.Session);}
     }catch(Exception error){
      bool canceled;lock(gate){canceled=!packet.Stop&&stopped.Contains(packet.Session);if(stopping)break;}
      if(canceled)continue;
@@ -147,7 +163,19 @@ namespace MachiningMonitor {
    using(var cert=new X509Certificate2(certificate))using(var sha=SHA256.Create())return cert.NotBefore.ToUniversalTime()<=DateTime.UtcNow&&cert.NotAfter.ToUniversalTime()>DateTime.UtcNow&&String.Equals(BitConverter.ToString(sha.ComputeHash(cert.RawData)).Replace("-",""),pin,StringComparison.OrdinalIgnoreCase);
   }
 
+  /// <summary>Reads the current authorized machine directory without starting analysis.</summary>
+  public static string ReadMachines(string server,string apiKey,string certificateSha256){
+   var request=(HttpWebRequest)WebRequest.Create(server.TrimEnd('/')+"/api/recording/machines");
+   if(request.RequestUri.Scheme!="https")throw new ArgumentException("HTTPS is required.");
+   request.Headers["X-Api-Key"]=apiKey;request.AllowAutoRedirect=false;request.Timeout=4500;request.ReadWriteTimeout=4500;request.KeepAlive=false;request.ConnectionGroupName="ma-directory-"+Guid.NewGuid().ToString("N");
+   if(!String.IsNullOrEmpty(certificateSha256))request.ServerCertificateValidationCallback=(sender,certificate,chain,errors)=>{
+    if(certificate==null||(errors&SslPolicyErrors.RemoteCertificateNameMismatch)!=0)return false;
+    using(var cert=new X509Certificate2(certificate))using(var sha=SHA256.Create())return cert.NotBefore.ToUniversalTime()<=DateTime.UtcNow&&cert.NotAfter.ToUniversalTime()>DateTime.UtcNow&&String.Equals(BitConverter.ToString(sha.ComputeHash(cert.RawData)).Replace("-",""),certificateSha256,StringComparison.OrdinalIgnoreCase);
+   };
+   using(var response=request.GetResponse())using(var reader=new StreamReader(response.GetResponseStream()))return reader.ReadToEnd();
+  }
+
   /// <summary>Releases the resources owned by this instance.</summary>
-  public void Dispose(){lock(gate)stopping=true;wake.Set();if(!worker.Join(1000)){HttpWebRequest abort;lock(gate)abort=active;if(abort!=null)abort.Abort();worker.Join(1000);}if(!worker.IsAlive)wake.Dispose();}
+  public void Dispose(){lock(gate)stopping=true;wake.Set();if(!worker.Join(completing.Count>0?5000:1000)){HttpWebRequest abort;lock(gate)abort=active;if(abort!=null)abort.Abort();worker.Join(1000);}if(!worker.IsAlive)wake.Dispose();}
  }
 }

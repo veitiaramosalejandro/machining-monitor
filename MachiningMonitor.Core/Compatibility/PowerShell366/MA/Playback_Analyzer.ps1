@@ -1,4 +1,5 @@
-﻿# One ordered HTTPS queue per manager; commands are routed through the service.
+﻿. (Join-Path $PSScriptRoot 'Playback_EventProjection.ps1')
+# One ordered HTTPS queue per manager; commands are routed through the service.
 
 <#
 .SYNOPSIS
@@ -6,6 +7,50 @@ Initializes playback analyzer for the v366 recording compatibility workflow.
 #>
 function Initialize-PlaybackAnalyzer {
     if(-not ('MachiningMonitor.PlaybackAnalyzerClient' -as [type])){Add-Type -Path (Join-Path $PSScriptRoot 'Playback_AnalyzerClient.cs')}
+}
+
+<#
+.SYNOPSIS
+Recovers a legacy recording identity from exact machine names or confirmed aliases.
+#>
+function Resolve-RecordingMachineName([string]$Folder){
+    $r=Get-ApplicationBroadcast;$names=@()
+    $path=Join-Path $Folder 'contexts.json'
+    if(Test-Path -LiteralPath $path){
+        $data=Get-Content -LiteralPath $path -Raw -Encoding UTF8|ConvertFrom-Json
+        foreach($entry in @($data.contexts)){foreach($name in @($entry.context.MachineName,$entry.context.Machine)){if($name){$names+=([string]$name).Trim()}}}
+    }
+    $path=Join-Path $Folder 'metadata.json'
+    if(Test-Path -LiteralPath $path){
+        $meta=Get-Content -LiteralPath $path -Raw -Encoding UTF8|ConvertFrom-Json
+        foreach($name in @($meta.MachineName,$meta.Context.MachineName,$meta.Context.Machine)){if($name){$names+=([string]$name).Trim()}}
+    }
+    $names=@($names|Sort-Object -Unique)
+    if(-not $names.Count){throw 'A gravação não contém um MachineId nem um nome de máquina identificável.'}
+    Initialize-PlaybackAnalyzer
+    $c=$r.Config
+    $directory=[MachiningMonitor.PlaybackAnalyzerClient]::ReadMachines(('https://'+$c.AnalyzerHost+':'+$c.AnalyzerPort),$c.ServiceApiKey,$c.ServiceCertificateSha256)|ConvertFrom-Json
+    return (Select-RecordingMachineIdentity $names $directory @($c.RecordingMachineAliases))
+}
+
+<#
+.SYNOPSIS
+Requires every recorded name to resolve uniquely to the same currently authorized machine.
+#>
+function Select-RecordingMachineIdentity($Names,$Directory,$Aliases){
+    $resolved=@()
+    foreach($name in $Names){
+        $matches=@($Directory.machineNames.PSObject.Properties|Where-Object{$_.Value -eq $name}|ForEach-Object{$_.Name})
+        $matches+=@($Aliases|Where-Object{$_.Name -eq $name}|ForEach-Object{$_.MachineId})
+        $matches=@($matches|ForEach-Object{[guid]$_}|Sort-Object -Unique)
+        if($matches.Count -ne 1 -or $matches[0] -eq [guid]::Empty -or $matches[0].ToString() -notin @($Directory.machines)){
+            throw ('Não foi possível associar univocamente a máquina da gravação: '+$name)
+        }
+        $resolved+=$matches[0]
+    }
+    $resolved=@($resolved|Sort-Object -Unique)
+    if($resolved.Count -ne 1){throw 'A gravação identifica máquinas diferentes. A análise não pode ser encaminhada.'}
+    return [guid]$resolved[0]
 }
 
 <#
@@ -39,7 +84,10 @@ function Get-PlaybackAnalysisMachine($State=$null){
         }
         if($r.RecordingMachineId -and $r.RecordingMachineId -ne [guid]::Empty){return [guid]$r.RecordingMachineId}
     }
-    if($folder){throw 'A gravação não contém um MachineId válido. Não é possível encaminhar a análise.'}
+    if($folder){
+        $r.RecordingMachineId=Resolve-RecordingMachineName $folder
+        return [guid]$r.RecordingMachineId
+    }
     return [guid]::Empty
 }
 
@@ -186,15 +234,24 @@ function Get-PlaybackAnalysisDisplayStatus($State){
 .SYNOPSIS
 Stops analyzer playback for the v366 recording compatibility workflow.
 #>
-function Stop-AnalyzerPlayback {
+function Stop-AnalyzerPlayback($FinalState=$null) {
     $r=Get-ApplicationBroadcast
     if(-not $r){return}
     if(-not $r.AnalysisId -or $r.AnalysisId -eq [guid]::Empty){$r.AnalysisHolding=$false;$r.AnalysisArmed=$false;return}
     $r.LastStoppedId=$r.AnalysisId
     if($r.Session){$r.Session.Capture.SetProcess(0)}
     $stopMachine=if($r.AnalysisMachineId){$r.AnalysisMachineId}elseif($r.AnalyzerMachineId){$r.AnalyzerMachineId}else{[guid]::Empty}
-    try{if($r.AnalyzerClient){$r.AnalyzerClient.StopAnalysis([guid]$stopMachine,$r.AnalysisId)}}
-    finally{$r.AnalysisId=[guid]::Empty;$r.AnalysisWasPaused=$false;$r.AnalysisHolding=$false;$r.AnalysisResumeWithoutHold=$false;if($r.Session -and $r.Session.Token){$r.RevokeAudio=$true;$r.RevokeAfterStop=$r.LastStoppedId;$r.RevokeDeadline=[datetime]::UtcNow.AddSeconds(1)}}
+    try{if($r.AnalyzerClient){
+        if($FinalState -and $r.AnalysisContexts -and $r.Session){
+            # At EOF, retain the final timeline context/events ahead of the stop command.
+            $position=[double]$FinalState.Duration
+            $context=Get-ProjectedRecordingContextAt $r.AnalysisContexts $FinalState.Items $position
+            $events=@($FinalState.Items|Where-Object{[double]$_.timestamp_seconds -ge $r.AnalysisPosition -and [double]$_.timestamp_seconds -le $position -and -not $r.AnalysisEvents.ContainsKey([string]$_.id)}|Sort-Object timestamp_seconds)
+            $packet=[ordered]@{audioUrl=$r.AnalysisAudioUrl;machineId=$stopMachine;sessionId=$r.AnalysisId.ToString();executionId=$r.AnalysisExecution;token=$r.Session.Token;username=$r.Session.TokenUser;expiresAtUtc=$r.Session.TokenExpires.ToString('o');sequence=($r.AnalysisSequence+1);sentAtUtc=[datetime]::UtcNow.ToString('o');positionSeconds=$position;context=$context.context;events=@(ConvertTo-PlaybackOccurrences @($events|Select-Object -Last 1000));paused=$false}
+            $r.AnalyzerClient.CompleteAnalysis([guid]$stopMachine,$r.AnalysisId,($packet|ConvertTo-Json -Depth 40 -Compress))
+        }else{$r.AnalyzerClient.StopAnalysis([guid]$stopMachine,$r.AnalysisId)}
+    }}
+    finally{$r.AnalysisId=[guid]::Empty;$r.AnalysisRequestedPosition=$null;$r.AnalysisWasPaused=$false;$r.AnalysisHolding=$false;$r.AnalysisResumeWithoutHold=$false;if($r.Session -and $r.Session.Token){$r.RevokeAudio=$true;$r.RevokeAfterStop=$r.LastStoppedId;$r.RevokeDeadline=[datetime]::UtcNow.AddSeconds(1)}}
 }
 
 <#
@@ -214,6 +271,8 @@ Updates analyzer playback for the v366 recording compatibility workflow.
 #>
 function Update-AnalyzerPlayback($State){
     $r=Get-ApplicationBroadcast;if(-not $r){return};$c=$r.Config
+    # Preserve the paused/start position so the first running sample includes second-zero events.
+    if((-not $r.AnalysisId -or $r.AnalysisId -eq [guid]::Empty) -and $State.Clock -and $State.Clock.Ready -and -not $State.Ended -and ($State.Paused -or $null -eq $r.AnalysisRequestedPosition)){$r.AnalysisRequestedPosition=Get-QualityPosition $State}
     $trace='cfg='+[bool]$c.AnalyzerEnabled+' unavailable='+$r.AnalysisUnavailable+' paused='+[bool]$State.Paused+' client='+[bool]$r.AnalyzerClient+' ready='+($(if($r.AnalyzerClient){$r.AnalyzerClient.PrepareReady}else{'-'}))+' failure='+($(if($r.AnalyzerClient){$r.AnalyzerClient.Failure}else{'-'}))
     if($r.AnalyzerTraceKey -ne $trace){$r.AnalyzerTraceKey=$trace;Write-QualityDiagnostic $State ('analyzer-state '+$trace)}
     if($r.AnalysisArmed -and $State.Clock -and $State.Clock.Ready -and -not $State.Ended){
@@ -275,7 +334,7 @@ function Update-AnalyzerPlayback($State){
     $playing=$State.Clock -and $State.Clock.Ready -and (-not $State.Paused -or $startRequested -or $keepPaused) -and -not $State.Ended
     if(-not $playing -or $State.Seeking -or $null -ne $State.PendingSeek){
         if($State.Paused -and -not $State.Ended -and -not $State.Seeking -and $null -eq $State.PendingSeek){return}
-        Stop-AnalyzerPlayback;return
+        if($State.Ended){Stop-AnalyzerPlayback $State}else{Stop-AnalyzerPlayback};return
     }
     $resumingExisting=-not $keepPaused -and [bool]$r.AnalysisWasPaused
     if($keepPaused){$r.AnalysisWasPaused=$true}
@@ -296,7 +355,7 @@ function Update-AnalyzerPlayback($State){
         New-PlaybackAudioToken $r.Session
         $r.Session.Capture.SetProcess($r.Player.Id)
         $r.AnalysisAudioUrl='rtsp://'+$c.Address+':'+$c.Port+'/audio'
-        $r.AnalysisMachineId=$r.AnalyzerMachineId;$r.AnalysisId=[guid]::NewGuid();$r.AnalysisSequence=0L;$r.AnalysisPosition=$position;$r.AnalysisEvents=@{};$r.AnalysisLastSent=[datetime]::MinValue
+        $r.AnalysisMachineId=$r.AnalyzerMachineId;$r.AnalysisId=[guid]::NewGuid();$r.AnalysisSequence=0L;$r.AnalysisPosition=$(if($null -ne $r.AnalysisRequestedPosition){[double]$r.AnalysisRequestedPosition}else{$position});$r.AnalysisEvents=@{};$r.AnalysisLastSent=[datetime]::MinValue
         $r.AnalysisContexts=@(Read-RecordingContexts $State.Split.Folder)
         $r.AnalysisExecution=(Split-Path $State.Split.Folder -Leaf)
     }
@@ -309,12 +368,14 @@ function Update-AnalyzerPlayback($State){
     # The v137 service consumes the full projected context; bound the legacy event list after long delays.
     if($events.Count -gt 1000){$events=@($events | Select-Object -Last 1000)}
     $context=Get-ProjectedRecordingContextAt $r.AnalysisContexts $State.Items $position
-    $packet=[ordered]@{audioUrl=$r.AnalysisAudioUrl;machineId=$r.AnalysisMachineId;sessionId=$r.AnalysisId.ToString();executionId=$r.AnalysisExecution;token=$r.Session.Token;username=$r.Session.TokenUser;expiresAtUtc=$r.Session.TokenExpires.ToString('o');sequence=($r.AnalysisSequence+1);sentAtUtc=[datetime]::UtcNow.ToString('o');positionSeconds=$position;context=$context.context;events=@($events);paused=[bool]$keepPaused}
+    $wireEvents=@(ConvertTo-PlaybackOccurrences $events)
+    $packet=[ordered]@{audioUrl=$r.AnalysisAudioUrl;machineId=$r.AnalysisMachineId;sessionId=$r.AnalysisId.ToString();executionId=$r.AnalysisExecution;token=$r.Session.Token;username=$r.Session.TokenUser;expiresAtUtc=$r.Session.TokenExpires.ToString('o');sequence=($r.AnalysisSequence+1);sentAtUtc=[datetime]::UtcNow.ToString('o');positionSeconds=$position;context=$context.context;events=$wireEvents;paused=[bool]$keepPaused}
     $admitted=$r.AnalyzerClient.SendPacket($r.AnalysisId,($packet|ConvertTo-Json -Depth 40 -Compress))
     if($admitted -eq $false){return}
     $r.AnalysisFault=''
     $r.AnalysisWasPaused=[bool]$keepPaused
     $r.AnalysisSequence++;$r.AnalysisPosition=$position;$r.AnalysisLastSent=[datetime]::UtcNow
+    if($r.AnalysisSequence -eq 1 -or $wireEvents.Count){Write-QualityDiagnostic $State ('playback-queued machine='+$r.AnalysisMachineId+' session='+$r.AnalysisId+' sequence='+$r.AnalysisSequence+' sourceEvents='+$events.Count+' wireEvents='+$wireEvents.Count)}
     foreach($event in $events){$r.AnalysisEvents[[string]$event.id]=$true}
     Set-AnalyzerDiagnostic (Get-AnalyzerConnectionStatus)
 }

@@ -10,6 +10,7 @@ $legacy=New-BroadcastConfiguration;$legacy.Version=5;$legacy.Enabled=$true;$lega
 $common=Join-Path $testRoot 'playback_broadcast.json'
 $legacy|Select-Object * -ExcludeProperty Password,ServiceApiKey|ConvertTo-Json|Set-Content -LiteralPath $common -Encoding UTF8
 $primary=Join-Path $testRoot 'playback_profiles/default.json';[void][IO.Directory]::CreateDirectory((Split-Path $primary -Parent))
+$legacy.RecordingMachineAliases=@([pscustomobject]@{Name='Old machine';MachineId=[guid]::NewGuid().ToString()})
 $legacy.Bitrate=256;$legacy|Add-Member NoteProperty ProfileName 'Previous primary';$legacy|Add-Member NoteProperty MachineId ([guid]::NewGuid().ToString())
 $legacy.ServiceApiKeyProtected=[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes('shared-test-key'),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser))
 $legacy|Select-Object * -ExcludeProperty Password,ServiceApiKey|ConvertTo-Json|Set-Content -LiteralPath $primary -Encoding UTF8
@@ -32,6 +33,7 @@ try{
     Stop-ApplicationBroadcast
     [void](Initialize-PlaybackCommonConfiguration)
     if((Read-BroadcastConfiguration $path).Bitrate -ne 320 -or (Get-FileHash -LiteralPath $primary).Hash -ne $primaryHash){throw 'Old profile replaced common settings or was modified.'}
+    if(@((Read-BroadcastConfiguration $path).RecordingMachineAliases).Count -ne 1){throw 'Saving common settings discarded recording name aliases.'}
     $hash=(Get-FileHash -LiteralPath $path).Hash
     $occupied=New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback),0;$occupied.Start()
     try{
